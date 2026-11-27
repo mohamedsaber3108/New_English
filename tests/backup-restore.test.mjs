@@ -103,14 +103,22 @@ try {
     const sum = (await sh(`cut -d' ' -f1 "${file}.sha256"`)).out.trim();
     ok(st.lastBackup?.result === 'ok' && st.lastBackup.file === file.split('/').pop() && st.lastBackup.sizeBytes === size && st.lastBackup.sha256 === sum && !!Date.parse(st.lastBackup.at), 'backup.sh wrote the status file (time, file name, size, sha256, result ok)');
   }
+  if (LOCAL) {
+    // A failing backup (database does not exist) records lastAttempt failed and keeps the last good backup.
+    const before = JSON.parse(await readFile(statusFile, 'utf8')).lastBackup;
+    const fail = await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: toolsUrl('usam_br_missing_' + Date.now()), BACKUP_STATUS_FILE: statusFile});
+    const st = JSON.parse(await readFile(statusFile, 'utf8'));
+    ok(fail.code !== 0 && st.lastAttempt?.result === 'failed' && JSON.stringify(st.lastBackup) === JSON.stringify(before), 'a failing backup.sh records lastAttempt failed and keeps the last good backup');
+  }
   ok((await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: ''})).code !== 0, 'backup.sh refuses to run without DATABASE_URL');
 
   // ---------- restore safety checks ----------
   const noConfirm = await sh(`"${SCRIPT('restore.sh')}" "${file}"`, {TARGET_DATABASE_URL: toolsUrl(dst)});
   ok(noConfirm.code === 2 && /RESTORE_CONFIRM=yes/.test(noConfirm.out), 'restore.sh refuses without RESTORE_CONFIRM=yes');
   await sh(`cp "${file}" "${bk}/tampered.dump" && cp "${file}.sha256" "${bk}/tampered.dump.sha256" && sed -i "s/$(basename "${file}")/tampered.dump/" "${bk}/tampered.dump.sha256" && printf 'x' >> "${bk}/tampered.dump"`);
-  const bad = await sh(`"${SCRIPT('restore.sh')}" "${bk}/tampered.dump"`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes'});
+  const bad = await sh(`"${SCRIPT('restore.sh')}" "${bk}/tampered.dump" --record-test`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes', ...(LOCAL ? {BACKUP_STATUS_FILE: statusFile} : {})});
   ok(bad.code === 3 && /Checksum mismatch/.test(bad.out), 'restore.sh refuses a corrupted archive (checksum mismatch)');
+  if (LOCAL) ok(JSON.parse(await readFile(statusFile, 'utf8')).lastRestoreTest?.result === 'failed', 'a failing restore.sh --record-test records the drill as failed');
 
   // ---------- restore into a NEW database ----------
   const tRestore = Date.now();

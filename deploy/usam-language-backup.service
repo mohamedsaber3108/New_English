@@ -20,4 +20,6 @@ ReadWritePaths=/var/backups/usam-language
 # /var/lib/usam-language/backup-status.json (written by backup.sh, read by the admin console). Keep this value
 # in sync with BACKUP_STATUS_FILE if you change it in /etc/usam-language.env.
 StateDirectory=usam-language
-StateDirectoryMode=0755
+StateDirectoryMode=0750
+# If BACKUP_STATUS_FILE points outside /var/lib/usam-language, add its directory to ReadWritePaths above, or the
+# status write is blocked by ProtectSystem=strict (the backup still runs; only a warning is printed).

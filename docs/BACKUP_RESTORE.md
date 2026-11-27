@@ -37,6 +37,8 @@ file name, size, SHA-256 and result of the last good backup, plus the last attem
 `scripts/restore.sh <file> --record-test` adds the date and result of the last restore test. The console (Overview,
 card «النسخ الاحتياطي», permission `dashboard.read`, API `GET /api/admin/backup-status`) shows these and warns when the
 last good backup is older than 26 hours or the last attempt failed. It is read-only: there is no restore button.
+Run `backup.sh` by hand only as the service user (`sudo -u usam-language scripts/backup.sh`), so the status file keeps the
+owner and mode the app can read; a run as root would leave a file the app cannot read. The systemd job already runs as that user.
 Writing the file needs `node` on the PATH of the backup job (the app host has it); a write problem prints a warning and
 never fails the backup. The file holds no secrets.
 
