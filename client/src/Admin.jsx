@@ -493,7 +493,8 @@ function ApprovalsScreen({onAuthLost}) {
   const act = useAction(onAuthLost);
   const load = useCallback(async () => { setError(''); try { setItems((await adminApi('approvals')).items); } catch (e) { if (e.status === 401) onAuthLost(); else setError(e.message); } }, [onAuthLost]);
   useEffect(() => { load(); }, [load]);
-  const money = s => `${Number(s.amount).toLocaleString('ar-EG')} ${s.currency === 'EGP' ? 'جنيه مصري' : s.currency}`;
+  // Western digits for prices (owner default Q-4), same as the revenue card; Arabic currency word.
+  const money = s => `${Number(s.amount).toLocaleString('en-US')} ${s.currency === 'EGP' ? 'جنيه مصري' : s.currency}`;
   const detail = i => {
     const s = i.subject;
     if (i.kind === 'refund') return <div className="ad-kv">
