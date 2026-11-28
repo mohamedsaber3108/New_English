@@ -493,7 +493,19 @@ function ApprovalsScreen({onAuthLost}) {
   const act = useAction(onAuthLost);
   const load = useCallback(async () => { setError(''); try { setItems((await adminApi('approvals')).items); } catch (e) { if (e.status === 401) onAuthLost(); else setError(e.message); } }, [onAuthLost]);
   useEffect(() => { load(); }, [load]);
-  const detail = i => i.kind === 'refund' ? <span lang="en" dir="ltr">{i.target}</span> : <span lang="en" dir="ltr">{[i.payload.role && `role: ${i.payload.role}`, i.payload.status && `status: ${i.payload.status}`].filter(Boolean).join(' · ')}</span>;
+  const money = s => `${Number(s.amount).toLocaleString('ar-EG')} ${s.currency === 'EGP' ? 'جنيه مصري' : s.currency}`;
+  const detail = i => {
+    const s = i.subject;
+    if (i.kind === 'refund') return <div className="ad-kv">
+      <span>الطلب</span><b lang="en" dir="ltr">{i.target}</b>
+      <span>المتعلم</span>{s ? <b><bdi>{s.learnerName || '—'}</bdi> <bdi lang="en" dir="ltr">{s.learnerEmail || ''}</bdi></b> : <b>غير متاح</b>}
+      <span>المبلغ</span><b>{s ? <bdi>{money(s)}</bdi> : 'غير متاح'}</b>
+    </div>;
+    return <div className="ad-kv">
+      <span>المشرف</span>{s ? <b><bdi>{s.adminName}</bdi> <bdi lang="en" dir="ltr">{s.adminEmail}</bdi></b> : <b>غير متاح</b>}
+      <span>التغيير</span><b lang="en" dir="ltr">{[i.payload.role && `role: ${i.payload.role}`, i.payload.status && `status: ${i.payload.status}`].filter(Boolean).join(' · ')}</b>
+    </div>;
+  };
   const decide = async (i, what, reason) => { const r = await act.run(() => adminApi(`approvals/${i.id}/${what}`, {method: 'POST', body: {reason}}), what === 'approve' ? 'تمت الموافقة وتنفيذ الإجراء.' : 'تم رفض الطلب.'); if (r) load(); return !!r; };
   return <div className="ad-stack">
     <div className="x-card"><h2><BadgeCheck size={20} aria-hidden="true"/> طلبات بانتظار الموافقة</h2><p>الاسترداد وتغيير أدوار المشرفين لا يُنفذان إلا بعد موافقة مشرف آخر. لا يمكنك الموافقة على طلبك.</p></div>
@@ -501,7 +513,8 @@ function ApprovalsScreen({onAuthLost}) {
     {error && <Notice kind="error">{error}</Notice>}
     {!items ? <div className="ad-empty">جاري التحميل…</div> : !items.length ? <div className="ad-empty">لا توجد طلبات معلقة.</div> :
       <div className="ad-stack">{items.map(i => <div className="x-card ad-approval" key={i.id}>
-        <div className="ad-line"><b>{APPROVAL_KIND[i.kind] || i.kind}</b>{detail(i)}<span>{fmtDate(i.requestedAt)}</span></div>
+        <div className="ad-line"><b>{APPROVAL_KIND[i.kind] || i.kind}</b><span>{fmtDate(i.requestedAt)}</span></div>
+        {detail(i)}
         <p>طلبه: <bdi lang="en" dir="ltr">{i.requestedByLabel}</bdi>{i.mine && <Badge>طلبك</Badge>}</p>
         <p>السبب: {i.reason}</p>
         {i.mine ? <div className="ad-row"><span>بانتظار موافقة مشرف آخر.</span><button type="button" className="ad-btn ghost" disabled={act.busy} onClick={() => decide(i, 'reject', 'تم سحب الطلب')}>سحب الطلب</button></div>

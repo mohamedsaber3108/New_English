@@ -482,7 +482,19 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const d = await db(), status = clean(req.query.status, 20) || 'pending';
       const items = await repo.approvals.list(d, {status: status === 'all' ? '' : status, kinds: approvalKinds(req.admin.role)});
       const emails = await repo.admins.emailsById(d, [...new Set(items.flatMap(i => [i.requestedBy, i.decidedBy].filter(Boolean)))]);
-      res.json({items: items.map(i => ({...i, requestedByLabel: emails.get(i.requestedBy) || 'deleted admin', decidedByLabel: i.decidedBy ? emails.get(i.decidedBy) || 'deleted admin' : null, mine: i.requestedBy === req.admin.id, expiresAt: i.requestedAt + APPROVAL_TTL_MS}))});
+      // What the request is about, so the approver sees who and how much. Only these fields are exposed; null when the record is gone.
+      const subjectOf = async i => {
+        if (i.kind === 'refund') {
+          const o = await repo.orders.byRef(d, i.target);
+          if (!o) return null;
+          const u = o.userId ? await repo.users.byId(d, o.userId) : null;
+          return {reference: o.reference, amount: o.amount, currency: o.currency || 'EGP', learnerName: u?.name ?? null, learnerEmail: u?.email ?? null};
+        }
+        const a = await repo.admins.byId(d, i.target);
+        return a ? {adminName: a.name, adminEmail: a.email} : null;
+      };
+      const subjects = await Promise.all(items.map(subjectOf));
+      res.json({items: items.map((i, n) => ({...i, subject: subjects[n], requestedByLabel: emails.get(i.requestedBy) || 'deleted admin', decidedByLabel: i.decidedBy ? emails.get(i.decidedBy) || 'deleted admin' : null, mine: i.requestedBy === req.admin.id, expiresAt: i.requestedAt + APPROVAL_TTL_MS}))});
     } catch (e) { fail(res, e); }
   });
   router.post('/admin/approvals/:id/approve', requireAdmin(null), stepUp, async (req, res) => {

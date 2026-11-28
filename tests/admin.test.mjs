@@ -159,6 +159,9 @@ try {
   ok((await call(O, `/api/admin/approvals/${apId}/approve`, {method: 'POST', cookie: s.viewer, body: {reason: 'viewer tries to approve'}})).status === 403, 'a viewer cannot approve (step-up or permission gate)');
   const pendingList = await call(O, '/api/admin/approvals', {cookie: owner.cookie});
   ok(pendingList.data.items.some(i => i.id === apId && i.requestedByLabel === `finance-${RUN}@example.com`), 'approver sees the pending request with the requester');
+  const rs = pendingList.data.items.find(i => i.id === apId)?.subject;
+  ok(rs && JSON.stringify(Object.keys(rs).sort()) === JSON.stringify(['amount', 'currency', 'learnerEmail', 'learnerName', 'reference']) && rs.reference === order1 && rs.learnerEmail === learnerEmail && rs.learnerName === 'Lina Learner' && rs.currency === 'EGP' && Number.isFinite(rs.amount), 'refund request carries only the order reference, learner name and email, amount and currency');
+  ok(!/phone|password|01000000000/.test(JSON.stringify(pendingList.data.items)), 'approvals list leaks no phone or password fields');
   ok((await call(O, `/api/admin/approvals/${apId}/approve`, {method: 'POST', cookie: owner.cookie, body: {}})).status === 400, 'approval without a reason -> 400');
   const ref = await call(O, `/api/admin/approvals/${apId}/approve`, {method: 'POST', cookie: owner.cookie, body: {reason: 'checked with the provider'}});
   ok(ref.status === 200 && ref.data.order.status === 'refunded' && ref.data.entitlementRevoked === true, 'a different administrator approves: refund recorded and the paid entitlement revoked');
@@ -228,6 +231,10 @@ try {
   ok(disReq.status === 202 && disReq.data.pending, 'disabling an administrator is stored as a pending request');
   ok((await call(O, '/api/admin/support', {cookie: s.support})).status === 200, 'the administrator still works while the request is pending');
   ok((await call(O, `/api/admin/approvals/${disReq.data.approval.id}/approve`, {method: 'POST', cookie: owner.cookie, body: {reason: 'self approval'}})).status === 403, 'the requester cannot approve an administrator change (403)');
+  const adminList = await call(O, '/api/admin/approvals', {cookie: owner2.cookie});
+  const as = adminList.data.items.find(i => i.id === disReq.data.approval.id)?.subject;
+  ok(as && JSON.stringify(Object.keys(as).sort()) === JSON.stringify(['adminEmail', 'adminName']) && as.adminEmail === `support-${RUN}@example.com` && as.adminName === 'support person', 'admin change request carries only the target administrator name and email');
+  ok(!JSON.stringify(adminList.data.items).includes('$argon') && !/"password"|"mfa"/.test(JSON.stringify(adminList.data.items)), 'approvals list leaks no password hash or MFA data');
   const noPerm = await call(O, `/api/admin/approvals/${disReq.data.approval.id}/approve`, {method: 'POST', cookie: s.finance, body: {reason: 'finance tries to approve'}});
   ok(noPerm.status === 403 && noPerm.data.error === 'Your role does not allow this action.', 'an approver without admins.write gets 403 with the plain denied message (fresh step-up)');
   const rejId = (await call(O, `/api/admin/admins/${created.viewer.data.admin.id}`, {method: 'PATCH', cookie: owner.cookie, body: {role: 'support', reason: 'role review'}})).data.approval?.id;
