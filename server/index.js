@@ -9,6 +9,7 @@ import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
 import {createRoomHub} from './rooms.js';
 import {adminRouter} from './admin.js';
+import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter} from './operations.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
@@ -28,6 +29,7 @@ res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'
 res.setHeader('X-Frame-Options','DENY');next()});
 // Shared rate limiting (Redis when REDIS_URL is set, otherwise per-process memory). 120 req/min/IP on the API.
 const limiter=createRateLimiter();
+const engines=createEngineRegistry(); // filled once the room hub exists (registerCoreEngines below)
 app.use('/api',limiter.middleware({name:'api',limit:Number(process.env.API_RATE_LIMIT_PER_MIN||120),windowMs:60000}));
 const customer=customerRouter();
 app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method))return next();const origin=req.get('origin');if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Invalid origin'});next()});
@@ -44,7 +46,7 @@ app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join
   rooms:hub.status().backend,
   auditKeyed:!!process.env.AUDIT_HMAC_KEY,
   accessEnforcement:customer.enforcementEnabled()?'enforced':'open',
-}),configFindings:()=>configFindings}));
+}),configFindings:()=>configFindings,engines}));
 // Paid-content gate. Access enforcement is INDEPENDENT of payment-provider configuration (fail closed).
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
 const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json({error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}))};
@@ -134,6 +136,7 @@ const SW_FILES=new Set(['sw.js','sw-policy.js','offline.html','offline.js']);app
 // Group practice rooms (WebSocket). Coordination is delegated to the room hub: Redis-backed when REDIS_URL is set,
 // so learners connected to different app instances share one room and the 4-person cap holds globally.
 const hub=createRoomHub();
+registerCoreEngines(engines,{db:customer.db,repo:customer.repo,limiter,hub,aiConfigured});
 const wss=new WebSocketServer({server,path:'/api/rooms',maxPayload:4096});
 const safeName=v=>String(v||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24)||'Learner';
 const ROOM_MSG_LIMIT=20,ROOM_MSG_WINDOW=10000;

@@ -17,6 +17,7 @@ import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto'
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
+import {createEngineRegistry, enginesHandler} from './engines/index.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -79,7 +80,7 @@ const paging = req => ({page: req.query.page, pageSize: req.query.pageSize});
 const reasonOf = req => { const r = clean(req.body?.reason, 500); if (r.length < 5) throw Object.assign(Error('A reason of at least 5 characters is required for this action.'), {status: 400}); return r; };
 const httpError = (status, error) => Object.assign(Error(error), {status});
 
-export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => []} = {}) {
+export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry()} = {}) {
   const router = express.Router();
   const {repo} = customer;
   const db = () => customer.db();
@@ -297,6 +298,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
+
+  // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
+  router.get('/admin/engines', requireAdmin('dashboard.read'), enginesHandler(engines));
 
   // ---------------- Users ----------------
   const userRow = (u, now = Date.now()) => {

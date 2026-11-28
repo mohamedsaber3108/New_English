@@ -189,6 +189,13 @@ try {
   ok((await adminLogin(O, `support-${RUN}@example.com`)).r.status === 401, 'a disabled administrator cannot sign in');
   const roles = await call(O, '/api/admin/roles', {cookie: s.admin});
   ok(roles.status === 200 && roles.data.roles.owner && roles.data.permissions['orders.write'], 'role matrix is available to admins.read');
+  // --- engines (ENL-ENG-01) ---
+  const eng = await call(O, '/api/admin/engines', {cookie: s.viewer});
+  const engNames = (eng.data.engines || []).map(e => e.name);
+  ok(eng.status === 200 && JSON.stringify(engNames) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms']) && !!Date.parse(eng.data.generated_at), 'GET /api/admin/engines lists the 6 registered engines (viewer has dashboard.read)');
+  ok(eng.data.engines.every(e => Object.keys(e).sort().join() === 'description,enabled,health,name,version' && 'last_ok_at' in e.health && 'last_error' in e.health), 'every engine row has exactly the contract fields');
+  ok(eng.data.engines.find(e => e.name === 'scheduler').health.last_error === null && eng.data.engines.find(e => e.name === 'learning').health.last_error === null, 'scheduler and learning are healthy on a running server');
+  ok((await call(O, '/api/admin/engines')).status === 401, 'engines status needs a signed-in administrator');
 
   // --- audit trail ---
   const audit = await call(O, '/api/admin/audit?pageSize=100', {cookie: owner.cookie});
