@@ -63,16 +63,18 @@ async function createPg(url) {
     return {pending: files.filter(f => !done.includes(f)).sort(), unknown: done.filter(n => !files.includes(n)).sort()};
   };
   const lockClient = await pool.connect();
-  let applied;
+  let applied, migrateError = null;
   try {
     await lockClient.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK]);
     // DB_SKIP_MIGRATIONS=1: do not touch the schema. For restricted database roles (insert-only audit app role,
     // retention role) that cannot run DDL; migrations then run once as the owner role with `npm run db:migrate`.
     applied = skipMigrations ? [] : await migrate(tx);
+  } catch (e) { migrateError = e;
   } finally {
     await lockClient.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => {});
     lockClient.release();
   }
+  if (migrateError) { await pool.end().catch(() => {}); throw migrateError; } // a refused/failed migration must not leave the pool open
   if (skipMigrations) {
     const d = await migrationDrift().catch(e => ({error: e.message}));
     if (d.error || d.pending?.length || d.unknown?.length) log('error', 'DB_SKIP_MIGRATIONS=1 but the schema does not match the migration files; run `npm run db:migrate` as the owner role, then restart', d);
@@ -124,7 +126,12 @@ async function createPglite(dataDir) {
   };
   // Plain queries also go through the queue so they never land inside another caller's open transaction.
   const query = (s, p) => { const run = chain.then(() => db.query(s, p)); chain = run.catch(() => {}); return run; };
-  const applied = await migrate(tx);
+  let applied;
+  try { applied = await migrate(tx); }
+  catch (e) { // a refused/failed migration must not leave the data directory open or locked
+    await chain.catch(() => {}); await db.close().catch(() => {}); if (lockFile) await unlink(lockFile).catch(() => {});
+    throw e;
+  }
   return {
     backend: 'pglite', applied, dataDir,
     stats: () => ({}),

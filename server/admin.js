@@ -15,6 +15,7 @@ import express from 'express';
 import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
+import {learnerDay} from './learning.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 
@@ -51,6 +52,26 @@ const same = (a, b) => { const x = Buffer.from(sha(String(a))), y = Buffer.from(
 const clean = (v, max = 120) => String(v ?? '').trim().slice(0, max);
 const nowIso = () => new Date().toISOString();
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
+
+// Backup status written by scripts/backup.sh and scripts/restore.sh --record-test (see scripts/backup-status.mjs).
+// Only known fields with the expected types are passed on; anything else in the file is ignored.
+const isoOrNull = v => typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+const resultOf = v => v === 'ok' || v === 'failed' ? v : null;
+export async function readBackupStatus(file = process.env.BACKUP_STATUS_FILE || '/var/lib/usam-language/backup-status.json') {
+  let raw;
+  try { raw = await readFile(file, 'utf8'); }
+  catch (e) { if (e.code === 'ENOENT') return {configured: false}; return {configured: false, problem: 'unreadable'}; }
+  let j;
+  try { j = JSON.parse(raw); } catch { return {configured: false, problem: 'malformed'}; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return {configured: false, problem: 'malformed'};
+  const b = j.lastBackup, t = j.lastRestoreTest, a = j.lastAttempt;
+  return {
+    configured: true,
+    lastBackup: b && isoOrNull(b.at) ? {at: isoOrNull(b.at), file: String(b.file || '').slice(0, 120), sizeBytes: Number.isFinite(b.sizeBytes) ? b.sizeBytes : null, sha256: /^[a-f0-9]{64}$/.test(b.sha256 || '') ? b.sha256 : null, result: resultOf(b.result)} : null,
+    lastAttempt: a && isoOrNull(a.at) ? {at: isoOrNull(a.at), result: resultOf(a.result)} : null,
+    lastRestoreTest: t && isoOrNull(t.at) ? {at: isoOrNull(t.at), result: resultOf(t.result)} : null,
+  };
+}
 
 export const publicAdmin = a => ({id: a.id, email: a.email, name: a.name, role: a.role, status: a.status, createdAt: a.createdAt, lastLoginAt: a.lastLoginAt || null, mfaEnabled: !!a.mfa?.enabled});
 
@@ -331,6 +352,20 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ---------------- Overview ----------------
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  });
+
+  router.get('/admin/backup-status', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.json(await readBackupStatus()); } catch (e) { fail(res, e); }
+  });
+
+  // AI usage (E-8): per Cairo day totals and the top learners by estimated cost. Numbers and learner ids only; no message text is stored.
+  router.get('/admin/ai-usage', requireAdmin('dashboard.read'), async (req, res) => {
+    try {
+      const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 30));
+      const data = await repo.aiUsage.summary(await db(), {sinceDay: learnerDay(Date.now() - (days - 1) * 86400000), limit: 10});
+      const total = data.days.reduce((a, d) => ({calls: a.calls + d.calls, tokensIn: a.tokensIn + d.tokensIn, tokensOut: a.tokensOut + d.tokensOut, costMicroUsd: a.costMicroUsd + d.costMicroUsd}), {calls: 0, tokensIn: 0, tokensOut: 0, costMicroUsd: 0});
+      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners});
+    } catch (e) { fail(res, e); }
   });
 
   // ---------------- Users ----------------

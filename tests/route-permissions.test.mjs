@@ -34,6 +34,8 @@ const TABLE = {
   'POST /admin/approvals/:id/approve': 'session',
   'POST /admin/approvals/:id/reject': 'session',
   'GET /admin/overview': 'dashboard.read',
+  'GET /admin/backup-status': 'dashboard.read',
+  'GET /admin/ai-usage': 'dashboard.read',
   'GET /admin/users': 'users.read',
   'GET /admin/users/:id': 'users.read',
   'PATCH /admin/users/:id/status': 'users.write',
@@ -145,7 +147,7 @@ try {
   ok(checks === expectedChecks, `${checks} route x role checks ran (expected ${expectedChecks} = non-public routes x ${Object.keys(ROLES).length} roles; failures are listed above)`);
 } finally {
   if (child) await stopServer(child);
-  await rm(dir, {recursive: true, force: true});
+  await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
   if (pgAdmin) { try { await pgAdmin.query(`DROP DATABASE IF EXISTS ${isolatedDb} WITH (FORCE)`); } catch {} await pgAdmin.end(); }
 }
 if (failures) { console.error(`\nRoute-permission tests FAILED (${failures}).`); process.exit(1); }
