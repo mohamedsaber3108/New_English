@@ -270,7 +270,9 @@ try {
 
   // ======================= embedded PGlite: tamper evidence, idle timeout, legacy migration mode =======================
   const tFile = join(dir, 'tamper.json');
-  const tEnv = baseEnv({CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: '1500', ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
+  // Sign-in limits raised for this block only: it signs the same owner in several times across restarts.
+  // The real limits are tested in tests/abuse-limits.mjs.
+  const tEnv = baseEnv({AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: '1500', ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
   const tOwner = `towner-${RUN}@example.com`;
   await runCli('scripts/create-admin.mjs', ['--email', tOwner, '--name', 'Tamper Owner', '--role', 'owner'], {...tEnv, ADMIN_PASSWORD: PW});
   let T = await start(tEnv);
@@ -283,10 +285,6 @@ try {
   const legacy = await call(T.origin, '/api/admin/overview', {headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}});
   ok(legacy.status === 200, 'ADMIN_LEGACY_TOKEN=true: legacy token can still read (migration mode)');
   ok((await call(T.origin, '/api/admin/admins', {method: 'POST', headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}, body: {email: 'z@example.com', name: 'Z', role: 'viewer', password: PW}})).status === 403, 'legacy token is read-only (403 on writes)');
-  // Checked right here, with a session created a moment ago (ADMIN_IDLE_MS is only 1.5 s in this block, so an older
-  // session may already have expired on a slow runner), and filtered to exactly the legacy-token event.
-  const legacyAudit = await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used&pageSize=100', {cookie: (await adminLogin(T.origin, tOwner)).cookie});
-  ok(legacyAudit.status === 200 && legacyAudit.data.items.length >= 1 && legacyAudit.data.items.every(e => e.event === 'admin_legacy_token_used' && e.actor?.type === 'legacy-token'), `every legacy-token use is audited (status ${legacyAudit.status}, ${legacyAudit.data.items?.length} entries)`);
   await sleep(2200);
   ok((await call(T.origin, '/api/admin/auth/me', {cookie: to.cookie})).status === 401, 'admin session expires after the idle timeout');
   await stop(T);
@@ -299,8 +297,9 @@ try {
   to = await adminLogin(T.origin, tOwner);
   const tv = await call(T.origin, '/api/admin/audit/verify', {cookie: to.cookie});
   ok(tv.data.ok === false && tv.data.brokenAt === target.seq, `tampering is detected at entry #${target.seq} (${tv.data.reason})`);
-  const after = await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used&pageSize=100', {cookie: (await adminLogin(T.origin, tOwner)).cookie});
-  ok(after.status === 200 && after.data.items.length >= 1, `legacy-token audit entries survive the restart and the tampering check (status ${after.status}, ${after.data.items?.length} entries)`);
+  // Filtered to exactly the legacy-token event, on the session signed in just above (ADMIN_IDLE_MS is 1.5 s here).
+  const legacyAudit = await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used&pageSize=100', {cookie: to.cookie});
+  ok(legacy.status === 200 && legacyAudit.status === 200 && legacyAudit.data.items.length >= 1 && legacyAudit.data.items.every(e => e.event === 'admin_legacy_token_used' && e.actor?.type === 'legacy-token'), `every legacy-token use is audited (status ${legacyAudit.status}, ${legacyAudit.data.items?.length} entries)`);
   await stop(T);
 } finally {
   for (const p of procs) try { p.kill(); } catch {}
