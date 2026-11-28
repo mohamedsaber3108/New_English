@@ -159,7 +159,7 @@ function BackupCard({status}) {
     {status.configured && <div className="ad-kv">
       <span>آخر نسخة ناجحة</span><b>{b ? fmtDate(b.at) : '—'}</b>
       <span>الحجم</span><b lang="en" dir="ltr">{b ? fmtSize(b.sizeBytes) : '—'}</b>
-      <span>التحقق من البصمة (SHA-256)</span>{b?.sha256 && b.result === 'ok' ? <span><Badge tone="good">سليمة</Badge> <code lang="en" dir="ltr">{b.sha256.slice(0, 12)}…</code></span> : <Badge tone="warn">غير متوفرة</Badge>}
+      <span>بصمة الأرشيف (SHA-256)</span>{b?.sha256 && b.result === 'ok' ? <span><Badge tone="good">مسجّلة</Badge> <code lang="en" dir="ltr">{b.sha256.slice(0, 12)}…</code></span> : <Badge tone="warn">غير متوفرة</Badge>}
       <span>آخر اختبار استعادة</span>{t ? <span>{fmtDate(t.at)} <Badge tone={t.result === 'ok' ? 'good' : 'bad'}>{t.result === 'ok' ? 'نجح' : 'فشل'}</Badge></span> : <Badge tone="warn">لم يُسجَّل بعد</Badge>}
     </div>}
     <p><small>للعرض فقط. الاستعادة تتم على الخادم وفق دليل النسخ الاحتياطي.</small></p>
