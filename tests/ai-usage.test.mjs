@@ -80,6 +80,8 @@ try {
   child = spawn(process.execPath, ['server/index.js'], {env, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
   for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
   const owner = (await call('/api/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}})).cookie;
+  // A-1: granting an entitlement is a sensitive action; re-enter the password once (step-up, valid 5 minutes).
+  await call('/api/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
   const learner = async (tag, plan) => {
     const r = await call('/api/customer/register', {method: 'POST', body: {name: `Learner ${tag}`, email: `${tag}-${RUN}@example.com`, phone: '01000000000', password: PW}});
     const g = await call(`/api/admin/users/${r.data.user.id}/entitlements`, {method: 'POST', cookie: owner, body: {plan, days: 30, reason: 'test grant'}});

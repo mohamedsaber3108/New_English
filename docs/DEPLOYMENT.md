@@ -178,6 +178,8 @@ If the new release fails `/api/ready`, the script switches back to the previous 
 
 Migrations only move forward. Rolling back the code does not undo a schema change. The migrations shipped so far only add tables and columns, so older code keeps working on a newer schema. Take a backup before deploying a release that contains a new migration (`server/db/migrations/`).
 
+If the app runs under a restricted database role (`DB_SKIP_MIGRATIONS=1`, see `docs/ADMIN_OPERATIONS.md` section 5), it does not apply migrations itself. Before restarting onto a release with a new migration, run `DATABASE_URL=<owner role url> npm run db:migrate` (from the new release directory), re-run `docs/audit-roles.sql` if tables were added, then restart. Until then `/api/ready` returns 503 and `scripts/deploy.sh` rolls back.
+
 ### Migration 003 (money data hardening)
 
 Adds a unique index on `orders.transaction_id` (where not NULL), the column `orders.currency` (default `EGP`) and the table `payment_events`. All additive; the previous release keeps working on the new schema (it ignores them).
