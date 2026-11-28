@@ -283,6 +283,10 @@ try {
   const legacy = await call(T.origin, '/api/admin/overview', {headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}});
   ok(legacy.status === 200, 'ADMIN_LEGACY_TOKEN=true: legacy token can still read (migration mode)');
   ok((await call(T.origin, '/api/admin/admins', {method: 'POST', headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}, body: {email: 'z@example.com', name: 'Z', role: 'viewer', password: PW}})).status === 403, 'legacy token is read-only (403 on writes)');
+  // Checked right here, with a session created a moment ago (ADMIN_IDLE_MS is only 1.5 s in this block, so an older
+  // session may already have expired on a slow runner), and filtered to exactly the legacy-token event.
+  const legacyAudit = await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used&pageSize=100', {cookie: (await adminLogin(T.origin, tOwner)).cookie});
+  ok(legacyAudit.status === 200 && legacyAudit.data.items.length >= 1 && legacyAudit.data.items.every(e => e.event === 'admin_legacy_token_used' && e.actor?.type === 'legacy-token'), `every legacy-token use is audited (status ${legacyAudit.status}, ${legacyAudit.data.items?.length} entries)`);
   await sleep(2200);
   ok((await call(T.origin, '/api/admin/auth/me', {cookie: to.cookie})).status === 401, 'admin session expires after the idle timeout');
   await stop(T);
@@ -295,7 +299,8 @@ try {
   to = await adminLogin(T.origin, tOwner);
   const tv = await call(T.origin, '/api/admin/audit/verify', {cookie: to.cookie});
   ok(tv.data.ok === false && tv.data.brokenAt === target.seq, `tampering is detected at entry #${target.seq} (${tv.data.reason})`);
-  ok(legacy.status === 200 && (await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used', {cookie: to.cookie})).data.total >= 1, 'every legacy-token use is audited');
+  const after = await call(T.origin, '/api/admin/audit?event=admin_legacy_token_used&pageSize=100', {cookie: (await adminLogin(T.origin, tOwner)).cookie});
+  ok(after.status === 200 && after.data.items.length >= 1, `legacy-token audit entries survive the restart and the tampering check (status ${after.status}, ${after.data.items?.length} entries)`);
   await stop(T);
 } finally {
   for (const p of procs) try { p.kill(); } catch {}
