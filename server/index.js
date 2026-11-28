@@ -21,7 +21,7 @@ const configFindings=checkConfig();
 for(const f of configFindings)log(f.level==='fatal'?'error':'warn','configuration',{key:f.key,detail:f.message});
 if(configFindings.some(f=>f.level==='fatal')){log('error','refusing to start: fix the fatal configuration findings above');process.exit(1)}
 const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');const port=Number(process.env.PORT||4100);
-app.disable('x-powered-by');app.use(requestMiddleware());app.use(express.json({limit:'96kb'}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+app.disable('x-powered-by');app.use(requestMiddleware());app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
 // CSP: scripts only from this origin (no inline/eval) — the main XSS defence. Inline style attributes are needed by
 // React style props (progress bars). Fonts are self-hosted. Paymob checkout is a top-level navigation (not framed).
 res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:","worker-src 'self'","manifest-src 'self'","frame-ancestors 'none'","base-uri 'self'","form-action 'self'","object-src 'none'"].join('; '));
@@ -52,7 +52,7 @@ const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled(
 app.get('/api/health',(_req,res)=>res.json({ok:true,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:Object.keys(packs)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
-// (the limiter fails open to per-instance memory so the service stays available).
+// (the limiter falls back to per-instance memory limits so the service stays available and limited).
 app.get('/api/ready',async(_req,res)=>{try{const h=await customer.storageHealth();res.json({ready:true,...h,rateLimit:limiter.status(),rooms:hub.status()})}catch(e){res.status(503).json({ready:false,error:'storage unavailable',rateLimit:limiter.status(),rooms:hub.status()})}});
 // Lead anti-spam: 5 successfully saved leads per IP per hour (shared across instances when Redis is configured).
 const LEAD_LIMIT=5,LEAD_WINDOW=3600000;
