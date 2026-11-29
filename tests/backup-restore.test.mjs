@@ -7,7 +7,7 @@
 // Skips when neither is set. With PG_TOOLS_LOCAL=1 missing tools are a FAILURE, never a skip.
 import {spawn, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, rm, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {freePort, stopServer} from './helpers.mjs';
@@ -76,6 +76,7 @@ try {
   await call(S.origin, '/api/customer/profile', {method: 'PUT', cookie: reg.cookie, body: {profile: {goal: 'Career & interviews', level: 'B1'}}});
   const order = (await call(S.origin, '/api/customer/orders', {method: 'POST', cookie: reg.cookie, body: {plan: 'plus', term: 'yearly', language: 'English'}})).data.reference;
   const ow = await call(S.origin, '/api/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}});
+  await call(S.origin, '/api/admin/auth/step-up', {method: 'POST', cookie: ow.cookie, body: {password: PW}}); // activation needs step-up
   const act = await call(S.origin, `/api/admin/orders/${order}/activate`, {method: 'POST', cookie: ow.cookie, body: {paymentReference: 'BANK-' + RUN, reason: 'reconciled before backup'}});
   // Real practice through the learning API (progress is server-computed; the browser cannot set XP).
   const practice = await call(S.origin, '/api/customer/learning/activities', {method: 'POST', cookie: reg.cookie, body: {clientId: 'drill-' + RUN, ref: 'airport', title: 'The airport', words: ['backup', 'gate']}});
@@ -91,25 +92,45 @@ try {
     await sh(`sed -i "s/\\r$//" /tmp/backup.sh /tmp/restore.sh && chmod +x /tmp/backup.sh /tmp/restore.sh && rm -rf ${bk}`);
   }
   const tBackup = Date.now();
-  const b = await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: toolsUrl(src)});
+  const statusFile = join(dir, 'backup-status.json'); // A-7: backup.sh / restore.sh write the admin status file (needs node on PATH: local mode only)
+  const b = await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: toolsUrl(src), ...(LOCAL ? {BACKUP_STATUS_FILE: statusFile} : {})});
   const backupSecs = secs(tBackup);
   const file = b.out.trim().split('\n').pop();
   ok(b.code === 0 && /usam-\d{8}T\d{6}Z\.dump$/.test(file), `backup.sh wrote a validated archive (${file.split('/').pop()}, ${backupSecs}s)`);
   ok((await sh(`test -f "${file}.sha256" && test ! -e "${file}.partial" && stat -c %a "${bk}" "${file}"`)).out.trim().split('\n').join(',') === '700,600', 'checksum written, no partial file left, directory 700 and archive 600');
+  if (LOCAL) {
+    const st = JSON.parse(await readFile(statusFile, 'utf8'));
+    const size = Number((await sh(`stat -c %s "${file}"`)).out.trim());
+    const sum = (await sh(`cut -d' ' -f1 "${file}.sha256"`)).out.trim();
+    ok(st.lastBackup?.result === 'ok' && st.lastBackup.file === file.split('/').pop() && st.lastBackup.sizeBytes === size && st.lastBackup.sha256 === sum && !!Date.parse(st.lastBackup.at), 'backup.sh wrote the status file (time, file name, size, sha256, result ok)');
+  }
+  if (LOCAL) {
+    // A failing backup (database does not exist) records lastAttempt failed and keeps the last good backup.
+    const before = JSON.parse(await readFile(statusFile, 'utf8')).lastBackup;
+    const fail = await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: toolsUrl('usam_br_missing_' + Date.now()), BACKUP_STATUS_FILE: statusFile});
+    const st = JSON.parse(await readFile(statusFile, 'utf8'));
+    ok(fail.code !== 0 && st.lastAttempt?.result === 'failed' && JSON.stringify(st.lastBackup) === JSON.stringify(before), 'a failing backup.sh records lastAttempt failed and keeps the last good backup');
+  }
   ok((await sh(`"${SCRIPT('backup.sh')}" "${bk}"`, {DATABASE_URL: ''})).code !== 0, 'backup.sh refuses to run without DATABASE_URL');
 
   // ---------- restore safety checks ----------
   const noConfirm = await sh(`"${SCRIPT('restore.sh')}" "${file}"`, {TARGET_DATABASE_URL: toolsUrl(dst)});
   ok(noConfirm.code === 2 && /RESTORE_CONFIRM=yes/.test(noConfirm.out), 'restore.sh refuses without RESTORE_CONFIRM=yes');
   await sh(`cp "${file}" "${bk}/tampered.dump" && cp "${file}.sha256" "${bk}/tampered.dump.sha256" && sed -i "s/$(basename "${file}")/tampered.dump/" "${bk}/tampered.dump.sha256" && printf 'x' >> "${bk}/tampered.dump"`);
-  const bad = await sh(`"${SCRIPT('restore.sh')}" "${bk}/tampered.dump"`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes'});
+  const bad = await sh(`"${SCRIPT('restore.sh')}" "${bk}/tampered.dump" --record-test`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes', ...(LOCAL ? {BACKUP_STATUS_FILE: statusFile} : {})});
   ok(bad.code === 3 && /Checksum mismatch/.test(bad.out), 'restore.sh refuses a corrupted archive (checksum mismatch)');
+  if (LOCAL) ok(JSON.parse(await readFile(statusFile, 'utf8')).lastRestoreTest?.result === 'failed', 'a failing restore.sh --record-test records the drill as failed');
 
   // ---------- restore into a NEW database ----------
   const tRestore = Date.now();
-  const r = await sh(`"${SCRIPT('restore.sh')}" "${file}"`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes'});
+  const r = await sh(`"${SCRIPT('restore.sh')}" "${file}" --record-test`, {TARGET_DATABASE_URL: toolsUrl(dst), RESTORE_CONFIRM: 'yes', ...(LOCAL ? {BACKUP_STATUS_FILE: statusFile} : {})});
   const restoreSecs = secs(tRestore);
   ok(r.code === 0 && /Restored/.test(r.out), `restore.sh restored the archive into a fresh database (${restoreSecs}s)`);
+
+  if (LOCAL) {
+    const st = JSON.parse(await readFile(statusFile, 'utf8'));
+    ok(st.lastRestoreTest?.result === 'ok' && !!Date.parse(st.lastRestoreTest.at) && st.lastBackup?.result === 'ok', 'restore.sh --record-test recorded the drill result and kept the backup details');
+  }
 
   // ---------- row counts: every table, before the app touches the restored database ----------
   const dstCounts = await rowCounts(dst);
@@ -141,7 +162,7 @@ finally {
   if (!LOCAL) await sh('rm -rf /tmp/usam-bk /tmp/backup.sh /tmp/restore.sh');
   for (const d of [src, dst]) await admin.query(`DROP DATABASE IF EXISTS ${d} WITH (FORCE)`).catch(() => {});
   await admin.end();
-  await rm(dir, {recursive: true, force: true});
+  await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
 }
 if (failures) { console.error(`\nBackup/restore drill FAILED (${failures}).`); process.exit(1); }
 console.log('\n' + (proof || 'restore drill proof: not produced'));

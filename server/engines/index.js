@@ -29,7 +29,7 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
     if (!e.name || !e.owner || typeof e.health !== 'function') throw Error(`engine ${e.id} needs name, owner and health()`);
     if (typeof e.status !== 'function' && !STATUSES.includes(e.status)) throw Error(`engine ${e.id} status must be on, off or preview`);
     engines.set(e.id, {version: '1', ...e});
-    state.set(e.id, {lastOkAt: null, lastError: null, checkedAt: null});
+    state.set(e.id, {lastOkAt: null, lastError: null, checkedAt: null, detail: null});
     return e;
   }
 
@@ -40,14 +40,16 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
     const run = (async () => {
       try {
         const r = await e.health();
-        if (r === true || r?.ok === true) return {ok: true};
-        return {ok: false, error: String(r?.error || 'health check failed').slice(0, 200)};
+        const detail = r?.detail == null ? null : String(r.detail).slice(0, 120);
+        if (r === true || r?.ok === true) return {ok: true, detail};
+        return {ok: false, detail, error: String(r?.error || 'health check failed').slice(0, 200)};
       } catch (err) { return {ok: false, error: String(err?.message || err).slice(0, 200)}; }
     })();
     const r = await Promise.race([run, limit]);
     clearTimeout(timer);
     const s = state.get(e.id), at = now();
     s.checkedAt = at;
+    if ('detail' in r) s.detail = r.detail;
     if (r.ok) { s.lastOkAt = at; s.lastError = null; } else s.lastError = r.error;
     return r;
   }
@@ -60,18 +62,19 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
 
   const list = () => [...engines.values()].map(e => {
     const s = state.get(e.id), status = statusOf(e);
-    return {id: e.id, name: e.name, owner: e.owner, version: String(e.version), status, healthy: status === 'off' ? null : !s.lastError && s.lastOkAt != null, lastOkAt: s.lastOkAt, lastError: s.lastError, checkedAt: s.checkedAt};
+    return {id: e.id, name: e.name, owner: e.owner, version: String(e.version), status, healthy: status === 'off' ? null : !s.lastError && s.lastOkAt != null, lastOkAt: s.lastOkAt, lastError: s.lastError, checkedAt: s.checkedAt, detail: s.detail};
   });
 
   // The contract shape (additionalProperties: false, so only these fields). Our own fields map as:
-  //   contract name = id; description = "<name> (<owner>)", prefixed "Preview: " for preview engines; enabled = status !== 'off'.
+  //   contract name = id; description = "<name> (<owner>)", prefixed "Preview: " for preview engines and followed by
+  //   " - <detail>" when the last health check returned one (e.g. "3 pending"); enabled = status !== 'off'.
   async function report() {
     const items = await check();
     return {
       generated_at: new Date(now()).toISOString(),
       engines: items.map(e => ({
         name: e.id,
-        description: `${e.status === 'preview' ? 'Preview: ' : ''}${e.name} (${e.owner})`,
+        description: `${e.status === 'preview' ? 'Preview: ' : ''}${e.name} (${e.owner})${e.detail ? ' - ' + e.detail : ''}`,
         version: e.version,
         enabled: e.status !== 'off',
         health: {last_ok_at: e.lastOkAt == null ? null : new Date(e.lastOkAt).toISOString(), last_error: e.lastError},
@@ -83,8 +86,12 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
 }
 
 // Registers the modules that exist today. Every health check is local and cheap (no third-party network call).
-//   db: () => Promise<{query}>; repo: server/db/repo.js; limiter / hub: the running rate limiter and room hub.
-export function registerCoreEngines(registry, {db, repo, limiter, hub, aiConfigured}) {
+//   db: () => Promise<{query}>; repo: server/db/repo.js; limiter / hub: the running rate limiter and room hub;
+//   aiConfigured / paymentConfigured: () => boolean; readBackupStatus: () => the A-7 status (server/admin.js).
+// The backup status is degraded when the last good backup is older than this, or the last attempt failed.
+export const BACKUP_STALE_MS = 26 * 3600 * 1000;
+
+export function registerCoreEngines(registry, {db, repo, limiter, hub, aiConfigured, paymentConfigured = () => false, readBackupStatus = async () => ({configured: false}), now = () => Date.now()}) {
   registry.register({id: 'scheduler', name: 'SM-2 review scheduler', owner: 'server/scheduler.js', status: 'on',
     // Pure self-test: a new card reviewed once with "good" is due in one day.
     health: () => review(newCard('check', 0), 4, 0).interval === 1 || {ok: false, error: 'SM-2 self-test gave an unexpected interval'}});
@@ -103,6 +110,28 @@ export function registerCoreEngines(registry, {db, repo, limiter, hub, aiConfigu
     }});
   registry.register({id: 'rooms', name: `Group rooms over WebSocket (${hub.status().backend})`, owner: 'server/rooms.js', status: 'on',
     health: () => !hub.status().degraded || {ok: false, error: 'Redis unreachable: rooms work on this instance only'}});
+  // Payments (E-6): the webhook event table is reachable; whether the provider is configured is reported, not called.
+  registry.register({id: 'payments', name: 'Payments and webhook events', owner: 'server/customer.js', status: 'on',
+    health: async () => { await (await db()).query('SELECT 1 FROM payment_events LIMIT 1'); return {ok: true, detail: paymentConfigured() ? 'provider configured' : 'provider not configured (payments stubbed)'}; }});
+  registry.register({id: 'ai_metering', name: 'AI usage metering', owner: 'server/aiusage.js', status: 'on',
+    health: async () => { await (await db()).query('SELECT 1 FROM ai_usage LIMIT 1'); return true; }});
+  // Backup status file (A-7) written by scripts/backup.sh; read only.
+  registry.register({id: 'backup', name: 'Backup status', owner: 'scripts/backup.sh', status: 'on',
+    health: async () => {
+      const s = await readBackupStatus();
+      if (!s.configured) return {ok: false, error: s.problem ? `backup status file is ${s.problem}` : 'no backup status recorded yet'};
+      if (s.lastAttempt?.result === 'failed') return {ok: false, error: `last backup attempt failed (${s.lastAttempt.at})`};
+      if (!s.lastBackup?.at) return {ok: false, error: 'no successful backup recorded'};
+      const age = now() - Date.parse(s.lastBackup.at);
+      if (age > BACKUP_STALE_MS) return {ok: false, error: `last good backup is ${Math.round(age / 3600000)} h old (limit 26 h)`};
+      return {ok: true, detail: `last good backup ${s.lastBackup.at}`};
+    }});
+  // Second-approver requests (A-1): how many wait for a decision.
+  registry.register({id: 'approvals', name: 'Second-approver requests', owner: 'server/admin.js', status: 'on',
+    health: async () => {
+      const n = Number((await (await db()).query("SELECT count(*) AS n FROM admin_approvals WHERE status = 'pending'")).rows[0].n);
+      return {ok: true, detail: `${n} pending`};
+    }});
   return registry;
 }
 

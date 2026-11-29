@@ -85,13 +85,43 @@ console.log('-- handler');
 // ---- the real core engines, with fakes for the running services ----
 console.log('-- core engines');
 {
-  let degraded = false, aiOn = false;
-  const fakeDb = {query: async sql => { if (/learning_activities/.test(sql)) return {rows: []}; throw Error('unexpected ' + sql); }};
+  let degraded = false, aiOn = false, payOn = false, pending = 3, aiUsageOk = true;
+  const NOW = Date.parse('2026-11-29T12:00:00Z');
+  let backup = {configured: false};
+  const fakeDb = {query: async sql => {
+    if (/learning_activities|payment_events/.test(sql)) return {rows: []};
+    if (/ai_usage/.test(sql)) { if (aiUsageOk) return {rows: []}; throw Error('relation "ai_usage" does not exist'); }
+    if (/admin_approvals/.test(sql)) return {rows: [{n: String(pending)}]};
+    throw Error('unexpected ' + sql);
+  }};
   const fakeRepo = {audit: {list: async () => ({items: [{at: '2026-11-28T09:00:00Z', meta: {ok: false}}]})}};
-  const r = registerCoreEngines(createEngineRegistry(), {db: async () => fakeDb, repo: fakeRepo, limiter: {status: () => ({backend: 'memory', degraded})}, hub: {status: () => ({backend: 'memory', degraded})}, aiConfigured: () => aiOn});
-  ok(JSON.stringify(r.all().map(e => e.id)) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms']), 'the 6 existing modules are registered (scheduler, learning, ai, ratelimit, audit, rooms)');
+  const r = registerCoreEngines(createEngineRegistry({now: () => NOW}), {db: async () => fakeDb, repo: fakeRepo, limiter: {status: () => ({backend: 'memory', degraded})}, hub: {status: () => ({backend: 'memory', degraded})}, aiConfigured: () => aiOn, paymentConfigured: () => payOn, readBackupStatus: async () => backup, now: () => NOW});
+  ok(JSON.stringify(r.all().map(e => e.id)) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms', 'payments', 'ai_metering', 'backup', 'approvals']), 'the 10 existing modules are registered (6 core + payments, ai_metering, backup, approvals)');
   let by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
   ok(by.scheduler.healthy && by.learning.healthy && by.ratelimit.healthy && by.rooms.healthy, 'scheduler self-test, learning table, rate limiter and rooms report healthy');
+  ok(by.payments.healthy && by.payments.detail === 'provider not configured (payments stubbed)', 'payments: webhook table reachable, provider not configured is reported (no provider call)');
+  ok(by.ai_metering.healthy, 'AI metering: ai_usage reachable');
+  ok(by.approvals.healthy && by.approvals.detail === '3 pending', 'approvals: pending count is reported');
+  ok(by.backup.healthy === false && /no backup status recorded/.test(by.backup.lastError), 'backup: no status file -> degraded');
+  backup = {configured: true, lastBackup: {at: '2026-11-29T02:00:00Z', result: 'ok'}, lastAttempt: {at: '2026-11-29T02:00:00Z', result: 'ok'}};
+  by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
+  ok(by.backup.healthy === true && /last good backup 2026-11-29T02:00:00Z/.test(by.backup.detail), 'backup: a 10-hour-old good backup is healthy');
+  backup = {configured: true, lastBackup: {at: '2026-11-28T09:00:00Z', result: 'ok'}, lastAttempt: {at: '2026-11-28T09:00:00Z', result: 'ok'}};
+  by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
+  ok(by.backup.healthy === false && /27 h old \(limit 26 h\)/.test(by.backup.lastError), `backup: older than 26 h -> degraded (${by.backup.lastError})`);
+  backup = {configured: true, lastBackup: {at: '2026-11-29T02:00:00Z', result: 'ok'}, lastAttempt: {at: '2026-11-29T11:00:00Z', result: 'failed'}};
+  by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
+  ok(by.backup.healthy === false && /last backup attempt failed/.test(by.backup.lastError), 'backup: last attempt failed -> degraded even with a recent good backup');
+  backup = {configured: false, problem: 'malformed'};
+  by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
+  ok(by.backup.healthy === false && /malformed/.test(by.backup.lastError), 'backup: a malformed status file -> degraded');
+  aiUsageOk = false; payOn = true; pending = 0;
+  by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
+  ok(by.ai_metering.healthy === false && /ai_usage/.test(by.ai_metering.lastError), 'AI metering: table not reachable -> degraded');
+  ok(by.payments.detail === 'provider configured' && by.approvals.detail === '0 pending', 'payments and approvals details follow the current state');
+  const rep = await r.report();
+  ok(/^Second-approver requests \(server\/admin.js\) - 0 pending$/.test(rep.engines.find(e => e.name === 'approvals').description), 'the detail is shown in the contract description');
+  aiUsageOk = true;
   ok(by.ai.status === 'off' && by.ai.checkedAt === null, 'AI is off (not checked) when no provider key is set');
   ok(by.audit.healthy === false && /last audit verification failed/.test(by.audit.lastError), 'audit reports the last failed chain verification');
   degraded = true; aiOn = true;
