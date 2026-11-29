@@ -278,11 +278,16 @@ try {
   const tFile = join(dir, 'tamper.json');
   // Sign-in limits raised for this block only: it signs the same owner in several times across restarts.
   // The real limits are tested in tests/abuse-limits.mjs.
-  const tEnv = baseEnv({AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: '1500', ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
+  // ADMIN_IDLE_MS: the idle clock starts at sign-in. The steps below run three scrypt hashes (N=2^17: sign-in, step-up,
+  // admin create), which take well over 1.5 s on a loaded runner, so a 1.5 s timeout expired the session before the
+  // step-up and chain checks (they then got 401). 6 s leaves room; the idle check waits until 6 s after sign-in.
+  const IDLE_MS = 6000;
+  const tEnv = baseEnv({AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: String(IDLE_MS), ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
   const tOwner = `towner-${RUN}@example.com`;
   await runCli('scripts/create-admin.mjs', ['--email', tOwner, '--name', 'Tamper Owner', '--role', 'owner'], {...tEnv, ADMIN_PASSWORD: PW});
   let T = await start(tEnv);
   let to = await adminLogin(T.origin, tOwner);
+  const signedInAt = Date.now();
   await stepUp(T.origin, to.cookie);
   await call(T.origin, '/api/admin/admins', {method: 'POST', cookie: to.cookie, body: {email: `tv-${RUN}@example.com`, name: 'TV', role: 'viewer', password: PW, reason: 'tamper test viewer'}});
   await sleep(400);
@@ -291,7 +296,7 @@ try {
   const legacy = await call(T.origin, '/api/admin/overview', {headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}});
   ok(legacy.status === 200, 'ADMIN_LEGACY_TOKEN=true: legacy token can still read (migration mode)');
   ok((await call(T.origin, '/api/admin/admins', {method: 'POST', headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}, body: {email: 'z@example.com', name: 'Z', role: 'viewer', password: PW}})).status === 403, 'legacy token is read-only (403 on writes)');
-  await sleep(2200);
+  await sleep(Math.max(0, signedInAt + IDLE_MS + 700 - Date.now()));
   ok((await call(T.origin, '/api/admin/auth/me', {cookie: to.cookie})).status === 401, 'admin session expires after the idle timeout');
   await stop(T);
   // Tamper with a recorded audit entry directly in the database (an attacker with storage access, no signing key).
