@@ -80,8 +80,8 @@ Required for a public deployment:
 | `DATABASE_URL`, `PGSSL` | from step 4 |
 | `ACCESS_ENFORCEMENT` | `enforced` |
 | `AUDIT_HMAC_KEY` | 64 hex chars: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
-| `ADMIN_MFA_KEY` | another value generated the same way (different from the audit key) |
-| `ADMIN_REQUIRE_MFA` | `true` |
+| `ADMIN_MFA_KEY` | **required in production** (32+ characters; the server refuses to start without it): another value generated the same way (different from the audit key) |
+| `ADMIN_REQUIRE_MFA` | **required in production**: must be `true` (the server refuses to start otherwise) |
 | `METRICS_TOKEN` | 48 hex chars (`randomBytes(24)`), or leave empty to disable `/api/metrics` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | from Resend |
 | `PAYMOB_*` (all four) | from Paymob; checkout stays off until all four are set |
@@ -89,6 +89,8 @@ Required for a public deployment:
 Optional: `REDIS_URL` (required for 2+ instances), `OPENAI_API_KEY` and `AI_*` limits, `LOG_LEVEL`, rate limits, `BACKUP_*`. Every variable is documented inline in `.env.example`.
 
 Store `AUDIT_HMAC_KEY` and `ADMIN_MFA_KEY` in a password manager as well. Losing `ADMIN_MFA_KEY` forces every admin to re-enroll MFA. Losing `AUDIT_HMAC_KEY` means past audit entries can no longer be verified.
+
+If `/etc/usam-language.env` is missing either MFA setting, the new release exits at start; `scripts/deploy.sh` then fails its readiness check and switches back to the previous release automatically. Fix the env file first, then deploy. `npm start` sets `NODE_ENV=production` too, so it needs both settings as well.
 
 At startup the app prints a configuration report. Errors stop the process; warnings are logged. Check it with `journalctl -u usam-language | grep -i config`.
 
@@ -175,6 +177,27 @@ sudo -u usam-language /opt/usam-language/repo/scripts/deploy.sh rollback        
 If the new release fails `/api/ready`, the script switches back to the previous release automatically. The last 5 releases are kept.
 
 Migrations only move forward. Rolling back the code does not undo a schema change. The migrations shipped so far only add tables and columns, so older code keeps working on a newer schema. Take a backup before deploying a release that contains a new migration (`server/db/migrations/`).
+
+If the app runs under a restricted database role (`DB_SKIP_MIGRATIONS=1`, see `docs/ADMIN_OPERATIONS.md` section 5), it does not apply migrations itself. Before restarting onto a release with a new migration, run `DATABASE_URL=<owner role url> npm run db:migrate` (from the new release directory), re-run `docs/audit-roles.sql` if tables were added, then restart. Until then `/api/ready` returns 503 and `scripts/deploy.sh` rolls back.
+
+### Migration 003 (money data hardening)
+
+Adds a unique index on `orders.transaction_id` (where not NULL), the column `orders.currency` (default `EGP`) and the table `payment_events`. All additive; the previous release keeps working on the new schema (it ignores them).
+
+1. **Snapshot first.** Take a backup (`scripts/backup.sh`) or an RDS snapshot and note its name in `DEPLOY_BATCH.md`. Do the dry run below on a restored copy first (`scripts/restore.sh` into a scratch database).
+2. **Dry-run query** (run on the copy, then on the real database before deploying; it must return no rows):
+   ```sql
+   SELECT transaction_id, count(*) AS orders, array_agg(reference) AS refs
+   FROM orders WHERE transaction_id IS NOT NULL
+   GROUP BY transaction_id HAVING count(*) > 1;
+   ```
+   If it returns rows, the migration refuses to run (message: `migration 003 refused: duplicate orders.transaction_id values exist`), changes nothing, and the new release fails its readiness check, so `deploy.sh` switches back automatically. Resolve each duplicate by hand (decide which order the payment belongs to; clear the transaction id on the other), then deploy again.
+3. **Deploy** as usual. The migration runs once at start-up in one transaction.
+4. **Rollback of the schema** (only if needed; the code can be rolled back without it): stop the app, take a snapshot, then run `server/db/migrations-down/003_money_hardening.down.sql` with `psql -v ON_ERROR_STOP=1 --single-transaction -f ...`. It drops `payment_events` (back it up first if you want the provider payloads: `pg_dump --table=payment_events`), the `currency` column and the index, and clears the migration record. The application never runs this file by itself.
+5. **Personal data and retention.** `payment_events.raw_body` holds the provider's JSON, which includes the customer's billing data (name, email, phone, card type and last digits). Treat the table as personal data: restrict access and include it in backup protection.
+   - Deleting a learner's account (`DELETE /api/customer/account`) deletes every `payment_events` row linked to that learner's orders, in the same transaction.
+   - Events with no order link (`outcome = 'unmatched'`, `order_ref IS NULL`) cannot be tied to a learner and stay until purged. Suggested retention for them (confirm with your accountant; paid-order events may need to be kept longer for tax records): `DELETE FROM payment_events WHERE order_ref IS NULL AND received_at < now() - interval '90 days';`
+   - `outcome` values: `applied` (effect applied; a provider retry is then a no-op), `rejected` (wrong amount/currency/integration, or a transaction id that belongs to another order), `unmatched` (no order with that provider id yet), `ignored` (nothing to do, e.g. a success for an already paid or refunded order). Anything but `applied` is processed again when the provider retries, so an `unmatched` event pays the order once its provider id is saved. To list problems: `SELECT event_id, outcome, order_ref, received_at FROM payment_events WHERE outcome IN ('rejected','unmatched') ORDER BY received_at DESC;`
 
 ## 13. Scaling beyond one server
 

@@ -18,7 +18,13 @@ is permission-checked on the server and recorded in a tamper-evident audit log.
    ```
    With the JSON store, run this while the service is stopped (or restart it afterwards). With PostgreSQL it takes
    effect immediately.
-3. Sign in at `#admin`, open **المشرفون والأدوار**, and create accounts for staff with the least privileged role
+   **Production refuses to start** unless `ADMIN_REQUIRE_MFA=true` and `ADMIN_MFA_KEY` (32+ characters,
+   `openssl rand -hex 32`) are both set. Set both in `/etc/usam-language.env` BEFORE the first start.
+3. **First-admin bootstrap (MFA required).** The owner from step 2 has no MFA yet. That is expected: with
+   `ADMIN_REQUIRE_MFA=true` an admin without MFA can still sign in with the password, but can only open the
+   **الأمان** (security) tab to enrol. Enrol straight away (section 7), save the recovery codes, then use the console.
+   Do not turn the flag off to "get in": the server would refuse to start.
+4. Sign in at `#admin`, open **المشرفون والأدوار**, and create accounts for staff with the least privileged role
    that fits their job. Share temporary passwords over a secure channel; staff change them from the console header.
 
 ## 2. Migrating from the shared ADMIN_ACCESS_TOKEN
@@ -59,8 +65,39 @@ changing their role ends their sessions immediately.
 - Audit → *تحقق من السجل* recomputes the whole chain. A failure names the first broken entry.
 - Rotating the key: move the old value to `AUDIT_HMAC_PREVIOUS_KEYS` (comma-separated), set a new
   `AUDIT_HMAC_KEY`, restart. History keeps verifying.
-- Retention: the newest `AUDIT_MAX_ENTRIES` (default 5000) entries stay in the primary store; older ones are
-  trimmed with a verification anchor. Exporting trimmed entries to cold storage is not yet implemented.
+- Retention (default taken, owner may change: Q-12 / OD-27): 12 months in `audit_log`, then archive-then-delete.
+  `node scripts/audit-retention.mjs` copies rows older than `AUDIT_RETENTION_DAYS` (default 365, minimum 30) to
+  `audit_archive`, deletes them from `audit_log` and moves the chain anchor, so verification still passes. Run it
+  monthly with the **retention** database role. `AUDIT_MAX_ENTRIES` (optional, default off) also caps the hot store.
+  The newest entry is never removed. Archived rows stay in `audit_archive`; export them before dropping that table.
+- Insert-only audit (deploy step, not a migration): run `docs/audit-roles.sql` once as a database administrator
+  with the real role names, for example `psql "$ADMIN_URL" -v app_role=usam_app -v retention_role=usam_audit_retention -f docs/audit-roles.sql`.
+  The app role then can read and add `audit_log` rows and move the chain head (`audit_chain.seq`, `head`), but cannot
+  DELETE from `audit_log` or UPDATE it (except the `legacy` column used by account erasure). Leave `AUDIT_MAX_ENTRIES`
+  unset for the app (it would need DELETE); the app logs a warning at start-up if both are set.
+  The chain head row must stay updatable by the app, so it is protected by the HMAC chain, not by the grant.
+  Try this on a copy first. With restricted roles the app does not run migrations (`DB_SKIP_MIGRATIONS=1`): run
+  `npm run db:migrate` as the table-owner role before each restart that ships a new migration, then re-run
+  `docs/audit-roles.sql` if the migration added tables. `/api/ready` answers 503 (and the app logs an error) while the
+  schema and the migration files differ.
+  `tests/audit-retention.test.mjs` checks the grants when `DATABASE_URL` is set (skipped on PGlite).
+
+## 5b. Sensitive actions (step-up and second approver)
+
+- Refund, manual entitlement grant or revoke, administrator create, role or status change and MFA reset need the
+  password entered again (Admin console asks; valid 5 minutes) and a written reason of at least 5 characters, stored in
+  the audit entry. Without it the API answers 403 `{stepUp:true}`.
+- Manual payment activation and learner suspend/reactivate also need step-up (and a reason).
+- Refunds and administrator role/status changes also need a **different** administrator with the permission to approve
+  (console: *طلبات الموافقة*, or `POST /api/admin/approvals/:id/approve`). Requests expire after 24 hours (an expired
+  request no longer blocks a new one). The requester cannot approve. Role changes need a second owner: create one
+  first (`npm run admin:create`).
+- Single-administrator exception: **disabling** an account (not a role change) is applied at once, with step-up and a
+  reason, when no other active administrator holds `admins.write`. The audit entry is marked `singleAdmin: true`.
+- Restricted database roles: run migrations once as the owner (`DATABASE_URL=<owner url> npm run db:migrate`), then start
+  the app and `npm run audit:retention` with `DB_SKIP_MIGRATIONS=1` (PostgreSQL only; the retention script sets it itself).
+  Account erasure updates only `audit_log.legacy`, which is granted as a column privilege in `docs/audit-roles.sql`.
+- Not built: admin export of a learner's data (no such admin route exists), bulk grants, price changes, API key rotation.
 - Entries reference people by opaque ids only, so deleting a learner account does not rewrite the log.
 
 ## 6. Sessions
@@ -70,11 +107,13 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 
 ## 7. Two-factor authentication (TOTP)
 
-- Set `ADMIN_MFA_KEY` (random, 32+ bytes, kept out of the database) and `ADMIN_REQUIRE_MFA=true` in production.
+- Set `ADMIN_MFA_KEY` (random, 32+ bytes, kept out of the database) and `ADMIN_REQUIRE_MFA=true` in production
+  (both are required: the server exits at start-up with a clear message if either is missing).
   With `ADMIN_REQUIRE_MFA=true` an admin without MFA can sign in but can do nothing except enroll.
 - Enroll: console header → **الأمان** → *ابدأ الإعداد*. Add the setup key to an authenticator app (Google/Microsoft
   Authenticator, 1Password, …), confirm a 6-digit code, then store the 8 recovery codes shown once.
-  A QR code is not displayed yet; use the setup key or the direct `otpauth://` link on the phone.
+  The setup key is shown as text (grouped in fours) next to the `otpauth://` link.
+  A QR code is not displayed yet (TODO).
 - Sign-in becomes two steps: password, then code (or a one-time recovery code). A challenge allows 5 attempts and
   expires after 5 minutes; codes cannot be replayed.
 - Lost phone: the owner opens **المشرفون والأدوار** → *إعادة ضبط التحقق* on that admin (after verifying their

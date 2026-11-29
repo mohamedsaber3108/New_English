@@ -29,7 +29,12 @@ const TABLE = {
   'POST /admin/mfa/disable': 'session',
   'GET /admin/auth/me': 'session',
   'POST /admin/auth/password': 'session',
+  'POST /admin/auth/step-up': 'session',
+  'GET /admin/approvals': 'session',
+  'POST /admin/approvals/:id/approve': 'session',
+  'POST /admin/approvals/:id/reject': 'session',
   'GET /admin/overview': 'dashboard.read',
+  'GET /admin/backup-status': 'dashboard.read',
   'GET /admin/ai-usage': 'dashboard.read',
   'GET /admin/users': 'users.read',
   'GET /admin/users/:id': 'users.read',
@@ -104,7 +109,8 @@ try {
   const sessions = {owner: await login(ownerEmail)};
   for (const role of Object.keys(ROLES)) {
     if (role === 'owner') continue;
-    const r = await call(o, 'POST', '/admin/admins', sessions.owner, {email: `${role}-${RUN}@example.com`, name: role + ' person', role, password: PW});
+    await call(o, 'POST', '/admin/auth/step-up', sessions.owner, {password: PW});
+    const r = await call(o, 'POST', '/admin/admins', sessions.owner, {email: `${role}-${RUN}@example.com`, name: role + ' person', role, password: PW, reason: 'route test account'});
     ok(r.status === 201, `${role} account created`);
     sessions[role] = await login(`${role}-${RUN}@example.com`);
   }
@@ -141,7 +147,7 @@ try {
   ok(checks === expectedChecks, `${checks} route x role checks ran (expected ${expectedChecks} = non-public routes x ${Object.keys(ROLES).length} roles; failures are listed above)`);
 } finally {
   if (child) await stopServer(child);
-  await rm(dir, {recursive: true, force: true});
+  await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
   if (pgAdmin) { try { await pgAdmin.query(`DROP DATABASE IF EXISTS ${isolatedDb} WITH (FORCE)`); } catch {} await pgAdmin.end(); }
 }
 if (failures) { console.error(`\nRoute-permission tests FAILED (${failures}).`); process.exit(1); }
