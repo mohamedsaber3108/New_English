@@ -246,12 +246,27 @@ try {
   ok((await adminLogin(O, `support-${RUN}@example.com`)).r.status === 401, 'a disabled administrator cannot sign in');
   const roles = await call(O, '/api/admin/roles', {cookie: s.admin});
   ok(roles.status === 200 && roles.data.roles.owner && roles.data.permissions['orders.write'], 'role matrix is available to admins.read');
+  // --- engines (ENL-ENG-01) ---
+  const eng = await call(O, '/api/admin/engines', {cookie: s.viewer});
+  const engNames = (eng.data.engines || []).map(e => e.name);
+  ok(eng.status === 200 && JSON.stringify(engNames) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms', 'payments', 'ai_metering', 'backup', 'approvals']) && !!Date.parse(eng.data.generated_at), `GET /api/admin/engines lists the 10 registered engines (viewer has dashboard.read) (${engNames.join(',')})`);
+  const engBy = Object.fromEntries(eng.data.engines.map(e => [e.name, e]));
+  ok(engBy.payments.health.last_error === null && /provider not configured/.test(engBy.payments.description) && engBy.ai_metering.health.last_error === null, 'payments (webhook table reachable, provider not configured) and AI metering report healthy');
+  ok(/\d+ pending/.test(engBy.approvals.description) && engBy.approvals.health.last_error === null, `approvals reports the pending count (${engBy.approvals.description})`);
+  ok(/no backup status recorded/.test(engBy.backup.health.last_error || ''), 'backup engine is degraded while no status file exists');
+  ok(eng.data.engines.every(e => Object.keys(e).sort().join() === 'description,enabled,health,name,version' && 'last_ok_at' in e.health && 'last_error' in e.health), 'every engine row has exactly the contract fields');
+  ok(eng.data.engines.find(e => e.name === 'scheduler').health.last_error === null && eng.data.engines.find(e => e.name === 'learning').health.last_error === null, 'scheduler and learning are healthy on a running server');
+  ok(!/server\/|scripts\//.test(JSON.stringify(eng.data)), 'engines response contains no source file paths');
+  ok(eng.data.engines.find(e => e.name === 'audit').health.last_error === null, 'audit engine is healthy before any failed verification');
+  ok((await call(O, '/api/admin/engines')).status === 401, 'engines status needs a signed-in administrator');
   // --- backup status (A-7) ---
   ok((await call(O, '/api/admin/backup-status', {cookie: s.viewer})).data.configured === false, 'backup status: no status file -> configured:false (viewer has dashboard.read)');
   await writeFile(join(dir, 'backup-status.json'), JSON.stringify({lastBackup: {at: new Date().toISOString(), file: 'usam-t.dump', sizeBytes: 2048, sha256: 'b'.repeat(64), result: 'ok'}}));
   const bs = await call(O, '/api/admin/backup-status', {cookie: s.viewer});
   ok(bs.status === 200 && bs.data.configured === true && bs.data.lastBackup.sizeBytes === 2048, 'backup status: file present -> details returned');
   ok((await call(O, '/api/admin/backup-status')).status === 401, 'backup status: needs a signed-in administrator');
+  const engBk = (await call(O, '/api/admin/engines', {cookie: s.viewer})).data.engines.find(e => e.name === 'backup');
+  ok(engBk.health.last_error === null && /last good backup/.test(engBk.description), 'backup engine is healthy once a fresh status file exists');
 
   // --- audit trail ---
   const audit = await call(O, '/api/admin/audit?pageSize=100', {cookie: owner.cookie});
@@ -278,11 +293,16 @@ try {
   const tFile = join(dir, 'tamper.json');
   // Sign-in limits raised for this block only: it signs the same owner in several times across restarts.
   // The real limits are tested in tests/abuse-limits.mjs.
-  const tEnv = baseEnv({AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: '1500', ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
+  // ADMIN_IDLE_MS: the idle clock starts at sign-in. The steps below run three scrypt hashes (N=2^17: sign-in, step-up,
+  // admin create), which take well over 1.5 s on a loaded runner, so a 1.5 s timeout expired the session before the
+  // step-up and chain checks (they then got 401). 6 s leaves room; the idle check waits until 6 s after sign-in.
+  const IDLE_MS = 6000;
+  const tEnv = baseEnv({AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', CUSTOMER_DB_FILE: tFile, DATABASE_URL: '', ADMIN_IDLE_MS: String(IDLE_MS), ADMIN_STEP_UP_MS: '300', ADMIN_LEGACY_TOKEN: 'true', ADMIN_ACCESS_TOKEN: 'L'.repeat(40)});
   const tOwner = `towner-${RUN}@example.com`;
   await runCli('scripts/create-admin.mjs', ['--email', tOwner, '--name', 'Tamper Owner', '--role', 'owner'], {...tEnv, ADMIN_PASSWORD: PW});
   let T = await start(tEnv);
   let to = await adminLogin(T.origin, tOwner);
+  const signedInAt = Date.now();
   await stepUp(T.origin, to.cookie);
   await call(T.origin, '/api/admin/admins', {method: 'POST', cookie: to.cookie, body: {email: `tv-${RUN}@example.com`, name: 'TV', role: 'viewer', password: PW, reason: 'tamper test viewer'}});
   await sleep(400);
@@ -291,7 +311,7 @@ try {
   const legacy = await call(T.origin, '/api/admin/overview', {headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}});
   ok(legacy.status === 200, 'ADMIN_LEGACY_TOKEN=true: legacy token can still read (migration mode)');
   ok((await call(T.origin, '/api/admin/admins', {method: 'POST', headers: {Authorization: 'Bearer ' + 'L'.repeat(40)}, body: {email: 'z@example.com', name: 'Z', role: 'viewer', password: PW}})).status === 403, 'legacy token is read-only (403 on writes)');
-  await sleep(2200);
+  await sleep(Math.max(0, signedInAt + IDLE_MS + 700 - Date.now()));
   ok((await call(T.origin, '/api/admin/auth/me', {cookie: to.cookie})).status === 401, 'admin session expires after the idle timeout');
   await stop(T);
   // Tamper with a recorded audit entry directly in the database (an attacker with storage access, no signing key).
