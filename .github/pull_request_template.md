@@ -29,9 +29,9 @@ Keep each line true. A test that was blocked or not run stays "blocked" or "not 
 | secret scan (gitleaks, full history) | pass / fail / blocked / not run | |
 | `npm test` on Postgres 16 + Redis 7 | pass / fail / blocked / not run | PASS n / FAIL n |
 | e2e (`npm run test:e2e`, Chrome) | pass / fail / blocked / not run | where it ran. e2e exits 0 when Chrome is missing: that is not run, not pass |
-| local-CI gate | pass / fail / blocked / not run | GitHub Actions is off on the account, so the Lead runs: `npm run check`, `npm run build`, `npm test`, `node --check tests/e2e/<file>` |
+| local-CI gate | pass / fail / blocked / not run | GitHub Actions is off on the account, so the Lead runs: `npm run check`; `npm run build` (static preview build, `vite build --mode static`); `npm run build:app` (the app build: what CI builds, and what `npm test` builds through `scripts/ensure-dist.mjs` when `dist/` is missing); `npm test`; `node --check tests/e2e/<file>` (syntax only, not an e2e run) |
 
-The rows above `local-CI gate` are the jobs in `.github/workflows/ci.yml`. While Actions is off they do not run on GitHub; mark them "not run" unless you ran them yourself.
+Every row above `local-CI gate` except "targeted test files" is a job step in `.github/workflows/ci.yml`. While Actions is off they do not run on GitHub; mark them "not run" unless you ran them yourself.
 
 ## Evidence
 
