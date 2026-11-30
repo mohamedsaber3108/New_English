@@ -10,6 +10,6 @@ import {LOGOS} from './logos.js';
 export default function Logo({variant = 'nav', className = ''}) {
   const l = LOGOS[variant] || LOGOS.nav;
   return <span className={'usam-logo usam-logo--' + variant + (className ? ' ' + className : '')}>
-    <img src={l.src} width={l.width} height={l.height} alt="USAM" loading={l.loading} decoding="async"/>
+    <img src={l.src} width={l.width} height={l.height} alt="USAM" lang="en" loading={l.loading} decoding="async"/>
   </span>;
 }

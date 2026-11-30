@@ -58,6 +58,18 @@ try {
   await light.waitForFunction(() => { const i = document.querySelector('img[src="/brand/usam-navigation-logo.png"]'); return i && i.complete; }, null, {timeout: 10000}).catch(() => {});
   const l = await navLogo(light);
   ok(l && l.loaded && l.chip === 'rgba(0, 0, 0, 0)', `light theme: the logo is shown plain, no chip (${l?.chip})`);
+  // light theme, workspace: the sidebar stays dark (var(--deep)), so the logo keeps its white chip there
+  await light.goto(o + '/#home');
+  await light.waitForFunction(() => { const i = document.querySelector('.sidebar img[src="/brand/usam-navigation-logo.png"]'); return i && i.complete; }, null, {timeout: 10000}).catch(() => {});
+  const side = await light.evaluate(() => {
+    const img = document.querySelector('.sidebar img[src="/brand/usam-navigation-logo.png"]');
+    if (!img) return null;
+    const r = img.getBoundingClientRect(), chip = img.parentElement, brand = chip.closest('.brand'), cr = chip.getBoundingClientRect(), br = brand.getBoundingClientRect();
+    return {loaded: img.complete && img.naturalWidth > 0, visible: r.width > 0 && r.height > 0 && getComputedStyle(img).visibility === 'visible', chip: getComputedStyle(chip).backgroundColor, filter: getComputedStyle(img).filter, fits: cr.top >= br.top - 0.5 && cr.bottom <= br.bottom + 0.5};
+  });
+  ok(side && side.loaded && side.visible, `light theme, #home sidebar: the logo loads and is visible`);
+  ok(side && side.chip === 'rgb(255, 255, 255)' && side.filter === 'none', `light theme, #home sidebar: white chip, no colour filter (${side?.chip}, ${side?.filter})`);
+  ok(side && side.fits, 'the logo chip fits inside the sidebar brand row (no overflow)');
   ok(await light.evaluate(() => !document.querySelector('img[src*="usam-wordmark"]')), 'the old wordmark image is no longer used');
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }
 finally {
