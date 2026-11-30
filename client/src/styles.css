@@ -19,3 +19,8 @@ html[lang=ar] :lang(en){font-family:'IBM Plex Sans','IBM Plex Sans Arabic',sans-
 .notfound p{color:var(--muted);max-width:460px}
 .notfound-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:10px}
 @media(max-width:560px){.notfound .notfound-code{font-size:64px}}
+/* FE-12 learner home: one Continue card, and sessions finished today in the daily card */
+.continue-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 22px}
+.continue-card h2{margin:6px 0 4px;font-size:22px}
+.continue-card p{margin:0;color:var(--muted)}
+.skills-estimate{margin:10px 0 0}
