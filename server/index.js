@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
 import {createRoomHub} from './rooms.js';
+import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter} from './operations.js';
@@ -23,7 +24,9 @@ installProcessHandlers();
 const configFindings=checkConfig();
 for(const f of configFindings)log(f.level==='fatal'?'error':'warn','configuration',{key:f.key,detail:f.message});
 if(configFindings.some(f=>f.level==='fatal')){log('error','refusing to start: fix the fatal configuration findings above');process.exit(1)}
-const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');const port=Number(process.env.PORT||4100);
+const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');
+// SEC-6: deployed git sha (REVISION written by scripts/deploy.sh, or APP_REVISION), read once; 'unknown' when absent.
+const revision=readRevision({root});const port=Number(process.env.PORT||4100);
 app.disable('x-powered-by');app.use(requestMiddleware());app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
 // CSP: scripts only from this origin (no inline/eval) — the main XSS defence. Inline style attributes are needed by
 // React style props (progress bars). Fonts are self-hosted. Paymob checkout is a top-level navigation (not framed).
@@ -53,11 +56,11 @@ app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
 const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json({error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
-app.get('/api/health',(_req,res)=>res.json({ok:true,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:Object.keys(packs)}));
+app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:Object.keys(packs)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
 // (the limiter falls back to per-instance memory limits so the service stays available and limited).
-app.get('/api/ready',async(_req,res)=>{try{const h=await customer.storageHealth();if(h.ok===false)return res.status(503).json({ready:false,error:'database migrations are not up to date',migrations:h.migrations,rateLimit:limiter.status(),rooms:hub.status()});res.json({ready:true,...h,rateLimit:limiter.status(),rooms:hub.status()})}catch(e){res.status(503).json({ready:false,error:'storage unavailable',rateLimit:limiter.status(),rooms:hub.status()})}});
+app.get('/api/ready',async(_req,res)=>{try{const h=await customer.storageHealth();if(h.ok===false)return res.status(503).json({ready:false,error:'database migrations are not up to date',migrations:h.migrations,rateLimit:limiter.status(),rooms:hub.status(),revision});res.json({ready:true,...h,rateLimit:limiter.status(),rooms:hub.status(),revision})}catch(e){res.status(503).json({ready:false,error:'storage unavailable',rateLimit:limiter.status(),rooms:hub.status(),revision})}});
 // Lead anti-spam: 5 successfully saved leads per IP per hour (shared across instances when Redis is configured).
 const LEAD_LIMIT=5,LEAD_WINDOW=3600000;
 const todayCairo=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`};
@@ -136,7 +139,8 @@ app.get('/api/metrics',metricsHandler(async()=>{const s=(await customer.db()).st
   db_pool_waiting_requests:{value:s.waiting,help:'PostgreSQL pool: queries waiting for a connection (saturation).'},
   ratelimit_degraded:{value:r.degraded?1:0,help:'1 when the shared (Redis) rate limiter is unavailable and memory fallback is active.'},
   rooms_local_active:{value:h.localRooms,help:'Group rooms with members connected to this instance.'},
-  websocket_clients:{value:wss.clients.size,help:'Open WebSocket connections on this instance.'}}}));
+  websocket_clients:{value:wss.clients.size,help:'Open WebSocket connections on this instance.'},
+  build_info:{value:1,help:'Deployed git revision (label); always 1.',labels:{revision}}}}));
 // Unknown API paths are JSON 404s (never the SPA page with status 200).
 app.use('/api',(_req,res)=>res.status(404).json({error:'Not found'}));
 app.use(errorHandler());

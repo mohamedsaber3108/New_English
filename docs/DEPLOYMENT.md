@@ -165,6 +165,7 @@ Off-site copies: set `BACKUP_S3_URI` and give the instance role `s3:PutObject` o
 - Logs: `journalctl -u usam-language -f` (JSON lines; each carries a request id). Ship them with the CloudWatch agent if you use AWS.
 - Health: `/api/health` (process up) and `/api/ready` (database reachable). Point an uptime monitor at `https://your-domain/api/ready`.
 - Metrics: `GET /api/metrics` with `Authorization: Bearer $METRICS_TOKEN` (Prometheus format). Nginx exposes it publicly, so the token is the only protection. Use a long token or block the path in Nginx and scrape it from inside the VPC.
+- Deployed version: `/api/health` and `/api/ready` include `revision` (the git sha), and `/api/metrics` exports `build_info{revision="<sha>"} 1`. It is read once at start-up from the `REVISION` file that `scripts/deploy.sh` writes in the release directory, else from `APP_REVISION`, else `unknown`. Only a full 40-character sha is accepted.
 - No alerting is configured. Set alerts at least for: `/api/ready` failing, 5xx rate, disk space, RDS CPU/storage.
 
 ## 12. Routine deploys and rollback
