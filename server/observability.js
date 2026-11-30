@@ -109,7 +109,8 @@ export function metricsHandler(gauges = () => ({})) {
       ...(await gauges()),
     };
     loopDelay.reset();
-    for (const [name, {value, help}] of Object.entries(g)) if (Number.isFinite(Number(value))) out.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name} ${Number(value)}`);
+    // A gauge may carry fixed labels (e.g. build_info{revision="..."} 1). Label values must already be safe ([\w.-]).
+    for (const [name, {value, help, labels}] of Object.entries(g)) if (Number.isFinite(Number(value))) out.push(`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, `${name}${labels ? '{' + Object.entries(labels).filter(([, v]) => /^[\w.-]+$/.test(String(v))).map(([k, v]) => `${k}="${v}"`).join(',') + '}' : ''} ${Number(value)}`);
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.setHeader('Cache-Control', 'no-store');
     res.send(out.join('\n') + '\n');

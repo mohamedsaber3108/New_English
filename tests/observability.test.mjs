@@ -9,6 +9,7 @@ let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TOKEN = 'metrics-token-0123456789abcdef';
+const REV = '0123456789abcdef0123456789abcdef01234567'; // SEC-6: a fake deployed sha passed as APP_REVISION
 const dir = await mkdtemp(join(tmpdir(), 'usam-obs-'));
 const procs = [];
 async function start(extra) {
@@ -21,7 +22,7 @@ async function start(extra) {
   throw Error('server did not start (exit ' + child.exitCode + '): ' + s.out.slice(-800));
 }
 try {
-  const S = await start({METRICS_TOKEN: TOKEN, LOG_LEVEL: 'debug'});
+  const S = await start({METRICS_TOKEN: TOKEN, LOG_LEVEL: 'debug', APP_REVISION: REV});
   const r1 = await fetch(S.origin + '/api/customer/catalog?token=SECRET-QUERY-VALUE', {headers: {Cookie: 'usam_session=' + 'c'.repeat(64)}});
   ok(/^[0-9a-f-]{36}$/.test(r1.headers.get('x-request-id') || ''), 'every response carries a generated X-Request-Id');
   const r2 = await fetch(S.origin + '/api/customer/catalog', {headers: {'X-Request-Id': 'lb-trace-12345678'}});
@@ -51,6 +52,10 @@ try {
   ok(/http_request_duration_seconds_bucket\{method="GET",route="\/api\/customer\/catalog",le="\+Inf"\} \d+/.test(text) && /http_request_duration_seconds_sum/.test(text), 'latency histogram exported');
   ok(/process_resident_memory_bytes \d+/.test(text) && /nodejs_eventloop_lag_p99_seconds [\d.]+/.test(text) && /websocket_clients 0/.test(text), 'process, event-loop and WebSocket gauges exported');
   ok(!text.includes('SECRET-QUERY-VALUE') && !text.includes('private.person'), 'metrics contain no query values or emails');
+  // SEC-6: deployed revision (no REVISION file in the repo checkout, so APP_REVISION is used)
+  ok((await (await fetch(S.origin + '/api/health')).json()).revision === REV, '/api/health shows the deployed revision');
+  ok((await (await fetch(S.origin + '/api/ready')).json()).revision === REV, '/api/ready shows the deployed revision');
+  ok(text.includes(`build_info{revision="${REV}"} 1`), 'metrics export build_info{revision="<sha>"} 1');
 
   await sleep(200);
   const lines = S.out.split('\n').filter(l => l.trim());
