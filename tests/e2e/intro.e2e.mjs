@@ -43,6 +43,9 @@ try {
   ok(await page.locator('.m-intro-stage[aria-hidden="true"] [lang="ar"][dir="rtl"]').count() === 1 && await page.locator('.m-intro-stage [lang="en"]').count() === 1, 'Arabic bubble is lang=ar dir=rtl, English bubble lang=en, both decorative');
   const skip = page.getByRole('button', {name: 'تخطي المقدمة'});
   ok(await skip.isVisible(), 'a visible Skip button is offered');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('m-intro-skip'), null, {timeout: 3000}).catch(() => {});
+  ok(await page.evaluate(() => document.activeElement?.classList.contains('m-intro-skip')), 'Skip has focus when the intro starts');
+  ok(await page.evaluate(() => { const f = [...document.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(e => !e.disabled && e.offsetParent !== null); return f[0]?.classList.contains('m-intro-skip'); }), 'Skip is first in the tab order');
   await skip.click();
   await intro(page).waitFor({state: 'detached', timeout: 3000});
   ok(true, 'Skip ends the intro at once');
@@ -66,6 +69,14 @@ try {
   await intro(p3).waitFor({state: 'detached', timeout: 9000});
   const took = Date.now() - t0;
   ok(took >= 4500 && took < 9000, `without input the intro ends by itself after about 5 s (${took} ms)`);
+  // UX review: when the timer ends and focus is no longer on Skip, focus stays where the visitor put it.
+  const p3b = await newPage();
+  await p3b.goto(o + '/');
+  await intro(p3b).waitFor({state: 'visible', timeout: 10000});
+  await p3b.evaluate(() => { const a = document.querySelector('main a[href]'); a?.focus(); window.__keep = a; });
+  await intro(p3b).waitFor({state: 'detached', timeout: 9000});
+  await sleep(300);
+  ok(await p3b.evaluate(() => !!window.__keep && document.activeElement === window.__keep), 'timer end does not pull focus away when it is not on Skip');
 
   // ---- reduced motion: never ----
   const p4 = await newPage({reducedMotion: 'reduce'});
