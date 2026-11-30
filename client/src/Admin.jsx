@@ -45,6 +45,7 @@ const TABS = [
   {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
+  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
@@ -395,6 +396,58 @@ function AuditScreen({onAuthLost}) {
   </div>;
 }
 
+// ---------------------------------------------------------------- AI usage and the live-AI switch (ADM-13)
+// Real numbers from GET /api/admin/ai-usage. A failed load shows the error, never zeros. Cost is shown only when a
+// price is configured (otherwise the server's estimate is 0 by design and the screen says "no price set").
+const usd = (micro, priced) => priced ? '$' + (micro / 1e6).toFixed(4) : '—';
+const PLAN_LABEL = {essential: 'أساسي', plus: 'بلس'};
+function AiUsageScreen({perms, onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [days, setDays] = useState(7);
+  const act = useAction(onAuthLost);
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('ai-usage?' + qs({days}))); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [days, onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const canSwitch = perms.includes('ai.write');
+  const toggle = async off => {
+    if (off && !confirm('سيتوقف الذكاء الاصطناعي المباشر لكل المتعلمين حتى تعيد تشغيله. متابعة؟')) return;
+    const r = await act.run(() => adminApi('ai/live', {method: 'POST', body: {off}}), off ? 'تم إيقاف الذكاء الاصطناعي المباشر.' : 'تمت إعادة تشغيل الذكاء الاصطناعي المباشر.');
+    if (r) load();
+  };
+  const head = <div className="ad-toolbar"><label className="ad-filter"><span>الفترة</span><select value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30, 90].map(n => <option key={n} value={n}>{n === 1 ? 'اليوم' : `آخر ${n} يومًا`}</option>)}</select></label><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث"><RefreshCw size={16}/></button></div>;
+  if (err) return <div className="ad-stack">{head}<Notice kind="error">{err}</Notice></div>;
+  if (!d) return <div className="ad-stack">{head}<div className="ad-empty">جاري التحميل…</div></div>;
+  const live = d.live || {};
+  return <div className="ad-stack">
+    {head}
+    <div className="x-card ad-ai-live">
+      <h2><Activity size={20} aria-hidden="true"/> الذكاء الاصطناعي المباشر</h2>
+      <p>{!live.configured ? <Badge tone="warn">غير مهيأ (لا يوجد مفتاح المزود)</Badge> : live.off ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">يعمل</Badge>}
+        {live.at && <> · آخر تغيير {fmtDate(live.at)}{live.reason && <> · السبب: <bdi>{live.reason}</bdi></>}</>}</p>
+      <p>الإيقاف يجعل المدرب يرد برسالة توقف مؤقت، والمشاهد تكمل بالوضع الموجّه. لا يصل أي طلب إلى المزود حتى تعيد التشغيل.</p>
+      {canSwitch ? <div className="ad-row">{live.off
+        ? <button type="button" className="ad-btn primary" disabled={act.busy} onClick={() => toggle(false)}>إعادة التشغيل</button>
+        : <button type="button" className="ad-btn danger" disabled={act.busy} onClick={() => toggle(true)}>إيقاف الذكاء الاصطناعي المباشر</button>}</div>
+        : <p><small>تغيير الحالة يحتاج صلاحية ai.write.</small></p>}
+      <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
+    </div>
+    <div className="x-card">
+      <h2>الحد اليومي لكل باقة</h2>
+      <p>أساسي: <b>{d.caps.essential}</b> طلب مباشر في اليوم · بلس: <b>{d.caps.plus}</b> طلب مباشر في اليوم. يتجدد عند منتصف الليل بتوقيت القاهرة. «قريب من الحد» = {d.nearLimitPercent}% أو أكثر من الحد اليوم (نحسب الطلبات الناجحة فقط).</p>
+      {!d.priceConfigured && <Notice kind="info">لم يُضبط سعر المزود (AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO)، لذلك تظهر التكلفة «—» وليس صفرًا.</Notice>}
+    </div>
+    <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
+      {d.nearLimit.length ? <Table rowKey={r => r.userId} rows={d.nearLimit} columns={[
+        {key: 'userId', label: 'المتعلم', ltr: true, render: r => r.userId.slice(0, 12)}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
+        {key: 'calls', label: 'طلبات اليوم', render: r => `${r.calls} / ${r.cap}`}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا أحد قريب من الحد اليوم.</p>}
+    </div>
+    <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
+      {d.perLearnerDay.length ? <Table rowKey={r => r.userId + r.day} rows={d.perLearnerDay} columns={[
+        {key: 'day', label: 'اليوم', ltr: true}, {key: 'userId', label: 'المتعلم', ltr: true, render: r => r.userId.slice(0, 12)}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
+        {key: 'calls', label: 'الطلبات', render: r => r.calls}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا يوجد استخدام في هذه الفترة.</p>}
+      <p><small>المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)} · المتعلمون بالمعرّف فقط، بدون نص الرسائل.</small></p>
+    </div>
+  </div>;
+}
+
 // ---------------------------------------------------------------- admins & roles
 function AdminsScreen({me, perms, onAuthLost}) {
   const list = useList('admins', {}, onAuthLost);
@@ -631,6 +684,7 @@ export default function AdminConsole() {
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
+      : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
