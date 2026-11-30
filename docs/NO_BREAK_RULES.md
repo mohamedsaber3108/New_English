@@ -24,7 +24,7 @@ Every pull request keeps these rules. A PR that must break one names it in the P
 - New behaviour that touches learners, money or AI spend ships off by default behind an environment setting.
 - Payments stay off until the owner turns them on. Do not change how `paymentEnabled()` decides.
 - The flag name and its default go in `.env.example` and in the PR text.
-- Turning the flag off must bring back the old behaviour without a deploy.
+- Turning the flag off must bring back the old behaviour with a restart, no deploy (environment settings are read at start).
 
 ## 4. One billing consumer
 
