@@ -17,8 +17,9 @@ export function dailyCap(plan, env = process.env) {
   return (plan === 'plus' ? pick(env.AI_DAILY_CAP_PLUS) : pick(env.AI_DAILY_CAP_ESSENTIAL)) ?? fallback;
 }
 
-// Arabic count + noun: 1 ساعة, 2 ساعتان, 3-10 ساعات, 11+ ساعة (same pattern for minutes).
-const AR_UNITS = {hour: ['ساعة', 'ساعتان', 'ساعات'], minute: ['دقيقة', 'دقيقتان', 'دقائق']};
+// Arabic count + noun: 1 ساعة, 2 ساعتين, 3-10 ساعات, 11+ ساعة (same pattern for minutes).
+// The text follows «بعد حوالي», so the dual is in the genitive form (ساعتين / دقيقتين), not ساعتان / دقيقتان.
+const AR_UNITS = {hour: ['ساعة', 'ساعتين', 'ساعات'], minute: ['دقيقة', 'دقيقتين', 'دقائق']};
 export function arCount(n, unit) {
   const [one, two, few] = AR_UNITS[unit];
   if (n === 1) return one;
