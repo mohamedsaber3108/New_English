@@ -1,0 +1,26 @@
+{
+  "$comment": "Source: UIUX_ADMIN_ENGINES_PLAN.md 1.1 and 2.6. Distances and the other easings are kit defaults chosen here (not in the plan); change them per site if the owner asks.",
+  "duration": {
+    "hover": "160ms",
+    "page-fade": "250ms",
+    "page-fade-admin": "150ms",
+    "dialog": "200ms",
+    "sidebar": "250ms",
+    "stagger": "40ms",
+    "chart-draw": "600ms",
+    "hero": "5000ms"
+  },
+  "easing": {
+    "standard": "cubic-bezier(0.22, 1, 0.36, 1)",
+    "drawer": "cubic-bezier(0.32, 0.72, 0, 1)"
+  },
+  "distance": {
+    "rise": "8px",
+    "slide": "16px",
+    "dialog-scale-from": "0.96"
+  },
+  "reducedMotion": {
+    "duration": "0.01ms"
+  },
+  "note": "Use logical offsets (start/end) for slide distances so RTL mirrors."
+}
