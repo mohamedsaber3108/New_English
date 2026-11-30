@@ -4,7 +4,7 @@
 // the intro starts. Skip, Esc or the timer end it; focus moves to the page h1 only if it was still on Skip (UX review).
 import React, {useEffect, useRef, useState} from 'react';
 import './intro.css';
-import {INTRO_MS, markIntroSeen, prefersReducedMotion, shouldShowIntro} from './intro.js';
+import {INTRO_MS, inertSiblings, markIntroSeen, prefersReducedMotion, shouldShowIntro, supportsInert, trapTab} from './intro.js';
 
 const store = () => { try { return window.sessionStorage; } catch { return null; } };
 
@@ -17,26 +17,29 @@ function focusPageHeading() {
 
 export default function LandingIntro() {
   const [show, setShow] = useState(() => shouldShowIntro({page: 'landing', storage: store(), reducedMotion: prefersReducedMotion(window)}));
-  const skipRef = useRef(null);
-  // Ends the intro. Focus moves to the page h1 only when it was still on the Skip button; otherwise the visitor has
-  // already moved on (for example tabbed into the page) and we leave their focus where it is.
+  const skipRef = useRef(null), rootRef = useRef(null), restoreRef = useRef(() => {});
+  // Ends the intro. The page under it stops being inert first, so focus can move there. Focus moves to the page h1
+  // only when it was still on the Skip button (in practice always, since focus cannot leave the intro while it shows).
   const finish = () => {
     const onSkip = document.activeElement === skipRef.current;
+    restoreRef.current();
     setShow(false);
     if (onSkip) requestAnimationFrame(focusPageHeading);
   };
   useEffect(() => {
     if (!show) return undefined;
     markIntroSeen(store()); // counted as seen as soon as it starts: leaving mid-intro does not replay it in this visit
+    const useInert = supportsInert(window);
+    if (useInert) restoreRef.current = inertSiblings(rootRef.current);
     skipRef.current?.focus({preventScroll: true});
     const end = finish;
     const timer = setTimeout(end, INTRO_MS);
-    const onKey = e => { if (e.key === 'Escape') end(); };
+    const onKey = e => { if (e.key === 'Escape') end(); else if (!useInert) trapTab(e, skipRef.current); };
     addEventListener('keydown', onKey);
-    return () => { clearTimeout(timer); removeEventListener('keydown', onKey); };
+    return () => { clearTimeout(timer); removeEventListener('keydown', onKey); restoreRef.current(); };
   }, [show]);
   if (!show) return null;
-  return <div className="m-intro" data-intro="on">
+  return <div className="m-intro" data-intro="on" ref={rootRef}>
     <button type="button" className="m-intro-skip" ref={skipRef} onClick={finish}>تخطي المقدمة</button>
     <div className="m-intro-stage" aria-hidden="true">
       <svg className="m-intro-wave" viewBox="0 0 120 24" focusable="false">{[8, 16, 10, 20, 12, 18, 9, 15, 11].map((h, i) => <rect key={i} x={i * 13 + 2} y={12 - h / 2} width="6" height={h} rx="3"/>)}</svg>
