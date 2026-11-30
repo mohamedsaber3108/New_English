@@ -45,5 +45,7 @@ ok(/\.brand\{min-height:51px/.test(all['styles.css']), 'the sidebar brand row gr
 ok(/alt="USAM" lang="en"/.test(await read('Logo.jsx')), 'the logo image has lang="en" (its alt text is the Latin word USAM)');
 ok(!/(brand|land-logo|onboard-logo|usam-logo)[^{}]*img\{[^}]*filter:/.test(css), 'no colour filter is applied to the logo image');
 
+// UX review (PR 25): the LANGUAGE label rules draw a divider; they must not also match the Logo wrapper <span class="usam-logo">.
+ok(!/\.(land|onboard)-logo span\{/.test(css) && /\.land-logo>span:not\(\.usam-logo\)\{[^}]*border-left/.test(all['landing.css']) && /\.onboard-logo>span:not\(\.usam-logo\)\{[^}]*border-left/.test(all['styles.css']), 'the LANGUAGE divider rules target only the label span, not the Logo wrapper (no stray line before the logo)');
 if (failures) { console.error(`\nLogo tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nLogo tests passed.');
