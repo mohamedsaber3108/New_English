@@ -256,6 +256,8 @@ try {
   ok(/no backup status recorded/.test(engBy.backup.health.last_error || ''), 'backup engine is degraded while no status file exists');
   ok(eng.data.engines.every(e => Object.keys(e).sort().join() === 'description,enabled,health,name,version' && 'last_ok_at' in e.health && 'last_error' in e.health), 'every engine row has exactly the contract fields');
   ok(eng.data.engines.find(e => e.name === 'scheduler').health.last_error === null && eng.data.engines.find(e => e.name === 'learning').health.last_error === null, 'scheduler and learning are healthy on a running server');
+  ok(!/server\/|scripts\//.test(JSON.stringify(eng.data)), 'engines response contains no source file paths');
+  ok(eng.data.engines.find(e => e.name === 'audit').health.last_error === null, 'audit engine is healthy before any failed verification');
   ok((await call(O, '/api/admin/engines')).status === 401, 'engines status needs a signed-in administrator');
   // --- backup status (A-7) ---
   ok((await call(O, '/api/admin/backup-status', {cookie: s.viewer})).data.configured === false, 'backup status: no status file -> configured:false (viewer has dashboard.read)');

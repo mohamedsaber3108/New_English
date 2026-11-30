@@ -58,14 +58,16 @@ console.log('-- registry');
   const t0 = Date.now(), list = await r.check(), took = Date.now() - t0, by = Object.fromEntries(list.map(e => [e.id, e]));
   ok(took < ENGINE_TIMEOUT_MS + 400, `checks run in parallel and are cut off at ${ENGINE_TIMEOUT_MS} ms (all took ${took} ms)`);
   ok(by.good.healthy === true && by.good.lastError === null && by.good.lastOkAt != null, 'a healthy engine reports ok with a last_ok time');
-  ok(by.broken.healthy === false && by.broken.lastError === 'boom', 'a throwing health check is reported, not thrown (degraded)');
-  ok(by.slow.healthy === false && /timed out after 500 ms/.test(by.slow.lastError), 'a slow health check times out and is reported as degraded');
+  ok(by.broken.healthy === false && by.broken.lastError === 'check failed', 'a throwing health check is reported as the fixed text "check failed" (degraded), not thrown');
+  ok(by.slow.healthy === false && by.slow.lastError === 'timeout', 'a slow health check times out and is reported as "timeout" (degraded)');
   ok(by.sleeping.status === 'off' && by.sleeping.checkedAt === null && by.sleeping.healthy === null, 'an engine that is off is not checked');
   ok(by.beta.status === 'preview' && by.beta.lastError === 'not ready', 'a preview engine is checked and can report its own error');
   const body = await r.report(), errs = validate(body);
   ok(errs.length === 0, `report() matches the contract enginesResponse${errs.length ? ' - ' + errs.join('; ') : ''}`);
   const e = Object.fromEntries(body.engines.map(x => [x.name, x]));
-  ok(e.sleeping.enabled === false && e.good.enabled === true && /^Preview: Beta engine \(server\/beta.js\)$/.test(e.beta.description), 'contract mapping: enabled from status, description = name (owner), preview prefix');
+  ok(e.sleeping.enabled === false && e.good.enabled === true && e.beta.description === 'Preview: Beta engine' && e.good.description === 'Good engine', 'contract mapping: enabled from status, description = name, preview prefix from the explicit status');
+  ok(!JSON.stringify(body).includes('server/'), 'no source file path (owner) is sent in the response');
+  ok(by.beta.status === 'preview' && by.good.status === 'on', 'preview is an explicit internal status, not parsed from text');
   ok(e.slow.health.last_ok_at === null && !Number.isNaN(Date.parse(e.good.health.last_ok_at)), 'last_ok_at is an ISO time, or null when the engine never passed');
 }
 
@@ -79,22 +81,37 @@ console.log('-- handler');
   const res = {status(c) { code = c; return this; }, json(b) { sent = b; return this; }};
   const t0 = Date.now(); await enginesHandler(r)({}, res); const took = Date.now() - t0;
   ok(code === 200 && validate(sent).length === 0, 'the handler answers 200 with a contract-valid body');
-  ok(took < ENGINE_TIMEOUT_MS + 400 && /timed out/.test(sent.engines.find(x => x.name === 'hang').health.last_error) && sent.engines.find(x => x.name === 'fine').health.last_error === null, `a hanging engine does not block the route (${took} ms) and is reported degraded`);
+  ok(took < ENGINE_TIMEOUT_MS + 400 && sent.engines.find(x => x.name === 'hang').health.last_error === 'timeout' && sent.engines.find(x => x.name === 'fine').health.last_error === null, `a hanging engine does not block the route (${took} ms) and is reported degraded`);
+}
+
+// ---- an error message with a host and port never reaches the response; it is logged on the server ----
+console.log('-- error text');
+{
+  const r = createEngineRegistry();
+  r.register({id: 'dbish', name: 'DB-ish', owner: 'server/db.js', status: 'on', health: async () => { throw Error('connect ECONNREFUSED 10.1.2.3:5432 (user=usam_app host=db.internal)'); }});
+  const lines = [], write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk, ...rest) => { lines.push(String(chunk)); return true; };
+  let body;
+  try { body = await r.report(); } finally { process.stderr.write = write; }
+  const text = JSON.stringify(body);
+  ok(body.engines[0].health.last_error === 'check failed' && !/10\.1\.2\.3|5432|db\.internal|ECONNREFUSED|usam_app/.test(text), 'a thrown error with host, port and user is replaced by "check failed" in the response');
+  ok(lines.some(l => /engine health check failed/.test(l) && /10\.1\.2\.3:5432/.test(l) && /"engine":"dbish"/.test(l)), 'the real error is written to the server log with the engine id');
 }
 
 // ---- the real core engines, with fakes for the running services ----
 console.log('-- core engines');
 {
-  let degraded = false, aiOn = false, payOn = false, pending = 3, aiUsageOk = true;
+  let degraded = false, aiOn = false, payOn = false, pending = 3, aiUsageOk = true, auditQueries = 0;
   const NOW = Date.parse('2026-11-29T12:00:00Z');
   let backup = {configured: false};
   const fakeDb = {query: async sql => {
     if (/learning_activities|payment_events/.test(sql)) return {rows: []};
     if (/ai_usage/.test(sql)) { if (aiUsageOk) return {rows: []}; throw Error('relation "ai_usage" does not exist'); }
     if (/admin_approvals/.test(sql)) return {rows: [{n: String(pending)}]};
+    if (/FROM audit_log WHERE event = 'audit_verified' ORDER BY seq DESC LIMIT 1/.test(sql) && !/count/i.test(sql)) { auditQueries++; return {rows: [{at: '2026-11-28T09:00:00Z', meta: {ok: false}}]}; }
     throw Error('unexpected ' + sql);
   }};
-  const fakeRepo = {audit: {list: async () => ({items: [{at: '2026-11-28T09:00:00Z', meta: {ok: false}}]})}};
+  const fakeRepo = {audit: {list: async () => { throw Error('audit engine must not use repo.audit.list (it runs a count query)'); }}};
   const r = registerCoreEngines(createEngineRegistry({now: () => NOW}), {db: async () => fakeDb, repo: fakeRepo, limiter: {status: () => ({backend: 'memory', degraded})}, hub: {status: () => ({backend: 'memory', degraded})}, aiConfigured: () => aiOn, paymentConfigured: () => payOn, readBackupStatus: async () => backup, now: () => NOW});
   ok(JSON.stringify(r.all().map(e => e.id)) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms', 'payments', 'ai_metering', 'backup', 'approvals']), 'the 10 existing modules are registered (6 core + payments, ai_metering, backup, approvals)');
   let by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
@@ -117,13 +134,15 @@ console.log('-- core engines');
   ok(by.backup.healthy === false && /malformed/.test(by.backup.lastError), 'backup: a malformed status file -> degraded');
   aiUsageOk = false; payOn = true; pending = 0;
   by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
-  ok(by.ai_metering.healthy === false && /ai_usage/.test(by.ai_metering.lastError), 'AI metering: table not reachable -> degraded');
+  ok(by.ai_metering.healthy === false && by.ai_metering.lastError === 'check failed', 'AI metering: table not reachable -> degraded with the fixed text (the DB message is not sent)');
   ok(by.payments.detail === 'provider configured' && by.approvals.detail === '0 pending', 'payments and approvals details follow the current state');
   const rep = await r.report();
-  ok(/^Second-approver requests \(server\/admin.js\) - 0 pending$/.test(rep.engines.find(e => e.name === 'approvals').description), 'the detail is shown in the contract description');
+  ok(rep.engines.find(e => e.name === 'approvals').description === 'Second-approver requests - 0 pending', 'the detail is shown in the contract description');
+  ok(!JSON.stringify(rep).includes('server/') && !JSON.stringify(rep).includes('scripts/'), 'no source paths in the core report');
   aiUsageOk = true;
   ok(by.ai.status === 'off' && by.ai.checkedAt === null, 'AI is off (not checked) when no provider key is set');
   ok(by.audit.healthy === false && /last audit verification failed/.test(by.audit.lastError), 'audit reports the last failed chain verification');
+  ok(auditQueries >= 1, 'audit reads only the newest audit_verified row (one LIMIT 1 query, no count)');
   degraded = true; aiOn = true;
   by = Object.fromEntries((await r.check()).map(e => [e.id, e]));
   ok(by.ratelimit.healthy === false && by.rooms.healthy === false && /Redis unreachable/.test(by.ratelimit.lastError), 'Redis trouble shows as degraded for the rate limiter and rooms');

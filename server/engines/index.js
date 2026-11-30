@@ -8,13 +8,20 @@
 //   id       stable name, lower case ('scheduler'); the contract's `name`
 //   name     human label ('SM-2 review scheduler'); owner: the module that owns it ('server/scheduler.js')
 //   version  string; status: 'on' | 'off' | 'preview', or a function returning one (e.g. AI on only when configured)
-//   health   async () => true | {ok, error} | throws. Must be cheap: no network calls to third parties.
-// Every health check runs in parallel and is cut off after `timeoutMs` (500 ms); a timeout or throw is reported as
-// last_error (degraded) and never reaches the caller. 'off' engines are not checked.
+//   health   async () => true | {ok, detail?} | {ok: false, error} | throws. Must be cheap: no network calls to third
+//            parties. `error` and `detail` are fixed texts written by the engine (they reach the admin UI).
+// Every health check runs in parallel and is cut off after `timeoutMs` (500 ms). A timeout is reported as last_error
+// 'timeout'; a thrown error as 'check failed', and its real message is only logged on the server (it can hold hosts,
+// ports or SQL). Neither ever reaches the caller as an exception. 'off' engines are not checked.
+// last_ok_at = the last time a request to GET /api/admin/engines saw the engine healthy (checks run per request).
 //
 // Later (not in this PR): an event bus + outbox and a job runner (pg-boss on Postgres, no Redis), per the plan.
 
 import {newCard, review} from '../scheduler.js';
+import {log} from '../observability.js';
+
+export const CHECK_FAILED = 'check failed', CHECK_TIMEOUT = 'timeout';
+export const PREVIEW_PREFIX = 'Preview: '; // the only place preview status shows in the contract output (no status field there)
 
 const STATUSES = ['on', 'off', 'preview'];
 export const ENGINE_TIMEOUT_MS = 500;
@@ -36,14 +43,17 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
   // Runs one health check with a time limit. Never throws.
   async function checkOne(e) {
     let timer;
-    const limit = new Promise(resolve => { timer = setTimeout(() => resolve({ok: false, error: `health check timed out after ${timeoutMs} ms`}), timeoutMs); });
+    const limit = new Promise(resolve => { timer = setTimeout(() => { log('warn', 'engine health check timed out', {engine: e.id, timeoutMs}); resolve({ok: false, error: CHECK_TIMEOUT}); }, timeoutMs); });
     const run = (async () => {
       try {
         const r = await e.health();
         const detail = r?.detail == null ? null : String(r.detail).slice(0, 120);
         if (r === true || r?.ok === true) return {ok: true, detail};
         return {ok: false, detail, error: String(r?.error || 'health check failed').slice(0, 200)};
-      } catch (err) { return {ok: false, error: String(err?.message || err).slice(0, 200)}; }
+      } catch (err) {
+        log('error', 'engine health check failed', {engine: e.id, error: String(err?.message || err).slice(0, 500)}); // server log only
+        return {ok: false, error: CHECK_FAILED};
+      }
     })();
     const r = await Promise.race([run, limit]);
     clearTimeout(timer);
@@ -66,15 +76,16 @@ export function createEngineRegistry({timeoutMs = ENGINE_TIMEOUT_MS, now = () =>
   });
 
   // The contract shape (additionalProperties: false, so only these fields). Our own fields map as:
-  //   contract name = id; description = "<name> (<owner>)", prefixed "Preview: " for preview engines and followed by
-  //   " - <detail>" when the last health check returned one (e.g. "3 pending"); enabled = status !== 'off'.
+  //   contract name = id; description = "<name>", prefixed PREVIEW_PREFIX when the explicit status is 'preview' and
+  //   followed by " - <detail>" when the last health check returned one (e.g. "3 pending"); enabled = status !== 'off'.
+  //   `owner` (a source path) stays internal and is never sent.
   async function report() {
     const items = await check();
     return {
       generated_at: new Date(now()).toISOString(),
       engines: items.map(e => ({
         name: e.id,
-        description: `${e.status === 'preview' ? 'Preview: ' : ''}${e.name} (${e.owner})${e.detail ? ' - ' + e.detail : ''}`,
+        description: `${e.status === 'preview' ? PREVIEW_PREFIX : ''}${e.name}${e.detail ? ' - ' + e.detail : ''}`,
         version: e.version,
         enabled: e.status !== 'off',
         health: {last_ok_at: e.lastOkAt == null ? null : new Date(e.lastOkAt).toISOString(), last_error: e.lastError},
@@ -102,9 +113,9 @@ export function registerCoreEngines(registry, {db, repo, limiter, hub, aiConfigu
   registry.register({id: 'ratelimit', name: `Rate limiter (${limiter.status().backend})`, owner: 'server/ratelimit.js', status: 'on',
     health: () => !limiter.status().degraded || {ok: false, error: 'Redis unreachable: limits are per instance (memory) until it is back'}});
   registry.register({id: 'audit', name: 'Audit chain', owner: 'server/audit.js', status: 'on',
-    // Last recorded verification result (cheap); does not re-verify the whole chain.
+    // Newest recorded verification result only (one indexed row, no count); does not re-verify the whole chain.
     health: async () => {
-      const last = (await repo.audit.list(await db(), {event: 'audit_verified', pageSize: 1})).items[0];
+      const last = (await (await db()).query("SELECT at, meta FROM audit_log WHERE event = 'audit_verified' ORDER BY seq DESC LIMIT 1")).rows[0];
       if (!last || last.meta?.ok !== false) return true;
       return {ok: false, error: `last audit verification failed (${last.at})`};
     }});
