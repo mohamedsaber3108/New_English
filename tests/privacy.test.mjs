@@ -89,9 +89,17 @@ const privacy = cust.slice(cust.indexOf('privacy:{'), cust.indexOf('terms:{'));
 ok(['OpenAI', 'Paymob', 'Resend'].every(p => privacy.includes(p)), 'privacy page names OpenAI, Paymob and Resend');
 ok(privacy.includes('مدة الاحتفاظ') && ['٣٠ يومًا', '١٨٠ يومًا', '١٢ شهرًا'].every(s => privacy.includes(s)), 'privacy page has a retention section with the session, usage-event, audit and backup periods');
 const main = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8');
-ok(/coach-privacy">Your messages go to OpenAI/.test(main) && /your replies go to OpenAI/.test(main), 'the coach and the live scene say that messages go to OpenAI');
+ok(/coach-privacy"><span lang="en" dir="ltr">Your messages go to OpenAI/.test(main) && /your replies go to OpenAI/.test(main), 'the coach and the live scene say that messages go to OpenAI');
+ok(/<span lang="ar" dir="rtl" style=\{\{display:'block',marginTop:6\}\}>تُرسل رسائلك إلى OpenAI/.test(main) && /lang="ar" dir="rtl" className="scene-privacy-ar"/.test(main), 'both notices carry an Arabic line marked lang="ar" dir="rtl"');
+ok((main.match(/in Chrome, Google/g) || []).length === 2 && (main.match(/في Chrome هي Google/g) || []).length === 2 && /في Chrome هو Google/.test(privacy), 'the coach, the scene and the privacy page say the browser speech service (Google in Chrome) may process voice');
+ok(/ولا تُحفظ في قاعدة البيانات أو السجلات/.test(privacy) && /٣ دقائق/.test(privacy), 'rooms: text is not stored; the name and room code go within about 3 minutes');
+ok(/النسخ المحلية تُحذف بعد ٣٠ يومًا/.test(privacy) && /النسخة الخارجية تتبع قاعدة الحذف/.test(privacy) && /حتى ١٢ شهرًا عند تشغيل مهمة الحذف/.test(privacy), 'backup and audit periods are worded as they really work');
 const doc = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
 ok(/ANALYTICS_RETENTION_DAYS/.test(doc) && /analytics\.removeForUser/.test(doc), 'docs/PRIVACY_RETENTION.md documents the deletion steps and the retention setting');
+ok(/npm run audit:retention/.test(doc) && /lifecycle rule of 30 days or less/.test(doc) && /edit the privacy page text/.test(doc), 'the doc names the audit job, the bucket lifecycle rule, and the page edit when a setting changes');
+// rooms.js stores no message text: messages only go through publish; the stored hash holds name, instance and time.
+const rooms = await readFile(new URL('../server/rooms.js', import.meta.url), 'utf8');
+ok(!/hSet\([^)]*text/.test(rooms) && (rooms.match(/JSON\.stringify\(\{name: member\.name, instance: instanceId, seen: Date\.now\(\)\}\)/g) || []).length === 2 && /String\(STALE_MS \* 4\)/.test(rooms), 'server/rooms.js stores only name, instance and time (180 s expiry), never message text');
 
 if (failures) { console.error(`\nPrivacy tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nPrivacy tests passed.');

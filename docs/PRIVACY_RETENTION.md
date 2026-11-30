@@ -27,10 +27,15 @@ Not removed by deletion:
 |---|---|---|
 | learner sessions | 30 days at most | `server/customer.js` `maxAge`; expired rows purged every 15 minutes |
 | usage events | 180 days | `ANALYTICS_RETENTION_DAYS` (default taken, owner may change); purged every 15 minutes |
-| admin audit log | 12 months | `AUDIT_RETENTION_DAYS`, run `npm run audit:retention` (docs/ADMIN_OPERATIONS.md) |
-| backups | 30 days | `BACKUP_RETENTION_DAYS` in `scripts/backup.sh` |
+| admin audit log | up to 12 months when the retention job runs | `AUDIT_RETENTION_DAYS` (365); the job is manual: an operator runs `npm run audit:retention` with the retention role (docs/ADMIN_OPERATIONS.md). Without it, rows are kept longer |
+| backups, local copies | 30 days | `BACKUP_RETENTION_DAYS` in `scripts/backup.sh` (prunes local files only) |
+| backups, off-site copy (`BACKUP_S3_URI`) | the bucket's own rule | not pruned by the script; the operator must set a bucket lifecycle rule of 30 days or less |
+| room text messages | not stored | sent live to room members (Redis pub/sub when `REDIS_URL` is set); not written to the database or logs |
+| room membership (first name, room code) | while in the room, then about 3 minutes | memory, or a Redis hash with a 180 s expiry (`server/rooms.js`) |
 | account, learning data, orders, tickets | until the learner deletes the account | - |
 | leads | until handled and deleted on request | - |
+
+When `ANALYTICS_RETENTION_DAYS`, `BACKUP_RETENTION_DAYS` or `AUDIT_RETENTION_DAYS` changes, edit the privacy page text (`client/src/Customer.jsx`, `policies.privacy`) in the same change, because the page states the numbers.
 
 ## Providers
 
@@ -39,5 +44,6 @@ Not removed by deletion:
 | OpenAI (or the endpoint in `OPENAI_BASE_URL`) | coach and live scenes, only when `OPENAI_API_KEY` is set | message text, level, goal, scene text | name, email, phone, user id |
 | Paymob | checkout, only when all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set (off today) | order reference, amount, and the billing name, email and phone Paymob requires; the card is typed on Paymob's page | card data never reaches this server |
 | Resend | verification and password-reset email, only when `RESEND_API_KEY` is set | the email address and the message | password |
+| The browser's speech service | voice typing and read-aloud (Web Speech API) | the voice, processed by the browser's own provider (in Chrome that is Google); this server never receives audio | - |
 
-The coach and the live scene show a line under the message box: messages go to OpenAI; do not share names, phone numbers or passwords.
+The coach and the live scene show a line under the message box, in English and Arabic (`lang="ar" dir="rtl"`): messages go to OpenAI, voice uses the browser's speech service, do not share names, phone numbers or passwords.
