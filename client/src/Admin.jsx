@@ -181,10 +181,26 @@ function BackupCard({status}) {
 }
 
 // ---------------------------------------------------------------- overview
+// Engine registry (GET /api/admin/engines). The state is written in words, not shown by colour alone.
+const ENGINE_LABEL = {scheduler: 'جدولة المراجعة (SM-2)', learning: 'الأنشطة والنقاط', ai: 'المدرب الذكي', ratelimit: 'تحديد معدل الطلبات', audit: 'سجل التدقيق', rooms: 'الغرف الجماعية', payments: 'المدفوعات وأحداث الدفع', ai_metering: 'قياس استخدام الذكاء الاصطناعي', backup: 'النسخ الاحتياطي', approvals: 'طلبات الموافقة'};
+const engineState = e => !e.enabled ? ['neutral', 'متوقف'] : e.health.last_error ? ['bad', 'متعطل جزئيًا'] : e.description.startsWith('Preview: ') ? ['warn', 'تجريبي'] : ['good', 'يعمل'];
+function EnginesCard({data, onRefresh}) {
+  return <div className="x-card"><div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المحركات</h2><button type="button" className="ad-icon" onClick={onRefresh} title="تحديث" aria-label="تحديث حالة المحركات"><RefreshCw size={16}/></button></div>
+    {!data ? <p>جاري التحميل…</p> : data.error ? <Notice kind="error">{data.error}</Notice> : <>
+      <p>آخر فحص: {fmtDate(data.generated_at)}</p>
+      <div className="ad-integrations">{data.engines.map(e => { const [tone, text] = engineState(e); return <div key={e.name}>
+        <span>{ENGINE_LABEL[e.name] || e.name}{e.health.last_error && <small lang="en" dir="ltr" className="ad-meta"> {e.health.last_error}</small>}</span>
+        <Badge tone={tone}>{text}</Badge>
+      </div>; })}</div>
+    </>}
+  </div>;
+}
+
 function Overview({onAuthLost}) {
-  const [d, setD] = useState(null), [err, setErr] = useState(''), [bs, setBs] = useState(null);
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [bs, setBs] = useState(null), [eng, setEng] = useState(null);
   const load = async () => { setErr(''); try { setD(await adminApi('overview')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } };
-  useEffect(() => { load(); adminApi('backup-status').then(setBs).catch(e => { if (e.status === 401) onAuthLost(); else setBs({configured: false, problem: 'unreadable'}); }); }, []);
+  const loadEngines = () => adminApi('engines').then(setEng).catch(e => { if (e.status === 401) onAuthLost(); else setEng({error: e.message}); });
+  useEffect(() => { load(); loadEngines(); adminApi('backup-status').then(setBs).catch(e => { if (e.status === 401) onAuthLost(); else setBs({configured: false, problem: 'unreadable'}); }); }, []);
   if (err) return <Notice kind="error">{err}</Notice>;
   if (!d) return <div className="ad-empty">جاري التحميل…</div>;
   const cards = [['المتعلمون', d.users], ['اشتراكات نشطة', d.activeEntitlements], ['بريد مؤكد', d.verified], ['حسابات موقوفة', d.suspended], ['طلبات مدفوعة', d.paidOrders], ['طلبات معلقة', d.pendingOrders], ['طلبات مستردة', d.refundedOrders], ['إيراد مسجل (جنيه)', d.revenuePaidEGP.toLocaleString('en-US')], ['تذاكر مفتوحة', d.openTickets], ['طلبات تواصل جديدة', d.newLeads]];
@@ -195,6 +211,7 @@ function Overview({onAuthLost}) {
     {d.configWarnings?.length > 0 && <div className="x-card ad-config"><h2>تنبيهات إعداد الخادم ({d.configWarnings.length})</h2><p>إعدادات بيئة التشغيل التي تحتاج مراجعة قبل الإطلاق. لا تُعرض أي قيم سرية.</p><ul>{d.configWarnings.map(w => <li key={w.key}><code lang="en" dir="ltr">{w.key}</code> <span lang="en" dir="ltr">{w.message}</span></li>)}</ul></div>}
     <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>
     <BackupCard status={bs}/>
+    <EnginesCard data={eng} onRefresh={loadEngines}/>
     <div className="x-card"><h2><Activity size={20} aria-hidden="true"/> حالة التكاملات</h2><p>تُعرض حالة الإعداد فقط؛ لا تُعرض أي مفاتيح سرية.</p>
       <div className="ad-integrations">{Object.entries(d.integrations || {}).map(([k, v]) => <div key={k}><span>{INTEGRATION[k] || k}</span><Badge tone={tone(v)}>{VALUE[String(v)] || String(v)}</Badge></div>)}</div></div>
   </div>;

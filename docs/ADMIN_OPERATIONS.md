@@ -100,6 +100,13 @@ changing their role ends their sessions immediately.
 - Not built: admin export of a learner's data (no such admin route exists), bulk grants, price changes, API key rotation.
 - Entries reference people by opaque ids only, so deleting a learner account does not rewrite the log.
 
+## 5c. Engines (overview card «المحركات», `GET /api/admin/engines`)
+
+- Each engine runs a cheap local health check when the page asks (parallel, 500 ms each, no third-party calls).
+- `last_ok_at` = the last time a request saw the engine healthy (checks run per request, not on a timer).
+- `last_error` is a short fixed text (for example `timeout`, `check failed`, `no backup status recorded yet`). The real
+  error behind `check failed` is only in the server log (`engine health check failed`, with the engine id).
+
 ## 6. Sessions
 
 Admin sessions last at most 8 hours (`ADMIN_SESSION_MS`) and expire after 30 minutes idle (`ADMIN_IDLE_MS`).
