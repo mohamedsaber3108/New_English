@@ -18,6 +18,7 @@ import {passwordHash, checkPassword, dummyCheck, validPassword} from './password
 import {learnerDay} from './learning.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
+import {createEngineRegistry, enginesHandler} from './engines/index.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -112,7 +113,7 @@ const stepUp = (req, res, next) => {
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
 };
 
-export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => []} = {}) {
+export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry()} = {}) {
   const router = express.Router();
   const {repo} = customer;
   const db = () => customer.db();
@@ -353,6 +354,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
+
+  // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
+  router.get('/admin/engines', requireAdmin('dashboard.read'), enginesHandler(engines));
 
   router.get('/admin/backup-status', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await readBackupStatus()); } catch (e) { fail(res, e); }
