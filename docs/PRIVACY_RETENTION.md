@@ -31,7 +31,7 @@ Not removed by deletion:
 | backups, local copies | 30 days | `BACKUP_RETENTION_DAYS` in `scripts/backup.sh` (prunes local files only) |
 | backups, off-site copy (`BACKUP_S3_URI`) | the bucket's own rule | not pruned by the script; the operator must set a bucket lifecycle rule of 30 days or less |
 | room text messages | not stored | sent live to room members (Redis pub/sub when `REDIS_URL` is set); not written to the database or logs |
-| room membership (first name, room code) | while in the room, then about 3 minutes | memory, or a Redis hash with a 180 s expiry (`server/rooms.js`) |
+| room membership (display name: the account first name, or free text up to 24 characters on open deployments; room code) | while in the room, then about 3 minutes | memory, or a Redis hash whose 180 s expiry is set on join and again on every heartbeat (`server/rooms.js`) |
 | account, learning data, orders, tickets | until the learner deletes the account | - |
 | leads | until handled and deleted on request | - |
 

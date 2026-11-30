@@ -97,9 +97,9 @@ ok(/النسخ المحلية تُحذف بعد ٣٠ يومًا/.test(privacy) &
 const doc = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
 ok(/ANALYTICS_RETENTION_DAYS/.test(doc) && /analytics\.removeForUser/.test(doc), 'docs/PRIVACY_RETENTION.md documents the deletion steps and the retention setting');
 ok(/npm run audit:retention/.test(doc) && /lifecycle rule of 30 days or less/.test(doc) && /edit the privacy page text/.test(doc), 'the doc names the audit job, the bucket lifecycle rule, and the page edit when a setting changes');
-// rooms.js stores no message text: messages only go through publish; the stored hash holds name, instance and time.
-const rooms = await readFile(new URL('../server/rooms.js', import.meta.url), 'utf8');
-ok(!/hSet\([^)]*text/.test(rooms) && (rooms.match(/JSON\.stringify\(\{name: member\.name, instance: instanceId, seen: Date\.now\(\)\}\)/g) || []).length === 2 && /String\(STALE_MS \* 4\)/.test(rooms), 'server/rooms.js stores only name, instance and time (180 s expiry), never message text');
+// What the rooms keep in Redis, and its expiry after a heartbeat, is tested in tests/rooms.test.mjs (fake Redis client).
+ok(/الاسم الذي تظهر به في الغرفة/.test(privacy) && /٢٤ حرفًا/.test(privacy), 'rooms: the page names the display name (account first name or typed, up to 24 characters)');
+ok(/<a href="#privacy" target="_blank" rel="noopener noreferrer" aria-label="Privacy \(opens in a new tab\)">/.test(main), 'the coach privacy link opens in a new tab and says so');
 
 if (failures) { console.error(`\nPrivacy tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nPrivacy tests passed.');
