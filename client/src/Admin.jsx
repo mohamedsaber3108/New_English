@@ -1,11 +1,12 @@
 // USAM Language — Operations console (admin).
 // Individual administrator sign-in, role-aware navigation, and operational screens backed by /api/admin.
 // Every action calls the real API; the server enforces permissions — the UI only hides what a role cannot do.
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {encodeQr, qrSvgPath} from './qr.js';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -444,6 +445,14 @@ function PasswordPanel({onAuthLost}) {
   </form>;
 }
 
+// QR for the otpauth URI, drawn in the browser by qr.js (no request, no log). If it cannot be drawn, the key and link below remain.
+function MfaQr({uri}) {
+  const qr = useMemo(() => { try { return encodeQr(uri); } catch { return null; } }, [uri]);
+  if (!qr) return <small className="ad-qr-none">تعذر عرض رمز QR. استخدم المفتاح أو الرابط أدناه.</small>;
+  const n = qr.size + 8;
+  return <svg className="ad-qr" role="img" aria-label="رمز QR لإضافة الحساب إلى تطبيق المصادقة" viewBox={`0 0 ${n} ${n}`} shapeRendering="crispEdges"><rect width={n} height={n} fill="#fff"/><path d={qrSvgPath(qr.modules)} fill="#000"/></svg>;
+}
+
 // Two-factor authentication: enroll (setup key -> confirm code -> recovery codes shown once) or disable.
 function MfaPanel({session, onAuthLost, onChanged}) {
   const act = useAction(onAuthLost);
@@ -471,8 +480,8 @@ function MfaPanel({session, onAuthLost, onChanged}) {
       <div className="ad-row"><button type="button" className="ad-btn primary" disabled={act.busy} onClick={async () => { const r = await act.run(() => adminApi('mfa/setup', {method: 'POST'}), ''); if (r) setSetup(r); }}>ابدأ الإعداد</button></div>
     </> : <form className="ad-stack" onSubmit={async e => { e.preventDefault(); const r = await act.run(() => adminApi('mfa/enable', {method: 'POST', body: {code}}), r => r.message); if (r) { setCodes(r.recoveryCodes); setSetup(null); setCode(''); } }}>
       <ol className="ad-steps">
-        <li>افتح تطبيق المصادقة واختر «إضافة حساب» ثم «إدخال مفتاح الإعداد».</li>
-        <li>أدخل هذا المفتاح (نوع: حسب الوقت):<div className="ad-secret" lang="en" dir="ltr">{setup.secret.match(/.{1,4}/g).join(' ')}</div><small>على الهاتف يمكنك فتح <a href={setup.otpauthUri} lang="en" dir="ltr">رابط الإضافة المباشر</a>.</small></li>
+        <li>افتح تطبيق المصادقة واختر «إضافة حساب» ثم امسح هذا الرمز:<MfaQr uri={setup.otpauthUri}/></li>
+        <li>أو اختر «إدخال مفتاح الإعداد» وأدخل هذا المفتاح (نوع: حسب الوقت):<div className="ad-secret" lang="en" dir="ltr">{setup.secret.match(/.{1,4}/g).join(' ')}</div><small>على الهاتف يمكنك فتح <a href={setup.otpauthUri} lang="en" dir="ltr">رابط الإضافة المباشر</a>.</small></li>
         <li>أدخل الرمز المكون من ٦ أرقام الذي يظهر في التطبيق.</li>
       </ol>
       <label>رمز التحقق<input lang="en" dir="ltr" className="ad-code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={e => setCode(e.target.value)} required autoFocus/></label>
