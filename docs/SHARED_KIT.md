@@ -2,6 +2,8 @@
 
 These files are exact copies of the shared kit. Do not edit them here: change the kit and copy again.
 
+## Motion tokens and admin AI contract (ENL-UI-01)
+
 | Copy in this repo | Kit source |
 |---|---|
 | `client/src/styles/motion-tokens.css` | `/home/ec2-user/projects/usam-ops-status/outputs/_shared/kit/motion-tokens.css` |
@@ -14,4 +16,17 @@ Use: `client/src/styles.css` imports `motion-tokens.css` once. The main hover tr
 `marketing.css`) use `--usam-motion-duration-hover` and `--usam-motion-easing-standard`. The reduced-motion rules (U-3)
 stay in place; the kit file also sets every duration to `0.01ms` under `prefers-reduced-motion`.
 
-Not used yet: the USAM logo (the PNG is not available to this repo yet; tracing it to SVG needs the owner's OK).
+## Logo (UI-01, owner go-ahead)
+
+| Copy in this repo | Kit source | Size | sha256 |
+|---|---|---|---|
+| `client/public/brand/usam-logo.png` | `/home/ec2-user/projects/usam-ops-status/outputs/_shared/kit/usam-logo.png` | 900 x 491 | `1ed14839f7eef7c398fcfeb7914549178635c8b9211a0117858ee7769c8d34bd` |
+| `client/public/brand/usam-navigation-logo.png` | `/home/ec2-user/projects/usam-ops-status/outputs/_shared/kit/usam-navigation-logo.png` | 1000 x 559 | `16a845fe41d0ea3ba754b9110fcb76180cb100dbe63e1eaade8e86e9b0c6ccee` |
+
+Kit commit: `73eb3bf` is the latest commit of `outputs/_shared/kit`, but the two PNGs were not committed in the kit yet
+when they were copied (2026-11-30, `git status` showed them untracked). The sha256 values above identify the exact files.
+Copied byte for byte with `cp`; not edited, traced or redrawn.
+
+Use: `client/src/Logo.jsx` (`<Logo variant="nav">` in headers and the workspace sidebar, `<Logo variant="full">` in
+footers and onboarding). The PNG is black on white: on the dark theme it sits on a light rounded chip; on the light theme
+it is shown plain. No colour filters. The old `client/public/brand/usam-wordmark.png` is kept (no longer referenced).
