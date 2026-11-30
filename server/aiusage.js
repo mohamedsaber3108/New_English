@@ -17,11 +17,20 @@ export function dailyCap(plan, env = process.env) {
   return (plan === 'plus' ? pick(env.AI_DAILY_CAP_PLUS) : pick(env.AI_DAILY_CAP_ESSENTIAL)) ?? fallback;
 }
 
+// Arabic count + noun: 1 ساعة, 2 ساعتان, 3-10 ساعات, 11+ ساعة (same pattern for minutes).
+const AR_UNITS = {hour: ['ساعة', 'ساعتان', 'ساعات'], minute: ['دقيقة', 'دقيقتان', 'دقائق']};
+export function arCount(n, unit) {
+  const [one, two, few] = AR_UNITS[unit];
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${n} ${n >= 3 && n <= 10 ? few : one}`;
+}
+
 // Plain English + Arabic message saying when the cap resets (midnight, Cairo time).
 export function capNotice(msLeft, now = Date.now()) {
   const mins = Math.max(1, Math.ceil(msLeft / 60000)), h = Math.floor(mins / 60), m = mins % 60;
   const en = h ? `${h} h ${m} min` : `${m} min`;
-  const ar = h ? `${h} ساعة${m ? ` و${m} دقيقة` : ''}` : `${m} دقيقة`;
+  const ar = h ? `${arCount(h, 'hour')}${m ? ` و${arCount(m, 'minute')}` : ''}` : arCount(m, 'minute');
   return {
     error: `You have reached today's live coach limit. It resets at midnight Cairo time (in about ${en}). Guided practice is still available.`,
     errorAr: `وصلت إلى الحد اليومي للمدرب المباشر. يتجدد عند منتصف الليل بتوقيت القاهرة (بعد حوالي ${ar}). التدريب الموجّه ما زال متاحًا.`,
