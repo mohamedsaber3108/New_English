@@ -151,5 +151,8 @@ console.log('-- core engines');
 }
 
 if (failures) { console.error(`\nEngine tests FAILED (${failures}).`); process.exit(1); }
+// Admin engines card checks (follow-up to #22/#23). Run from here so package.json stays unchanged; it exits 1 on failure.
+console.log('-- admin engines card');
+await import('./admin-engines-ui.test.mjs');
 console.log('\nEngine tests passed.');
 process.exit(0);

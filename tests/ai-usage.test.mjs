@@ -33,9 +33,10 @@ const n = capNotice(5 * 3600000 + 20 * 60000, Date.parse('2026-11-27T10:00:00Z')
 ok(/midnight Cairo time/.test(n.error) && /5 h 20 min/.test(n.error) && /limit/.test(n.error), 'the English cap message says Cairo midnight and how long is left');
 ok(/[\u0600-\u06FF]/.test(n.errorAr) && /منتصف الليل بتوقيت القاهرة/.test(n.errorAr) && /5 ساعات و20 دقيقة/.test(n.errorAr), 'the Arabic cap message says Cairo midnight and how long is left');
 const ar = (h, m) => capNotice((h * 60 + m) * 60000, 0).noticeAr.match(/بعد حوالي (.*)\)/)[1];
-ok(ar(1, 0) === 'ساعة' && ar(2, 0) === 'ساعتان' && ar(5, 0) === '5 ساعات' && ar(11, 0) === '11 ساعة', `Arabic hour forms: 1 ساعة, 2 ساعتان, 5 ساعات, 11 ساعة (${[ar(1, 0), ar(2, 0), ar(5, 0), ar(11, 0)].join(' | ')})`);
-ok(ar(0, 1) === 'دقيقة' && ar(0, 2) === 'دقيقتان' && ar(0, 5) === '5 دقائق' && ar(0, 11) === '11 دقيقة' && ar(0, 10) === '10 دقائق', 'Arabic minute forms: دقيقة, دقيقتان, 5 دقائق, 10 دقائق, 11 دقيقة');
-ok(ar(2, 1) === 'ساعتان ودقيقة' && ar(1, 30) === 'ساعة و30 دقيقة', 'hours and minutes together use both forms');
+ok(ar(1, 0) === 'ساعة' && ar(2, 0) === 'ساعتين' && ar(5, 0) === '5 ساعات' && ar(11, 0) === '11 ساعة', `Arabic hour forms after «بعد حوالي»: 1 ساعة, 2 ساعتين, 5 ساعات, 11 ساعة (${[ar(1, 0), ar(2, 0), ar(5, 0), ar(11, 0)].join(' | ')})`);
+ok(ar(0, 1) === 'دقيقة' && ar(0, 2) === 'دقيقتين' && ar(0, 5) === '5 دقائق' && ar(0, 11) === '11 دقيقة' && ar(0, 10) === '10 دقائق', 'Arabic minute forms: دقيقة, دقيقتين, 5 دقائق, 10 دقائق, 11 دقيقة');
+ok(ar(2, 2) === 'ساعتين ودقيقتين' && ar(2, 1) === 'ساعتين ودقيقة' && ar(1, 30) === 'ساعة و30 دقيقة', 'hours and minutes together use both forms (dual in the genitive)');
+ok(!/ساعتان|دقيقتان/.test(capNotice(2 * 3600000 + 2 * 60000, 0).noticeAr + capNotice(2 * 3600000 + 2 * 60000, 0).errorAr), 'the nominative dual (ساعتان / دقيقتان) never appears after «بعد حوالي»');
 ok(n.resetsAt === '2026-11-27T15:20:00.000Z' && n.resetsInMinutes === 320, 'the message carries the reset time as an ISO timestamp');
 
 // ---------------------------------------------------------------- table: columns, one row per learner/day/route, down script

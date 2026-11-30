@@ -5,6 +5,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
+import {engineState} from './engineState.js';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -183,15 +184,17 @@ function BackupCard({status}) {
 // ---------------------------------------------------------------- overview
 // Engine registry (GET /api/admin/engines). The state is written in words, not shown by colour alone.
 const ENGINE_LABEL = {scheduler: 'جدولة المراجعة (SM-2)', learning: 'الأنشطة والنقاط', ai: 'المدرب الذكي', ratelimit: 'تحديد معدل الطلبات', audit: 'سجل التدقيق', rooms: 'الغرف الجماعية', payments: 'المدفوعات وأحداث الدفع', ai_metering: 'قياس استخدام الذكاء الاصطناعي', backup: 'النسخ الاحتياطي', approvals: 'طلبات الموافقة'};
-const engineState = e => !e.enabled ? ['neutral', 'متوقف'] : e.health.last_error ? ['bad', 'متعطل جزئيًا'] : e.description.startsWith('Preview: ') ? ['warn', 'تجريبي'] : ['good', 'يعمل'];
 function EnginesCard({data, onRefresh}) {
   return <div className="x-card"><div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المحركات</h2><button type="button" className="ad-icon" onClick={onRefresh} title="تحديث" aria-label="تحديث حالة المحركات"><RefreshCw size={16}/></button></div>
     {!data ? <p>جاري التحميل…</p> : data.error ? <Notice kind="error">{data.error}</Notice> : <>
       <p>آخر فحص: {fmtDate(data.generated_at)}</p>
-      <div className="ad-integrations">{data.engines.map(e => { const [tone, text] = engineState(e); return <div key={e.name}>
-        <span>{ENGINE_LABEL[e.name] || e.name}{e.health.last_error && <small lang="en" dir="ltr" className="ad-meta"> {e.health.last_error}</small>}</span>
-        <Badge tone={tone}>{text}</Badge>
-      </div>; })}</div>
+      <ul className="ad-engines">{data.engines.map(e => { const [tone, text] = engineState(e); return <li key={e.name} className="ad-engine">
+        <div className="ad-engine-row"><b>{ENGINE_LABEL[e.name] || e.name}</b><Badge tone={tone}>{text}</Badge></div>
+        {/* Visible detail lines (not hidden): what the engine reports, and the error when there is one. English text from the server. */}
+        <p className="ad-engine-detail" lang="en" dir="ltr">{e.description}</p>
+        {e.health.last_error && <p className="ad-engine-error"><span>الخطأ: </span><bdi lang="en" dir="ltr">{e.health.last_error}</bdi></p>}
+        <p className="ad-engine-ok"><span>آخر فحص سليم: </span>{e.health.last_ok_at ? fmtDate(e.health.last_ok_at) : 'لم يُسجَّل بعد'}</p>
+      </li>; })}</ul>
     </>}
   </div>;
 }
