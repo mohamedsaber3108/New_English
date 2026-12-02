@@ -20,6 +20,11 @@ const by = Object.fromEntries(v.env.map(r => [r.key, r]));
 ok(by.ACCESS_ENFORCEMENT.value === 'open' && by.REQUIRE_VERIFIED_EMAIL.value === true && by.ADMIN_REQUIRE_MFA.value === false && by.ADMIN_LEGACY_TOKEN.value === true, 'values follow the same rule as the readers (open is case-insensitive; only "true" turns a switch on)');
 ok((await settingsView({db, repo, env: {}})).env.every(r => r.value === r.default), 'with nothing set every flag shows its default (switches off, access auto)');
 ok(v.env.every(r => r.source === 'env' && r.editable === false) && v.runtime.every(r => r.editable === false), 'nothing is editable from this view');
+ok(!/readBy|server\//.test(JSON.stringify(v)), 'the response holds no readBy text and no source file paths');
+const risk = async e => Object.fromEntries((await settingsView({db, repo, env: e})).env.map(r => [r.key, r.risk]));
+const safe = await risk({ADMIN_REQUIRE_MFA: 'true', REQUIRE_VERIFIED_EMAIL: 'true'}), unsafe = await risk({ADMIN_REQUIRE_MFA: 'false', ACCESS_ENFORCEMENT: 'open', ADMIN_LEGACY_TOKEN: 'true'});
+ok(safe.ADMIN_REQUIRE_MFA === 'good' && safe.REQUIRE_VERIFIED_EMAIL === 'good' && safe.ACCESS_ENFORCEMENT === 'good' && safe.ADMIN_LEGACY_TOKEN === 'good', 'risk: MFA required, verified email, enforced access and no legacy token are "good"');
+ok(unsafe.ADMIN_REQUIRE_MFA === 'bad' && unsafe.ACCESS_ENFORCEMENT === 'bad' && unsafe.ADMIN_LEGACY_TOKEN === 'warn' && unsafe.REQUIRE_VERIFIED_EMAIL === 'warn', 'risk: MFA off and open access are "bad", the legacy token and no email check are "warn" (colour by risk, not by "differs from default")');
 ok(!/secret-token-value|sk-should-never-appear/.test(JSON.stringify(v)), 'no secret value is ever returned (the legacy token value and provider keys are not read)');
 ok(v.runtime[0].value === false && v.runtime[0].changedAt === null, 'ai_live_off with no row: off = false, never changed');
 meta.set('ai_live_off', {off: true, at: '2026-12-02T10:00:00.000Z', by: 'a1', reason: 'cost spike'});
@@ -29,11 +34,15 @@ let err = null; try { await settingsView({db, repo: {meta: {get: async () => { t
 ok(err?.message === 'db down', 'a failing database read throws (the route answers 500 and the screen shows the error), never a made-up value');
 
 const admin = src['admin.js'];
-ok(/router\.get\('\/admin\/settings', requireAdmin\('dashboard\.read'\)/.test(admin) && !/router\.(post|patch|put|delete)\('\/admin\/settings/.test(admin), 'one read-only route, GET /api/admin/settings with dashboard.read; no write route');
+ok(/router\.get\('\/admin\/settings', requireAdmin\('admins\.read'\)/.test(admin) && !/router\.(post|patch|put|delete)\('\/admin\/settings/.test(admin), 'one read-only route, GET /api/admin/settings with admins.read (owner and admin); no write route');
 
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const screen = jsx.slice(jsx.indexOf('function SettingsScreen('), jsx.indexOf('function AdminsScreen('));
-ok(/\{id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'dashboard.read'\}/.test(jsx) && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with dashboard.read renders SettingsScreen');
+ok(/\{id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins\.read'\}/.test(jsx) && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
+ok(/<Badge tone=\{r\.risk\}>\{RISK_LABEL\[r\.risk\]\}<\/Badge>/.test(screen) && /auto: 'مفروض \(تلقائي\): يلزم اشتراك نشط'/.test(jsx) && /open: 'مفتوح: المحتوى المدفوع متاح للجميع'/.test(jsx), 'values are coloured by risk (with a word, not colour alone) and explained in Arabic (auto = enforced, open = open to everyone)');
+ok(/قد تختلف بين نسخ الخادم/.test(screen), 'the screen says the values come from the answering instance and can differ');
+const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
+ok(/can\s+differ per instance/.test(ops) && /never writes one/.test(ops) && /Audit rows and a revert exist only for the AI switch/.test(ops), 'docs: values per instance, the screen never writes, audit and revert only for the AI switch');
 ok(/if \(err\) return <Notice kind="error">\{err\}<\/Notice>;\s*if \(!d\) return/.test(screen), 'a failed load shows the error; nothing renders before data arrives');
 ok(/مضبوط في بيئة الخادم/.test(screen) && /لا يمكن تغييرها من هنا/.test(screen) && !/<input|<select|method: 'POST'/.test(screen), 'env flags say "set in the server env" and the screen has no control that changes them');
 ok(/openTab\('ai'\)/.test(screen) && /TABS\.some\(t => t\.id === 'ai'\)/.test(screen), 'ai_live_off links to the AI usage screen when the console has it');

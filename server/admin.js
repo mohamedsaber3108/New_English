@@ -357,7 +357,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
-  router.get('/admin/settings', requireAdmin('dashboard.read'), async (_req, res) => {
+  router.get('/admin/settings', requireAdmin('admins.read'), async (_req, res) => {
     try { res.json(await settingsView({db, repo})); } catch (e) { fail(res, e); }
   });
 

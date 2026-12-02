@@ -130,8 +130,14 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 
 ## Settings and feature flags (ADM-7)
 
-- Section **الإعدادات والمفاتيح** (`dashboard.read`, `GET /api/admin/settings`) shows every flag that code reads today,
-  read-only. It never shows a secret value.
+- Section **الإعدادات والمفاتيح** (`admins.read`: owner and admin, `GET /api/admin/settings`) shows every flag that code
+  reads today, read-only. It never shows a secret value. Each value is coloured by risk (for example
+  `ADMIN_REQUIRE_MFA=true` is the safe one), with its meaning in Arabic.
+- The env values come from the environment of the instance that answered the request; with several instances they can
+  differ per instance.
+- The screen lists flags; it never writes one.
+- Audit rows and a revert exist only for the AI switch (`ai_live_off`, PR 34), on the AI usage screen.
+- Nothing else on this screen can be changed, so there is nothing here to audit or revert.
 - Server environment, never switchable from the console (change the environment and restart): `ACCESS_ENFORCEMENT`,
   `REQUIRE_VERIFIED_EMAIL`, `ADMIN_REQUIRE_MFA`, `ADMIN_LEGACY_TOKEN`. These guard access, sign-in and paid content, so
   one administrator must not be able to turn them off.
