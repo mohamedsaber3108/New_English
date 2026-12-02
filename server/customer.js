@@ -10,6 +10,7 @@ import {createDb, pgliteDirFromEnv, isUniqueViolation} from './db/index.js';
 import {autoImport} from './db/legacy-import.js';
 import * as repo from './db/repo.js';
 import {log} from './observability.js';
+import {arCount} from './aiusage.js';
 import {createLearning} from './learning.js';
 
 const learning = createLearning(repo);
@@ -65,8 +66,12 @@ function active(user, language = 'English', plan = 'essential') { const e = user
 //   10 attempts / 15 min per IP, and 20 attempts / 15 min per target email (blocks distributed guessing).
 const authLimiter = createRateLimiter();
 const AUTH_WINDOW = 900000;
+// Delete-account limit window: its own setting, so the sign-in window above is never changed by it.
+const deleteWindowMs = () => Number(process.env.AUTH_DELETE_WINDOW_MS) > 0 ? Number(process.env.AUTH_DELETE_WINDOW_MS) : 900000;
+const tooManyFor = windowMs => { const m = Math.max(1, Math.ceil(windowMs / 60000)); return {error: `محاولات كثيرة. جرّب بعد ${arCount(m, 'minute')}.`, errorEn: `Too many attempts. Try again in ${m} ${m === 1 ? 'minute' : 'minutes'}.`}; };
+const TOO_MANY = {error: 'محاولات كثيرة. جرب بعد ١٥ دقيقة.', errorEn: 'Too many attempts. Try again in 15 minutes.'};
 async function throttle(req, res, next) {
-  const tooMany = () => res.status(429).json({error: 'محاولات كثيرة. جرب بعد ١٥ دقيقة.'});
+  const tooMany = () => res.status(429).json(TOO_MANY);
   const ipR = await authLimiter.consume(`auth-ip:${req.ip || 'local'}`, Number(process.env.AUTH_IP_LIMIT || 10), AUTH_WINDOW);
   if (!ipR.allowed) return tooMany();
   const email = clean(req.body?.email, 120).toLowerCase();
@@ -333,7 +338,13 @@ export function customerRouter() {
   // Self-service deletion. Cascades remove sessions, orders, tickets, tokens and entitlements. Chained audit entries
   // hold only the pseudonymous id and are never rewritten (that would break tamper evidence); pre-chain entries
   // have their user id cleared.
-  router.delete('/customer/account', requireUser, async (req, res) => {
+  // The password check is rate-limited like sign-in: per IP (throttle) and per learner (AUTH_DELETE_LIMIT attempts per
+  // AUTH_DELETE_WINDOW_MS, defaults 5 per 15 min; the learner key holds across IPs). Every attempt counts, so after the
+  // limit even the right password is refused until the window passes, and nothing is checked or deleted.
+  router.delete('/customer/account', requireUser, throttle, async (req, res) => {
+    const windowMs = deleteWindowMs();
+    const r = await authLimiter.consume(`auth-delete:${req.customer.id}`, Number(process.env.AUTH_DELETE_LIMIT || 5), windowMs);
+    if (!r.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil(r.retryAfterMs / 1000)))); return res.status(429).json(tooManyFor(windowMs)); }
     if (!await checkPassword(String(req.body?.password || ''), req.customer.password)) return res.status(403).json({error: 'كلمة المرور غير صحيحة.'});
     await (await getDb()).tx(async q => {
       await repo.paymentEvents.removeForUser(q, req.customer.id); // provider payloads hold billing data; must go before the orders do

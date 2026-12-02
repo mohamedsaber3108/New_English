@@ -17,6 +17,8 @@ try {
   const gaps = dst.slice(1).filter((d, i) => (Date.parse(d) - Date.parse(dst[i])) !== 86400000);
   ok(dst.length === 400 && new Set(dst).size === 400 && gaps.length === 0, 'over 400 days (two DST changes) every calendar day appears once, none skipped or repeated');
   ok(JSON.stringify(periodDays(2, Date.parse('2026-07-15T21:30:00Z'))) === '["2026-07-15","2026-07-16"]', 'summer (UTC+3): 21:30Z is already the next Cairo day');
+  const dstStart = periodDays(3, Date.parse('2026-04-24T21:30:00Z'));
+  ok(JSON.stringify(dstStart) === '["2026-04-23","2026-04-24","2026-04-25"]', `the night summer time starts (Apr 24, 2026), 21:30Z is Apr 25 in Cairo and no day is skipped (${dstStart.join(', ')})`);
   const user = async (id, at) => { await db.tx(q => repo.users.create(q, {id, email: id + '@example.com', name: 'K ' + id, password: 'x'})); await db.query('UPDATE users SET created_at = $2 WHERE id = $1', [id, at]); };
   await user('u1', '2026-12-01T21:30:00Z'); // Cairo 23:30 Dec 1
   await user('u2', '2026-12-01T22:30:00Z'); // Cairo 00:30 Dec 2 (UTC still Dec 1)
