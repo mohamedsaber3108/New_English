@@ -37,6 +37,7 @@ const TABLE = {
   'GET /admin/engines': 'dashboard.read',
   'GET /admin/backup-status': 'dashboard.read',
   'GET /admin/ai-usage': 'dashboard.read',
+  'GET /admin/kpis': 'dashboard.read',
   'GET /admin/users': 'users.read',
   'GET /admin/users/:id': 'users.read',
   'PATCH /admin/users/:id/status': 'users.write',

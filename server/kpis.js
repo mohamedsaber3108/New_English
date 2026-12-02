@@ -1,0 +1,31 @@
+// ADM-10 / O19-11.1: overview KPIs with a definition, period, last update and source for each, and a daily series
+// (Cairo day) that the screen shows as a chart with a table beside it. Real SQL only (repo.kpiDaily); a failing query
+// throws, so the route answers an error and the screen never shows made-up zeros.
+import {learnerDay} from './learning.js';
+
+export const KPI_DEFS = [
+  {id: 'signups', unit: 'learners', definition: 'New learner accounts created on that day.', source: 'users.created_at'},
+  {id: 'activeLearners', unit: 'learners', definition: 'Learners who finished at least one learning activity on that day (legacy imports excluded).', source: 'learning_activities.day, distinct user_id'},
+  {id: 'paidOrders', unit: 'orders', definition: 'Orders marked paid on that day and still paid now (refunded orders are not counted).', source: "orders.paid_at, status = 'paid'"},
+  {id: 'revenueEGP', unit: 'EGP', definition: 'Amount of those paid orders, in Egyptian pounds, as recorded; money returned outside the system is not seen here.', source: "orders.amount, status = 'paid'"},
+];
+
+// The `days` Cairo days ending today, oldest first.
+export function periodDays(days, now = Date.now()) {
+  const out = [];
+  for (let i = days - 1; i >= 0; i--) out.push(learnerDay(now - i * 86400000));
+  return [...new Set(out)];
+}
+
+export async function kpiReport({db, repo, days = 14, now = Date.now()}) {
+  const n = Math.min(90, Math.max(1, Math.floor(Number(days)) || 14));
+  const list = periodDays(n, now);
+  const data = await repo.kpiDaily(await db(), {sinceDay: list[0]});
+  return {
+    generatedAt: new Date(now).toISOString(), timezone: 'Africa/Cairo', period: {from: list[0], to: list[list.length - 1], days: list.length},
+    kpis: KPI_DEFS.map(k => {
+      const series = list.map(day => ({day, value: data[k.id][day] || 0}));
+      return {...k, total: series.reduce((a, p) => a + p.value, 0), series};
+    }),
+  };
+}

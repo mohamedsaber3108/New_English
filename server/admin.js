@@ -19,6 +19,7 @@ import {learnerDay} from './learning.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {kpiReport} from './kpis.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -353,6 +354,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ---------------- Overview ----------------
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
   });
 
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
