@@ -17,26 +17,34 @@ function focusPageHeading() {
 
 export default function LandingIntro() {
   const [show, setShow] = useState(() => shouldShowIntro({page: 'landing', storage: store(), reducedMotion: prefersReducedMotion(window)}));
-  const skipRef = useRef(null), rootRef = useRef(null), restoreRef = useRef(() => {});
+  const skipRef = useRef(null), rootRef = useRef(null), restoreRef = useRef(() => {}), activeRef = useRef(false);
   // Ends the intro. The page under it stops being inert first, so focus can move there. Focus moves to the page h1
-  // only when it was still on the Skip button (in practice always, since focus cannot leave the intro while it shows).
+  // when it is on Skip, or nowhere (body / null, e.g. the browser took it): the visitor never chose a place in the page.
   const finish = () => {
-    const onSkip = document.activeElement === skipRef.current;
+    const a = document.activeElement, toHeading = a === skipRef.current || !a || a === document.body;
+    activeRef.current = false;
     restoreRef.current();
     setShow(false);
-    if (onSkip) requestAnimationFrame(focusPageHeading);
+    if (toHeading) requestAnimationFrame(focusPageHeading);
   };
   useEffect(() => {
     if (!show) return undefined;
     markIntroSeen(store()); // counted as seen as soon as it starts: leaving mid-intro does not replay it in this visit
-    const useInert = supportsInert(window);
-    if (useInert) restoreRef.current = inertSiblings(rootRef.current);
-    skipRef.current?.focus({preventScroll: true});
+    activeRef.current = true;
+    // Inert on the page under the intro when the browser has it, and always the Tab loop and focus guards: with every
+    // sibling inert, Skip is the only focusable element, so a plain Tab would leave the document (UX review, FE-10b).
+    if (supportsInert(window)) restoreRef.current = inertSiblings(rootRef.current);
+    const skip = () => skipRef.current, back = () => { if (activeRef.current) skip()?.focus({preventScroll: true}); };
+    back();
     const end = finish;
     const timer = setTimeout(end, INTRO_MS);
-    const onKey = e => { if (e.key === 'Escape') end(); else if (!useInert) trapTab(e, skipRef.current); };
+    const onKey = e => { if (e.key === 'Escape') end(); else trapTab(e, skip()); };
+    const onFocusIn = e => { if (rootRef.current && !rootRef.current.contains(e.target)) back(); };
+    const onFocusOut = e => { if (!e.relatedTarget || !rootRef.current?.contains(e.relatedTarget)) setTimeout(back, 0); };
     addEventListener('keydown', onKey);
-    return () => { clearTimeout(timer); removeEventListener('keydown', onKey); restoreRef.current(); };
+    document.addEventListener('focusin', onFocusIn);
+    const s = skip(); s?.addEventListener('focusout', onFocusOut);
+    return () => { activeRef.current = false; clearTimeout(timer); removeEventListener('keydown', onKey); document.removeEventListener('focusin', onFocusIn); s?.removeEventListener('focusout', onFocusOut); restoreRef.current(); };
   }, [show]);
   if (!show) return null;
   return <div className="m-intro" data-intro="on" ref={rootRef}>

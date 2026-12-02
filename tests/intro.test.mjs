@@ -39,7 +39,10 @@ let focused = 0, prevented = 0;
 const skip = {focus: () => { focused++; }}, key = (k, shift = false) => ({key: k, shiftKey: shift, preventDefault: () => { prevented++; }});
 ok(trapTab(key('Tab'), skip) && trapTab(key('Tab', true), skip) && focused === 2 && prevented === 2, 'fallback loop: Tab and Shift+Tab are stopped and focus goes back to Skip');
 ok(!trapTab(key('Enter'), skip) && !trapTab(key('Escape'), skip) && prevented === 2, 'fallback loop leaves other keys alone (Enter activates Skip, Esc ends the intro)');
-ok(/supportsInert\(window\)/.test(jsx) && /inertSiblings\(rootRef\.current\)/.test(jsx) && /trapTab\(e, skipRef\.current\)/.test(jsx) && /restoreRef\.current\(\);\s*setShow\(false\)/.test(jsx), 'LandingIntro uses inert when supported, the Tab loop otherwise, and removes inert before focus moves to the page');
+ok(/supportsInert\(window\)\) restoreRef\.current = inertSiblings\(rootRef\.current\)/.test(jsx) && /restoreRef\.current\(\);\s*setShow\(false\)/.test(jsx), 'LandingIntro makes the page inert when supported and removes inert before focus moves to the page');
+ok(/else trapTab\(e, skip\(\)\)/.test(jsx) && !/!useInert/.test(jsx), 'the Tab / Shift+Tab loop on Skip runs always, also with inert (Skip is then the only focusable element)');
+ok(/document\.addEventListener\('focusin', onFocusIn\)/.test(jsx) && /addEventListener\('focusout', onFocusOut\)/.test(jsx) && /document\.removeEventListener\('focusin', onFocusIn\)/.test(jsx), 'focusin / focusout guards return focus to Skip while the intro shows, and are removed when it ends');
+ok(/toHeading = a === skipRef\.current \|\| !a \|\| a === document\.body/.test(jsx), 'at the end, focus goes to the page h1 when it is on Skip or nowhere (body / null)');
 
 if (failures) { console.error(`\nIntro tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nIntro tests passed.');
