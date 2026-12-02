@@ -93,11 +93,16 @@ const paymentEnabled = () => !!(process.env.PAYMOB_SECRET_KEY && process.env.PAY
 // ACCESS_ENFORCEMENT=enforced|auto (default) -> a valid entitlement is required; absence of Paymob keys never opens content.
 const accessMode = () => { const v = String(process.env.ACCESS_ENFORCEMENT || 'auto').toLowerCase(); return ['open', 'enforced', 'auto'].includes(v) ? v : 'auto'; };
 const enforcementEnabled = () => accessMode() !== 'open';
+export const analyticsRetentionDays = () => { const d = Number(process.env.ANALYTICS_RETENTION_DAYS || 180); return Number.isFinite(d) && d >= 1 ? Math.floor(d) : 180; };
+export async function purgeOldAnalytics(now = Date.now()) {
+  return repo.analytics.purgeBefore(await getDb(), new Date(now - analyticsRetentionDays() * 86400000).toISOString());
+}
 
 export function customerRouter() {
   const router = express.Router();
   // Housekeeping: drop expired learner sessions periodically instead of on every login.
-  setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); } catch {} }, 15 * 60 * 1000).unref();
+  // SEC-7 retention: usage events older than ANALYTICS_RETENTION_DAYS (default 180; default taken, owner may change) are deleted.
+  setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); await purgeOldAnalytics(); } catch {} }, 15 * 60 * 1000).unref();
 
   router.get('/customer/catalog', (_req, res) => res.json({language: 'English', prices, currency: 'EGP', checkoutAvailable: paymentEnabled(), accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'}));
 
@@ -332,6 +337,7 @@ export function customerRouter() {
     if (!await checkPassword(String(req.body?.password || ''), req.customer.password)) return res.status(403).json({error: 'كلمة المرور غير صحيحة.'});
     await (await getDb()).tx(async q => {
       await repo.paymentEvents.removeForUser(q, req.customer.id); // provider payloads hold billing data; must go before the orders do
+      await repo.analytics.removeForUser(q, req.customer.id); // no foreign key on analytics_events.user_id
       await repo.users.remove(q, req.customer.id);
       await repo.audit.forgetUser(q, req.customer.id);
     });
