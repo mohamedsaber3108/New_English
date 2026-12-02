@@ -18,12 +18,14 @@ export function groupTabs(tabs) {
   return out.filter(g => g.tabs.length);
 }
 
-// The environment bar. environment comes from the server (APP_ENV, else NODE_ENV); tone tells the admin how careful
-// to be: production is the real thing (warn), anything else is a test copy (neutral).
-const ENV_AR = {production: 'الإنتاج (بيانات حقيقية)', staging: 'نسخة تجريبية', development: 'بيئة التطوير', test: 'بيئة الاختبار'};
+// The environment bar. environment comes from the server (APP_ENV, else NODE_ENV). Only the known test copies are
+// plain; every other name (production, prod, live, eu-1 ...) is highlighted, because it may hold real data.
+const ENV_AR = {production: 'الإنتاج', staging: 'نسخة تجريبية', development: 'بيئة التطوير', test: 'بيئة الاختبار', local: 'نسخة محلية'};
+const TEST_COPIES = new Set(['development', 'test', 'staging', 'local']);
 export function envBadge(environment) {
   const e = String(environment || 'development').toLowerCase();
-  return {label: ENV_AR[e] || e, tone: e === 'production' ? 'warn' : 'neutral', production: e === 'production'};
+  const production = !TEST_COPIES.has(e);
+  return {label: ENV_AR[e] || e, tone: production ? 'warn' : 'neutral', production};
 }
 
 // Data loaded more than maxMs ago (default 5 minutes) is "stale": the screen says so and offers a refresh.

@@ -78,7 +78,8 @@ function useList(path, filters, onAuthLost) {
   const load = useCallback(async () => {
     setLoading(true); setError(''); setErrorStatus(0);
     try { setData(await adminApi(path + '?' + qs({q: debounced, page, pageSize: 20, ...filters}))); setLoadedAt(Date.now()); }
-    catch (e) { if (e.status === 401) onAuthLost(); else { setError(e.message); setErrorStatus(e.status || 0); } }
+    // errorStatus 403 only for a plain "role not allowed": a 403 asking for step-up or MFA enrolment is shown as an error.
+    catch (e) { if (e.status === 401) onAuthLost(); else { setError(e.message); setErrorStatus(e.status === 403 && (e.data?.stepUp || e.data?.mfaEnrollmentRequired) ? 0 : e.status || 0); } }
     finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, debounced, page, key]);
