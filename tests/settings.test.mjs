@@ -37,7 +37,8 @@ const admin = src['admin.js'];
 ok(/router\.get\('\/admin\/settings', requireAdmin\('admins\.read'\)/.test(admin) && !/router\.(post|patch|put|delete)\('\/admin\/settings/.test(admin), 'one read-only route, GET /api/admin/settings with admins.read (owner and admin); no write route');
 
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-const screen = jsx.slice(jsx.indexOf('function SettingsScreen('), jsx.indexOf('function AdminsScreen('));
+const screenStart = jsx.indexOf('function SettingsScreen('), screenEnd = jsx.indexOf('\n// ------', screenStart);
+const screen = jsx.slice(screenStart, screenEnd > screenStart ? screenEnd : undefined); // just the SettingsScreen block (other screens follow it)
 ok(/\{id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins\.read'\}/.test(jsx) && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
 ok(/<Badge tone=\{r\.risk\}>\{RISK_LABEL\[r\.risk\]\}<\/Badge>/.test(screen) && /auto: 'مفروض \(تلقائي\): يلزم اشتراك نشط'/.test(jsx) && /open: 'مفتوح: المحتوى المدفوع متاح للجميع'/.test(jsx), 'values are coloured by risk (with a word, not colour alone) and explained in Arabic (auto = enforced, open = open to everyone)');
 ok(/قد تختلف بين نسخ الخادم/.test(screen), 'the screen says the values come from the answering instance and can differ');
