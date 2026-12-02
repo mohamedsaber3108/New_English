@@ -127,3 +127,13 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   identity out of band), with a reason. The admin re-enrolls at next sign-in. The reset is audited.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
+
+## Overview KPIs (ADM-10)
+
+- The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
+  paid orders and recorded revenue per Cairo day for the last 14 days, each with its definition, source, period and
+  last update, as a chart and a table with the same numbers.
+- The figures count surviving accounts only. Deleting an account removes its `users`, `orders` and
+  `learning_activities` rows, so earlier days can go down afterwards.
+- They are not a finance ledger. For money, use the payment provider's records and the audit log
+  (`order_manually_activated`, `order_refund_recorded`).

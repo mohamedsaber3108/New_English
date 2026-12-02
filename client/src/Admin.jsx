@@ -202,11 +202,12 @@ function EnginesCard({data, onRefresh}) {
 
 // ADM-10: daily KPIs (GET /api/admin/kpis). Each card says what is counted, the period, the last update and the source,
 // and shows the series twice: a small bar chart (decorative) and a table beside it with the same numbers.
+const KPI_SURVIVING = 'تُحسب الحسابات الموجودة فقط: حذف حساب يزيل أرقامه، فقد تنخفض أرقام أيام سابقة.';
 const KPI_AR = {
-  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم.'},
-  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة).'},
-  paidOrders: {label: 'طلبات مدفوعة', def: 'طلبات سُجلت مدفوعة في ذلك اليوم وما زالت مدفوعة (المستردة لا تُحسب).'},
-  revenueEGP: {label: 'الإيراد المسجل (جنيه)', def: 'مبلغ تلك الطلبات المدفوعة كما سُجل. أي مبلغ يُرد خارج النظام لا يظهر هنا.'},
+  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم. ' + KPI_SURVIVING},
+  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة). ' + KPI_SURVIVING},
+  paidOrders: {label: 'طلبات مدفوعة', def: 'طلبات سُجلت مدفوعة في ذلك اليوم وما زالت مدفوعة (المستردة لا تُحسب). ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
+  revenueEGP: {label: 'الإيراد المسجل (جنيه)', def: 'مبلغ تلك الطلبات المدفوعة كما سُجل. أي مبلغ يُرد خارج النظام لا يظهر هنا. ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
 };
 function KpiPanel({onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState('');
@@ -223,8 +224,10 @@ function KpiPanel({onAuthLost}) {
       <p className="ad-kpi-src"><small>المصدر: <bdi lang="en" dir="ltr">{k.source}</bdi></small></p>
       <div className="ad-kpi-body">
         <div className="ad-kpi-chart" aria-hidden="true">{k.series.map(p => <i key={p.day} style={{height: Math.round(p.value / max * 100) + '%'}} title={`${p.day}: ${p.value}`}/>)}</div>
-        <table className="ad-kpi-table"><caption className="ad-sr">{ar.label} لكل يوم</caption><thead><tr><th scope="col">اليوم</th><th scope="col">القيمة</th></tr></thead>
-          <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td>{p.value.toLocaleString('en-US')}</td></tr>)}</tbody></table>
+        <div className="ad-kpi-scroll" role="region" aria-label={`جدول ${ar.label} لكل يوم`} tabIndex={0}>
+          <table className="ad-kpi-table"><caption className="ad-sr">{ar.label} لكل يوم</caption><thead><tr><th scope="col">اليوم</th><th scope="col">القيمة</th></tr></thead>
+            <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td>{p.value.toLocaleString('en-US')}</td></tr>)}</tbody></table>
+        </div>
       </div>
     </section>; })}</div>
   </div>;
