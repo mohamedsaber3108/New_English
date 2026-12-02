@@ -95,6 +95,37 @@ try {
     ok(overflow.close?.code === 1008 && /full/i.test(overflow.close.reason), 'room cap of 4 holds across instances (5th rejected)');
     for (const c of [x, y, z, w]) c.ws.close();
   } else console.log('REDIS_URL not set — skipping multi-instance room test.');
+
+  // ---------- members hash expiry (fake Redis client: no server needed) ----------
+  // A name and room code must never stay in Redis without an expiry, also after a crash: join sets it, and each
+  // heartbeat sets it again (hSet alone does not extend a key's TTL).
+  const {createRoomHub} = await import('../server/rooms.js');
+  const store = new Map(), ttl = new Map(), calls = [];
+  const fake = () => {
+    const c = {
+      isReady: true,
+      connect: async () => {}, duplicate: () => fake(), on: () => c, pSubscribe: async () => {}, publish: async () => 1,
+      removeAllListeners: () => {}, disconnect: async () => {},
+      // JOIN_LUA in short: add the member, set the expiry (ARGV[6])
+      eval: async (_lua, {keys: [k], arguments: a}) => { if (!store.has(k)) store.set(k, new Map()); store.get(k).set(a[0], a[1]); ttl.set(k, Number(a[5])); calls.push('eval'); return 1; },
+      hSet: async (k, f, v) => { if (!store.has(k)) store.set(k, new Map()); store.get(k).set(f, v); ttl.delete(k); calls.push('hSet'); return 1; }, // pessimistic: as if the key had lost its expiry
+      pExpire: async (k, ms) => { ttl.set(k, ms); calls.push('pExpire'); return 1; },
+      hDel: async (k, f) => { store.get(k)?.delete(f); return 1; },
+      hGetAll: async k => Object.fromEntries(store.get(k) || []),
+    };
+    return c;
+  };
+  const hub = createRoomHub({redisUrl: 'redis://fake', prefix: 'test:room:', redisClient: fake, heartbeatMs: 30});
+  const sock = {readyState: 1, send() {}};
+  ok((await hub.join('TTLX', {id: 'm1', name: 'Typed Name'}, sock)).ok, 'fake Redis: a member joins');
+  ok(ttl.get('test:room:members:TTLX') === 180000, 'join sets a 180 s expiry on the members hash');
+  await sleep(120);
+  const beats = calls.filter(c => c === 'hSet').length;
+  ok(beats >= 1 && ttl.get('test:room:members:TTLX') === 180000, `after ${beats} heartbeat(s) the members hash still has its 180 s expiry`);
+  ok(calls.lastIndexOf('pExpire') > calls.lastIndexOf('hSet'), 'each heartbeat sets the expiry after writing the entry');
+  ok(JSON.stringify([...store.get('test:room:members:TTLX').values()].map(v => Object.keys(JSON.parse(v)).sort())) === '[["instance","name","seen"]]', 'the hash holds only name, instance and time (no message text)');
+  await hub.leave('TTLX', 'm1');
+  await hub.close();
 } finally {
   for (const p of procs) try { p.kill(); } catch {}
   await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});

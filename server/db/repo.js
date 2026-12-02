@@ -141,6 +141,13 @@ export const aiUsage = {
       .map(r => ({userId: r.user_id, calls: Number(r.calls), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out), costMicroUsd: Number(r.cost)}));
     return {days, topLearners: top};
   },
+  // ADM-13: calls and cost per learner per Cairo day (ids only), with the learner's current English plan (null = none).
+  async perLearnerDay(q, {sinceDay, now = Date.now(), limit = 200}) {
+    return (await q.query(`SELECT a.user_id, a.day, sum(a.calls)::bigint AS calls, sum(a.est_cost_micro_usd)::bigint AS cost,
+      (SELECT e.plan FROM entitlements e WHERE e.user_id = a.user_id AND e.language = 'English' AND e.expires_at > $2) AS plan
+      FROM ai_usage a WHERE a.day >= $1 GROUP BY a.user_id, a.day ORDER BY a.day DESC, cost DESC, calls DESC, a.user_id LIMIT $3`, [sinceDay, now, Math.min(500, Math.max(1, limit))])).rows
+      .map(r => ({userId: r.user_id, day: r.day, plan: r.plan || null, calls: Number(r.calls), costMicroUsd: Number(r.cost)}));
+  },
 };
 
 // ---------------------------------------------------------------- payment events (E-6)
@@ -397,6 +404,9 @@ export const learning = {
 // ---------------------------------------------------------------- analytics + meta + aggregates
 export const analytics = {
   async add(q, e) { await q.query('INSERT INTO analytics_events (id, name, user_id, path, meta, at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [e.id, e.name, e.userId, e.path, J(e.meta || {}), e.at]); },
+  // user_id has no foreign key (anonymous visits have none), so account deletion removes these rows itself.
+  async removeForUser(q, userId) { await q.query('DELETE FROM analytics_events WHERE user_id = $1', [userId]); },
+  async purgeBefore(q, beforeIso) { return (await q.query('DELETE FROM analytics_events WHERE at < $1', [beforeIso])).rowCount; },
 };
 export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },

@@ -17,6 +17,29 @@ export function dailyCap(plan, env = process.env) {
   return (plan === 'plus' ? pick(env.AI_DAILY_CAP_PLUS) : pick(env.AI_DAILY_CAP_ESSENTIAL)) ?? fallback;
 }
 
+// Number of the day's live calls at which a learner counts as "near the limit" (80% of the plan's cap, at least 1).
+export const nearLimitAt = cap => Math.max(1, Math.ceil(cap * 0.8));
+
+// ADM-13 kill switch for live AI, stored in the meta table so every instance sees it. Readers cache it for `cacheMs`
+// (an instance follows a change within that time). If the state cannot be read, live AI counts as OFF (fail closed:
+// no provider spend while the database is unreadable). Turning it off or on is an admin action (step-up, reason, audit).
+export const AI_SWITCH_KEY = 'ai_live_off';
+export function createAiSwitch({db, repo, cacheMs = 3000, now = () => Date.now()}) {
+  let cached = null, at = 0;
+  // Pass q inside a transaction (the embedded database has one connection: a second one would wait forever).
+  const state = async q => { const v = await repo.meta.get(q || await db(), AI_SWITCH_KEY); return v && v.off ? {off: true, at: v.at || null, by: v.by || null, reason: v.reason || null} : {off: false, at: v?.at || null, by: v?.by || null, reason: v?.reason || null}; };
+  return {
+    state,
+    async isOff() {
+      if (cached && now() - at < cacheMs) return cached.off;
+      try { cached = await state(); at = now(); return cached.off; } catch { return true; }
+    },
+    // Runs inside the caller's transaction; call forget() after it commits so this instance reads the new state at once.
+    async set(q, {off, by, reason}) { const v = {off: !!off, by, reason, at: new Date(now()).toISOString()}; await repo.meta.set(q, AI_SWITCH_KEY, v); return v; },
+    forget() { cached = null; },
+  };
+}
+
 // Arabic count + noun: 1 ساعة, 2 ساعتين, 3-10 ساعات, 11+ ساعة (same pattern for minutes).
 // The text follows «بعد حوالي», so the dual is in the genitive form (ساعتين / دقيقتين), not ساعتان / دقيقتان.
 const AR_UNITS = {hour: ['ساعة', 'ساعتين', 'ساعات'], minute: ['دقيقة', 'دقيقتين', 'دقائق']};
