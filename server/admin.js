@@ -16,9 +16,11 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
+import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {settingsView} from './settings.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -33,6 +35,7 @@ export const PERMISSIONS = {
   'audit.read': 'View and verify the audit log',
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
+  'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
@@ -113,7 +116,7 @@ const stepUp = (req, res, next) => {
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
 };
 
-export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry()} = {}) {
+export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry(), aiSwitch = null, aiConfigured = () => false} = {}) {
   const router = express.Router();
   const {repo} = customer;
   const db = () => customer.db();
@@ -355,6 +358,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
 
+  // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
+  router.get('/admin/settings', requireAdmin('admins.read'), async (_req, res) => {
+    try { res.json(await settingsView({db, repo})); } catch (e) { fail(res, e); }
+  });
+
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
   router.get('/admin/engines', requireAdmin('dashboard.read'), enginesHandler(engines));
 
@@ -368,7 +376,33 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 30));
       const data = await repo.aiUsage.summary(await db(), {sinceDay: learnerDay(Date.now() - (days - 1) * 86400000), limit: 10});
       const total = data.days.reduce((a, d) => ({calls: a.calls + d.calls, tokensIn: a.tokensIn + d.tokensIn, tokensOut: a.tokensOut + d.tokensOut, costMicroUsd: a.costMicroUsd + d.costMicroUsd}), {calls: 0, tokensIn: 0, tokensOut: 0, costMicroUsd: 0});
-      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners});
+      // ADM-13: cost per learner per day, the cap per plan, and who is near today's cap. Ids and numbers only.
+      // Near-limit counts successful live calls (ai_usage); the cap itself counts every attempt, so it can bite a little earlier.
+      const d = await db(), today = learnerDay(Date.now());
+      const perLearnerDay = await repo.aiUsage.perLearnerDay(d, {sinceDay: learnerDay(Date.now() - (days - 1) * 86400000), limit: 200});
+      const caps = {essential: dailyCap('essential'), plus: dailyCap('plus')};
+      const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
+      const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
+      if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
+      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners,
+        today, caps, nearLimitPercent: 80, perLearnerDay, nearLimit, live: {configured: aiConfigured(), ...live}});
+    } catch (e) { fail(res, e); }
+  });
+
+  // ADM-13 kill switch: turns live AI off (or back on) for every learner. Step-up, a reason, and an audit entry.
+  router.post('/admin/ai/live', requireAdmin('ai.write'), stepUp, async (req, res) => {
+    try {
+      if (!aiSwitch) return res.status(503).json({error: 'The AI switch is not available on this server.'});
+      if (typeof req.body?.off !== 'boolean') return res.status(400).json({error: 'Send off: true to turn live AI off, or off: false to turn it back on.'});
+      const reason = reasonOf(req), off = req.body.off;
+      const v = await (await db()).tx(async q => {
+        const before = await aiSwitch.state(q);
+        const after = await aiSwitch.set(q, {off, by: req.admin.id, reason});
+        await audit(q, {event: off ? 'ai_live_turned_off' : 'ai_live_turned_on', actor: actorOf(req), target: {type: 'setting', id: 'ai_live'}, meta: {reason, before: {off: before.off}, after: {off}}});
+        return after;
+      });
+      aiSwitch.forget();
+      res.json({live: {configured: aiConfigured(), ...v}});
     } catch (e) { fail(res, e); }
   });
 

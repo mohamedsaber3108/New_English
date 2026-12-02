@@ -141,6 +141,13 @@ export const aiUsage = {
       .map(r => ({userId: r.user_id, calls: Number(r.calls), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out), costMicroUsd: Number(r.cost)}));
     return {days, topLearners: top};
   },
+  // ADM-13: calls and cost per learner per Cairo day (ids only), with the learner's current English plan (null = none).
+  async perLearnerDay(q, {sinceDay, now = Date.now(), limit = 200}) {
+    return (await q.query(`SELECT a.user_id, a.day, sum(a.calls)::bigint AS calls, sum(a.est_cost_micro_usd)::bigint AS cost,
+      (SELECT e.plan FROM entitlements e WHERE e.user_id = a.user_id AND e.language = 'English' AND e.expires_at > $2) AS plan
+      FROM ai_usage a WHERE a.day >= $1 GROUP BY a.user_id, a.day ORDER BY a.day DESC, cost DESC, calls DESC, a.user_id LIMIT $3`, [sinceDay, now, Math.min(500, Math.max(1, limit))])).rows
+      .map(r => ({userId: r.user_id, day: r.day, plan: r.plan || null, calls: Number(r.calls), costMicroUsd: Number(r.cost)}));
+  },
 };
 
 // ---------------------------------------------------------------- payment events (E-6)

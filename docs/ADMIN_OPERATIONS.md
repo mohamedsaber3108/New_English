@@ -127,3 +127,33 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   identity out of band), with a reason. The admin re-enrolls at next sign-in. The reset is audited.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
+
+## Settings and feature flags (ADM-7)
+
+- Section **الإعدادات والمفاتيح** (`admins.read`: owner and admin, `GET /api/admin/settings`) shows every flag that code
+  reads today, read-only. It never shows a secret value. Each value is coloured by risk (for example
+  `ADMIN_REQUIRE_MFA=true` is the safe one), with its meaning in Arabic.
+- The env values come from the environment of the instance that answered the request; with several instances they can
+  differ per instance.
+- The screen lists flags; it never writes one.
+- Audit rows and a revert exist only for the AI switch (`ai_live_off`, ADM-13), on the AI usage screen.
+- Nothing else on this screen can be changed, so there is nothing here to audit or revert.
+- Server environment, never switchable from the console (change the environment and restart): `ACCESS_ENFORCEMENT`,
+  `REQUIRE_VERIFIED_EMAIL`, `ADMIN_REQUIRE_MFA`, `ADMIN_LEGACY_TOKEN`. These guard access, sign-in and paid content, so
+  one administrator must not be able to turn them off.
+- Runtime (database, `meta` table): `ai_live_off`. It is changed on the AI usage screen (ADM-13: step-up, reason,
+  audit, and turning it back on is the revert).
+- A new flag is listed here only when code reads it. No flag store table and no secret field exist until a real
+  runtime flag or secret needs them.
+
+## AI usage and the live-AI switch (ADM-13)
+
+- Section **استخدام الذكاء الاصطناعي** (`dashboard.read`): cost per learner per day (ids only), the daily cap per
+  plan (`AI_DAILY_CAP_ESSENTIAL`, `AI_DAILY_CAP_PLUS`), and learners at 80% or more of today's cap. Cost shows "—"
+  until `AI_PRICE_IN_PER_1K_MICRO` / `AI_PRICE_OUT_PER_1K_MICRO` are set. A failed load shows the error.
+- Kill switch: `POST /api/admin/ai/live` with `{off: true|false, reason}`. Needs the `ai.write` permission (owner and
+  admin roles), a fresh password (step-up) and a reason. Audited as `ai_live_turned_off` / `ai_live_turned_on`.
+- While off, the coach answers 503 with a pause message (English and Arabic) and scenes continue in guided mode; no
+  request reaches the provider. The state is stored in the database (`meta.ai_live_off`), so every instance follows it
+  within about 3 seconds. If the database cannot be read, live AI counts as off.
+- Turn it back on from the same screen. No restart or deploy is needed.

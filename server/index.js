@@ -15,8 +15,8 @@ import {operationsRouter} from './operations.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
-import {chat,aiConfigured,setUsageSink} from './ai.js';
-import {dailyCap,capNotice} from './aiusage.js';
+import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
+import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
 installProcessHandlers();
@@ -37,6 +37,10 @@ const limiter=createRateLimiter();
 const engines=createEngineRegistry(); // filled once the room hub exists (registerCoreEngines below)
 app.use('/api',limiter.middleware({name:'api',limit:Number(process.env.API_RATE_LIMIT_PER_MIN||120),windowMs:60000}));
 const customer=customerRouter();
+// ADM-13 kill switch (admin "turn live AI off"): read from the database, cached 3 s, fails closed. /api/health stays
+// dependency-free, so the coach finds out from its own 503 below.
+const aiSwitch=createAiSwitch({db:customer.db,repo:customer.repo});setLiveOffCheck(()=>aiSwitch.isOff());
+const AI_PAUSED={en:'Live AI is paused by the team for now. Guided practice is still available.',ar:'أوقف الفريق الذكاء الاصطناعي المباشر مؤقتًا. التدريب الموجّه ما زال متاحًا.'};
 app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method))return next();const origin=req.get('origin');if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Invalid origin'});next()});
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
@@ -51,7 +55,7 @@ app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join
   rooms:hub.status().backend,
   auditKeyed:!!process.env.AUDIT_HMAC_KEY,
   accessEnforcement:customer.enforcementEnabled()?'enforced':'open',
-}),configFindings:()=>configFindings,engines}));
+}),configFindings:()=>configFindings,engines,aiSwitch,aiConfigured}));
 // Paid-content gate. Access enforcement is INDEPENDENT of payment-provider configuration (fail closed).
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
 const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json({error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}))};
@@ -111,6 +115,7 @@ app.post('/api/simulation',paid(),async(req,res)=>{
   const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});
   const turns=turnsOf(req,20),text=String(req.body?.text||'').slice(0,1000);
   if(!aiConfigured())return res.json({...simulationTurn(s,turns,text),mode:'guided'});
+  if(await aiSwitch.isOff())return res.json({...simulationTurn(s,turns,text),mode:'guided',notice:AI_PAUSED.en,noticeAr:AI_PAUSED.ar});
   const q=await aiQuota(req);
   if(!q.allowed){const c=capNotice(q.left);return res.json({...simulationTurn(s,turns,text),mode:'guided',notice:c.notice,noticeAr:c.noticeAr,resetsAt:c.resetsAt})}
   try{
@@ -123,6 +128,7 @@ app.post('/api/simulation',paid(),async(req,res)=>{
 app.post('/api/report',paid(),(req,res)=>{const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});res.json(reportSession(s,turnsOf(req,40)))});
 app.post('/api/coach',paid('plus'),async(req,res)=>{
   if(!aiConfigured())return res.status(503).json({error:'Live AI is not configured on this deployment.'});
+  if(await aiSwitch.isOff())return res.status(503).json({error:AI_PAUSED.en,errorAr:AI_PAUSED.ar,paused:true});
   const messages=Array.isArray(req.body?.messages)?req.body.messages.slice(-16).map(m=>({role:m?.role==='assistant'?'assistant':'user',content:String(m?.content||'').slice(0,1500)})).filter(m=>m.content.trim()):[];
   if(!messages.length)return res.status(400).json({error:'Write something to the coach.'});
   const q=await aiQuota(req);if(!q.allowed){const c=capNotice(q.left);res.setHeader('Retry-After',String(Math.ceil(q.left/1000)));return res.status(429).json({error:c.error,errorAr:c.errorAr,resetsAt:c.resetsAt,resetsInMinutes:c.resetsInMinutes})}

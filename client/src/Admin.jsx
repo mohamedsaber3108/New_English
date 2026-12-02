@@ -23,7 +23,7 @@ async function adminApi(path, opts = {}, retried = false) {
   try { const d = await rawApi(path, opts); lastApiAt = Date.now(); return d; }
   catch (e) {
     if (retried || !stepUpOpener || !(e.data?.stepUp || e.data?.needReason)) throw e;
-    const r = await stepUpOpener({needPassword: !!e.data.stepUp, needReason: String(opts.body?.reason || '').trim().length < 5});
+    const r = await stepUpOpener({needPassword: !!e.data.stepUp, needReason: String(opts.body?.reason || '').trim().length < 5, hint: opts.reasonHint || ''});
     return adminApi(path, {...opts, body: {...(opts.body || {}), ...(r.reason ? {reason: r.reason} : {})}}, true);
   }
 }
@@ -45,7 +45,9 @@ const TABS = [
   {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
+  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
+  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
@@ -395,6 +397,96 @@ function AuditScreen({onAuthLost}) {
   </div>;
 }
 
+// ---------------------------------------------------------------- settings and feature flags (ADM-7), read-only
+// Real values from GET /api/admin/settings. The env switches are never changed here; the live-AI switch is changed
+// on the AI usage screen when this console has it. A failed load shows the error.
+const ENV_LABEL = {ACCESS_ENFORCEMENT: 'فرض الاشتراك على المحتوى المدفوع', REQUIRE_VERIFIED_EMAIL: 'تأكيد البريد قبل الدفع', ADMIN_REQUIRE_MFA: 'التحقق بخطوتين إلزامي للمشرفين', ADMIN_LEGACY_TOKEN: 'الرمز القديم المشترك (قراءة فقط)'};
+// What each raw value means, in Arabic. auto = enforced (a subscription is required); open = paid content open to all.
+const VALUE_AR = {
+  ACCESS_ENFORCEMENT: {auto: 'مفروض (تلقائي): يلزم اشتراك نشط', enforced: 'مفروض: يلزم اشتراك نشط', open: 'مفتوح: المحتوى المدفوع متاح للجميع'},
+  REQUIRE_VERIFIED_EMAIL: {true: 'مطلوب قبل الدفع', false: 'غير مطلوب'},
+  ADMIN_REQUIRE_MFA: {true: 'إلزامي لكل المشرفين', false: 'غير إلزامي'},
+  ADMIN_LEGACY_TOKEN: {true: 'مفعّل (قراءة فقط)', false: 'معطّل'},
+};
+const flagText = (key, v) => VALUE_AR[key]?.[String(v)] || (v === true ? 'مفعّل' : v === false ? 'غير مفعّل' : String(v));
+const RISK_LABEL = {good: 'آمن', warn: 'يستحق المراجعة', bad: 'غير آمن للإنتاج'};
+function SettingsScreen({onAuthLost, openTab}) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('settings')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  if (err) return <Notice kind="error">{err}</Notice>;
+  if (!d) return <div className="ad-empty">جاري التحميل…</div>;
+  const hasAiScreen = TABS.some(t => t.id === 'ai');
+  return <div className="ad-stack">
+    <div className="x-card"><h2>إعدادات بيئة الخادم</h2>
+      <p>هذه القيم تُضبط في بيئة الخادم فقط ولا يمكن تغييرها من هنا. تغييرها يحتاج تعديل البيئة وإعادة التشغيل.</p>
+      <Table rowKey={r => r.key} rows={d.env} columns={[
+        {key: 'label', label: 'الإعداد', render: r => ENV_LABEL[r.key] || r.key}, {key: 'key', label: 'الاسم', ltr: true},
+        {key: 'value', label: 'القيمة الحالية', render: r => <><Badge tone={r.risk}>{RISK_LABEL[r.risk]}</Badge> {flagText(r.key, r.value)} <bdi lang="en" dir="ltr">({String(r.value)})</bdi></>},
+        {key: 'default', label: 'الافتراضي', render: r => flagText(r.key, r.default)}, {key: 'source', label: 'المصدر', render: () => 'مضبوط في بيئة الخادم'}]}/>
+      <p><small>القيم من بيئة الخادم الذي أجاب على هذا الطلب، وقد تختلف بين نسخ الخادم.</small></p>
+    </div>
+    <div className="x-card"><h2>مفاتيح التشغيل</h2>
+      <Table rowKey={r => r.key} rows={d.runtime} columns={[
+        {key: 'key', label: 'الاسم', ltr: true}, {key: 'value', label: 'الحالة', render: r => r.key === 'ai_live_off' ? (r.value ? <Badge tone="bad">الذكاء الاصطناعي المباشر موقوف</Badge> : <Badge tone="good">الذكاء الاصطناعي المباشر يعمل</Badge>) : flagText(r.key, r.value)},
+        {key: 'changedAt', label: 'آخر تغيير', render: r => fmtDate(r.changedAt)},
+        {key: 'where', label: 'التغيير', render: r => r.changedIn === 'ai' && hasAiScreen ? <button type="button" className="ad-btn" onClick={() => openTab('ai')}>افتح شاشة استخدام الذكاء الاصطناعي</button> : 'يُغيَّر من شاشة استخدام الذكاء الاصطناعي'}]}/>
+    </div>
+  </div>;
+}
+
+// ---------------------------------------------------------------- AI usage and the live-AI switch (ADM-13)
+// Real numbers from GET /api/admin/ai-usage. A failed load shows the error, never zeros. Cost is shown only when a
+// price is configured (otherwise the server's estimate is 0 by design and the screen says "no price set").
+const usd = (micro, priced) => priced ? '$' + (micro / 1e6).toFixed(4) : '—';
+const PLAN_LABEL = {essential: 'أساسي', plus: 'بلس'};
+function AiUsageScreen({perms, onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [days, setDays] = useState(7);
+  const act = useAction(onAuthLost);
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('ai-usage?' + qs({days}))); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [days, onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const canSwitch = perms.includes('ai.write');
+  const toggle = async off => {
+    if (off && !confirm('سيتوقف الذكاء الاصطناعي المباشر لكل المتعلمين حتى تعيد تشغيله. متابعة؟')) return;
+    const r = await act.run(() => adminApi('ai/live', {method: 'POST', body: {off}, reasonHint: 'لا تكتب بيانات شخصية في السبب (أسماء متعلمين أو أرقام هواتف أو بريد).'}), off ? 'تم إيقاف الذكاء الاصطناعي المباشر.' : 'تمت إعادة تشغيل الذكاء الاصطناعي المباشر.');
+    if (r) load();
+  };
+  const head = <div className="ad-toolbar"><label className="ad-filter"><span>الفترة</span><select value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30, 90].map(n => <option key={n} value={n}>{n === 1 ? 'اليوم' : n === 7 ? 'آخر 7 أيام' : `آخر ${n} يومًا`}</option>)}</select></label><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث"><RefreshCw size={16}/></button></div>;
+  if (err) return <div className="ad-stack">{head}<Notice kind="error">{err}</Notice></div>;
+  if (!d) return <div className="ad-stack">{head}<div className="ad-empty">جاري التحميل…</div></div>;
+  const live = d.live || {};
+  return <div className="ad-stack">
+    {head}
+    <div className="x-card ad-ai-live">
+      <h2><Activity size={20} aria-hidden="true"/> الذكاء الاصطناعي المباشر</h2>
+      <p>{!live.configured ? <Badge tone="warn">غير مهيأ (لا يوجد مفتاح المزود)</Badge> : live.off ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">يعمل</Badge>}
+        {live.at && <> · آخر تغيير {fmtDate(live.at)}{live.by && <> بواسطة <bdi>{live.byLabel || live.by}</bdi></>}{live.reason && <> · السبب: <bdi>{live.reason}</bdi></>}</>}</p>
+      <p>الإيقاف يجعل المدرب يرد برسالة توقف مؤقت، والمشاهد تكمل بالوضع الموجّه. لا يصل أي طلب إلى المزود حتى تعيد التشغيل.</p>
+      {canSwitch ? <div className="ad-row">{live.off
+        ? <button type="button" className="ad-btn primary" disabled={act.busy} onClick={() => toggle(false)}>إعادة التشغيل</button>
+        : <button type="button" className="ad-btn danger" disabled={act.busy} onClick={() => toggle(true)}>إيقاف الذكاء الاصطناعي المباشر</button>}</div>
+        : <p><small>تغيير الحالة يحتاج صلاحية <bdi lang="en" dir="ltr">ai.write</bdi>.</small></p>}
+      <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
+    </div>
+    <div className="x-card">
+      <h2>الحد اليومي لكل باقة</h2>
+      <p>أساسي: <b>{d.caps.essential}</b> طلب مباشر في اليوم · بلس: <b>{d.caps.plus}</b> طلب مباشر في اليوم. يتجدد عند منتصف الليل بتوقيت القاهرة. «قريب من الحد» = {d.nearLimitPercent}% أو أكثر من الحد اليوم (نحسب الطلبات الناجحة فقط).</p>
+      {!d.priceConfigured && <Notice kind="info">لم يُضبط سعر المزود (<bdi lang="en" dir="ltr">AI_PRICE_IN_PER_1K_MICRO</bdi> / <bdi lang="en" dir="ltr">AI_PRICE_OUT_PER_1K_MICRO</bdi>)، لذلك تظهر التكلفة «—» وليس صفرًا.</Notice>}
+    </div>
+    <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
+      {d.nearLimit.length ? <Table rowKey={r => r.userId} rows={d.nearLimit} columns={[
+        {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
+        {key: 'calls', label: 'طلبات اليوم', render: r => `${r.calls} / ${r.cap}`}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا أحد قريب من الحد اليوم.</p>}
+    </div>
+    <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
+      {d.perLearnerDay.length ? <Table rowKey={r => r.userId + r.day} rows={d.perLearnerDay} columns={[
+        {key: 'day', label: 'اليوم', ltr: true}, {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
+        {key: 'calls', label: 'الطلبات', render: r => r.calls}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا يوجد استخدام في هذه الفترة.</p>}
+      <p><small>يعرض الجدول أعلى 200 صف فقط (الأحدث أولًا، ثم الأعلى تكلفة). المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)} · المتعلمون بالمعرّف فقط، بدون نص الرسائل.</small></p>
+    </div>
+  </div>;
+}
+
 // ---------------------------------------------------------------- admins & roles
 function AdminsScreen({me, perms, onAuthLost}) {
   const list = useList('admins', {}, onAuthLost);
@@ -495,7 +587,7 @@ function MfaPanel({session, onAuthLost, onChanged}) {
 // Asks for the password again (and a written reason when the action did not carry one). Paste is allowed, focus
 // stays inside the dialog, Esc cancels, and the previously focused control gets focus back.
 function StepUpDialog({request, onDone}) {
-  const {needPassword, needReason} = request;
+  const {needPassword, needReason, hint} = request;
   const [password, setPassword] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const box = useRef(null), first = useRef(null);
   useEffect(() => {
@@ -530,7 +622,8 @@ function StepUpDialog({request, onDone}) {
       <h2 id="ad-su-title"><ShieldCheck size={20} aria-hidden="true"/> تأكيد إجراء حساس</h2>
       <p id="ad-su-help">{needPassword ? 'أعد إدخال كلمة المرور لمتابعة هذا الإجراء. يبقى التأكيد صالحًا ٥ دقائق.' : 'اكتب سبب هذا الإجراء. يُسجل في سجل التدقيق.'}</p>
       {needPassword && <label>كلمة المرور<input ref={first} type="password" lang="en" dir="ltr" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required/></label>}
-      {needReason && <label><span>السبب (٥ أحرف على الأقل، يُسجل في سجل التدقيق)</span><textarea ref={needPassword ? undefined : first} rows={3} minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} required/></label>}
+      {needReason && <label><span>السبب (٥ أحرف على الأقل، يُسجل في سجل التدقيق)</span><textarea ref={needPassword ? undefined : first} rows={3} minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} required aria-describedby={hint ? 'ad-su-hint' : undefined}/></label>}
+      {needReason && hint && <p id="ad-su-hint" className="ad-hint">{hint}</p>}
       <Notice kind="error">{error}</Notice>
       <div className="ad-row"><button type="submit" className="ad-btn primary" disabled={busy || !valid}>{busy ? 'جاري التأكيد…' : 'تأكيد'}</button><button type="button" className="ad-btn ghost" onClick={cancel}>إلغاء</button></div>
     </form>
@@ -631,6 +724,8 @@ export default function AdminConsole() {
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
+      : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
