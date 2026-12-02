@@ -142,7 +142,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     await repo.admins.update(q, admin.id, {lastLoginAt: nowIso()});
     return token;
   }
-  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled});
+  // deployment: for the console's environment bar (ADM-5). APP_ENV names the copy (e.g. staging); else NODE_ENV.
+  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+    deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: process.env.SITE_ORIGIN || null}});
   function setCookie(req, res, token, maxAgeMs) {
     const secure = req.secure || process.env.NODE_ENV === 'production';
     res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? '; Secure' : ''}`);

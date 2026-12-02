@@ -6,6 +6,8 @@ import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutD
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {envBadge, groupTabs, isStale} from './adminShell.js';
+import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
@@ -68,19 +70,20 @@ function Select({label, value, onChange, options}) {
 // Paged, searchable list bound to an admin endpoint. Search is debounced; filters reset to page 1.
 function useList(path, filters, onAuthLost) {
   const [q, setQ] = useState(''), [page, setPage] = useState(1), [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState(0), [loadedAt, setLoadedAt] = useState(0);
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const t = setTimeout(() => { setDebounced(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
   const key = JSON.stringify(filters);
   useEffect(() => { setPage(1); }, [key]);
   const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try { setData(await adminApi(path + '?' + qs({q: debounced, page, pageSize: 20, ...filters}))); }
-    catch (e) { if (e.status === 401) onAuthLost(); else setError(e.message); }
+    setLoading(true); setError(''); setErrorStatus(0);
+    try { setData(await adminApi(path + '?' + qs({q: debounced, page, pageSize: 20, ...filters}))); setLoadedAt(Date.now()); }
+    catch (e) { if (e.status === 401) onAuthLost(); else { setError(e.message); setErrorStatus(e.status || 0); } }
     finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, debounced, page, key]);
   useEffect(() => { load(); }, [load]);
-  return {q, setQ, page, setPage, data, loading, error, reload: load};
+  return {q, setQ, page, setPage, data, loading, error, errorStatus, loadedAt, reload: load};
 }
 
 // Runs an action, reports success/failure, and refreshes. 401 sends the admin back to sign-in.
@@ -108,11 +111,20 @@ function ReasonAction({label, tone = '', fields = [], onSubmit, busy, confirmTex
   </form>;
 }
 
+// ltr columns (emails, URLs, references, codes) are isolated with <bdi> so they never reorder the Arabic around them.
 function Table({columns, rows, onRow, selected, empty = 'لا توجد نتائج.', rowKey}) {
-  if (!rows?.length) return <div className="ad-empty">{empty}</div>;
-  return <div className="ad-table-wrap"><table className="ad-table"><thead><tr>{columns.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map(r => <tr key={rowKey(r)} className={selected === rowKey(r) ? 'selected' : ''} onClick={onRow ? () => onRow(r) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? e => { if (e.key === 'Enter') onRow(r); } : undefined}>{columns.map(c => <td key={c.key} lang={c.ltr ? 'en' : undefined} dir={c.ltr ? 'ltr' : undefined}>{c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}</tr>)}</tbody></table></div>;
+  if (!rows?.length) return <EmptyState text={empty}/>;
+  return <div className="ad-table-wrap"><table className="ad-table"><thead><tr>{columns.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map(r => <tr key={rowKey(r)} className={selected === rowKey(r) ? 'selected' : ''} onClick={onRow ? () => onRow(r) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? e => { if (e.key === 'Enter') onRow(r); } : undefined}>{columns.map(c => <td key={c.key} lang={c.ltr ? 'en' : undefined} dir={c.ltr ? 'ltr' : undefined}>{c.ltr ? <bdi>{c.render ? c.render(r) : r[c.key] ?? '—'}</bdi> : c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}</tr>)}</tbody></table></div>;
 }
-const ListState = ({list}) => list.loading && !list.data ? <div className="ad-empty">جاري التحميل…</div> : list.error ? <Notice kind="error">{list.error}</Notice> : null;
+// Shared list states (ADM-5): loading, no permission (403), error with retry, and stale data (loaded > 5 min ago).
+function ListState({list}) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 60000); return () => clearInterval(t); }, []);
+  if (list.loading && !list.data) return <LoadingState/>;
+  if (list.error) return list.errorStatus === 403 ? <NoPermission/> : <ErrorState message={list.error} onRetry={list.reload}/>;
+  if (!list.loading && isStale(list.loadedAt)) return <StaleState loadedAt={list.loadedAt} onRefresh={list.reload}/>;
+  return null;
+}
 
 // ---------------------------------------------------------------- sign-in
 function SignIn({onSignedIn, expired}) {
@@ -614,7 +626,12 @@ export default function AdminConsole() {
     {security}
     {overlay}
   </section>;
+  const env = envBadge(session.deployment?.environment);
   return <section className="x-page ad-page">
+    <div className={'ad-envbar' + (env.production ? ' prod' : '')} role="note" aria-label="المنتج والبيئة">
+      <b>USAM Language</b><span>لوحة التشغيل</span><Badge tone={env.tone}>{env.label}</Badge>
+      {session.deployment?.origin && <bdi lang="en" dir="ltr" className="ad-envbar-origin">{session.deployment.origin}</bdi>}
+    </div>
     <header className="ad-head">
       <div><span className="ad-kicker">USAM Language Operations</span><h1>لوحة التشغيل</h1></div>
       <div className="ad-who"><span><b>{session.admin.name}</b><small>{ROLE_LABEL[session.admin.role] || session.admin.role}{session.legacy ? ' · رمز قديم (قراءة فقط)' : ''}</small></span>
@@ -623,8 +640,11 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
-    <nav className="x-tabs ad-tabs" aria-label="أقسام لوحة التشغيل">{tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}</nav>
-    {!tabs.length ? <Notice kind="info">لا توجد أقسام متاحة لدورك.</Notice>
+    <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
+      <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
+      {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
+    </div>)}</nav>
+    {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
