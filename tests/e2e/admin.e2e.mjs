@@ -68,7 +68,7 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 8, `owner sees all 8 sections (${tabs.length})`);
+  ok(tabs.length === 9, `owner sees all 9 sections (${tabs.length})`);
 
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();

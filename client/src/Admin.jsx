@@ -46,6 +46,7 @@ const TABS = [
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
+  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'dashboard.read'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
@@ -395,6 +396,35 @@ function AuditScreen({onAuthLost}) {
   </div>;
 }
 
+// ---------------------------------------------------------------- settings and feature flags (ADM-7), read-only
+// Real values from GET /api/admin/settings. The env switches are never changed here; the live-AI switch is changed
+// on the AI usage screen when this console has it. A failed load shows the error.
+const ENV_LABEL = {ACCESS_ENFORCEMENT: 'فرض الاشتراك على المحتوى المدفوع', REQUIRE_VERIFIED_EMAIL: 'تأكيد البريد قبل الدفع', ADMIN_REQUIRE_MFA: 'التحقق بخطوتين إلزامي للمشرفين', ADMIN_LEGACY_TOKEN: 'الرمز القديم المشترك (قراءة فقط)'};
+const flagText = v => v === true ? 'مفعّل' : v === false ? 'غير مفعّل' : String(v);
+function SettingsScreen({onAuthLost, openTab}) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('settings')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  if (err) return <Notice kind="error">{err}</Notice>;
+  if (!d) return <div className="ad-empty">جاري التحميل…</div>;
+  const hasAiScreen = TABS.some(t => t.id === 'ai');
+  return <div className="ad-stack">
+    <div className="x-card"><h2>إعدادات بيئة الخادم</h2>
+      <p>هذه القيم تُضبط في بيئة الخادم فقط ولا يمكن تغييرها من هنا. تغييرها يحتاج تعديل البيئة وإعادة التشغيل.</p>
+      <Table rowKey={r => r.key} rows={d.env} columns={[
+        {key: 'label', label: 'الإعداد', render: r => ENV_LABEL[r.key] || r.key}, {key: 'key', label: 'الاسم', ltr: true},
+        {key: 'value', label: 'القيمة الحالية', render: r => <Badge tone={r.value === r.default ? 'neutral' : 'warn'}>{flagText(r.value)}</Badge>},
+        {key: 'default', label: 'الافتراضي', render: r => flagText(r.default)}, {key: 'source', label: 'المصدر', render: () => 'مضبوط في بيئة الخادم'}]}/>
+    </div>
+    <div className="x-card"><h2>مفاتيح التشغيل</h2>
+      <Table rowKey={r => r.key} rows={d.runtime} columns={[
+        {key: 'key', label: 'الاسم', ltr: true}, {key: 'value', label: 'الحالة', render: r => r.key === 'ai_live_off' ? (r.value ? <Badge tone="bad">الذكاء الاصطناعي المباشر موقوف</Badge> : <Badge tone="good">الذكاء الاصطناعي المباشر يعمل</Badge>) : flagText(r.value)},
+        {key: 'changedAt', label: 'آخر تغيير', render: r => fmtDate(r.changedAt)},
+        {key: 'where', label: 'التغيير', render: r => r.changedIn === 'ai' && hasAiScreen ? <button type="button" className="ad-btn" onClick={() => openTab('ai')}>افتح شاشة استخدام الذكاء الاصطناعي</button> : 'يُغيَّر من شاشة استخدام الذكاء الاصطناعي'}]}/>
+    </div>
+  </div>;
+}
+
 // ---------------------------------------------------------------- admins & roles
 function AdminsScreen({me, perms, onAuthLost}) {
   const list = useList('admins', {}, onAuthLost);
@@ -631,6 +661,7 @@ export default function AdminConsole() {
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
+      : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}

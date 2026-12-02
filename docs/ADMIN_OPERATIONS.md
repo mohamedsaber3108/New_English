@@ -127,3 +127,15 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   identity out of band), with a reason. The admin re-enrolls at next sign-in. The reset is audited.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
+
+## Settings and feature flags (ADM-7)
+
+- Section **الإعدادات والمفاتيح** (`dashboard.read`, `GET /api/admin/settings`) shows every flag that code reads today,
+  read-only. It never shows a secret value.
+- Server environment, never switchable from the console (change the environment and restart): `ACCESS_ENFORCEMENT`,
+  `REQUIRE_VERIFIED_EMAIL`, `ADMIN_REQUIRE_MFA`, `ADMIN_LEGACY_TOKEN`. These guard access, sign-in and paid content, so
+  one administrator must not be able to turn them off.
+- Runtime (database, `meta` table): `ai_live_off`. It is changed on the AI usage screen (ADM-13: step-up, reason,
+  audit, and turning it back on is the revert).
+- A new flag is listed here only when code reads it. No flag store table and no secret field exist until a real
+  runtime flag or secret needs them.
