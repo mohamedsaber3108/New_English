@@ -21,17 +21,17 @@ if (process.env.DATABASE_URL) {
   await pgAdmin.query(`CREATE DATABASE ${pgDb}`);
   const u = new URL(process.env.DATABASE_URL); u.pathname = '/' + pgDb; process.env.DATABASE_URL = u.toString();
 }
-Object.assign(process.env, {NODE_ENV: 'test', CUSTOMER_DB_FILE: join(dir, 'c.json'), AUDIT_HMAC_KEY: rnd(), REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', REQUIRE_VERIFIED_EMAIL: 'false', AUTH_WINDOW_MS: '1500', AUTH_DELETE_LIMIT: '3'});
+Object.assign(process.env, {NODE_ENV: 'test', CUSTOMER_DB_FILE: join(dir, 'c.json'), AUDIT_HMAC_KEY: rnd(), REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', REQUIRE_VERIFIED_EMAIL: 'false', AUTH_DELETE_WINDOW_MS: '6000', AUTH_DELETE_LIMIT: '3'});
 const {customerRouter, purgeOldAnalytics, analyticsRetentionDays} = await import('../server/customer.js');
 const customer = customerRouter();
-const app = express(); app.use(express.json()); app.use('/api', customer.router);
+const app = express(); app.set('trust proxy', true); app.use(express.json()); app.use('/api', customer.router); // trust proxy: the test sends two client IPs
 const port = await freePort();
 const server = await new Promise(r => { const s = app.listen(port, '127.0.0.1', () => r(s)); });
 const origin = `http://127.0.0.1:${port}`;
-const call = async (path, {method = 'GET', body, cookie} = {}) => {
-  const r = await fetch(origin + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined});
+const call = async (path, {method = 'GET', body, cookie, headers = {}} = {}) => {
+  const r = await fetch(origin + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {}), ...headers}, body: body ? JSON.stringify(body) : undefined});
   let data = {}; try { data = await r.json(); } catch {}
-  return {status: r.status, data, cookie: (r.headers.get('set-cookie') || '').split(';')[0]};
+  return {status: r.status, data, headers: r.headers, cookie: (r.headers.get('set-cookie') || '').split(';')[0]};
 };
 try {
   const db = await customer.db();
@@ -62,16 +62,20 @@ try {
   ok(bRows.analytics_events === 1 && bRows.ai_usage === 1 && bRows.orders === 1, 'learner B keeps all rows');
   ok(Number((await db.query('SELECT count(*) AS n FROM analytics_events WHERE user_id IS NULL')).rows[0].n) >= 1, 'anonymous usage events are not touched by a deletion');
 
-  // ---- the delete-account password check is rate-limited (AUTH_DELETE_LIMIT=3 per AUTH_WINDOW_MS=1500 here) ----
-  const c = await register('c');
-  const exists = async id => Number((await db.query('SELECT count(*) AS n FROM users WHERE id = $1', [c.id])).rows[0].n) === 1;
+  // ---- the delete-account password check is rate-limited (AUTH_DELETE_LIMIT=3 per AUTH_DELETE_WINDOW_MS=6000 here) ----
+  const c = await register('c'), d = await register('d');
+  const exists = async (u = c) => Number((await db.query('SELECT count(*) AS n FROM users WHERE id = $1', [u.id])).rows[0].n) === 1;
+  const delFrom = (u, password, ip) => call('/api/customer/account', {method: 'DELETE', cookie: u.cookie, body: {password}, headers: {'X-Forwarded-For': ip}});
   const wrong = [];
-  for (let i = 0; i < 3; i++) wrong.push((await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: 'wrong-' + rnd()}})).status);
-  ok(wrong.every(s => s === 403), `3 wrong passwords: 403 each (${wrong.join(', ')})`);
-  const limited = await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: c.pw}});
-  ok(limited.status === 429 && /محاولات كثيرة/.test(limited.data.error) && /Too many attempts/.test(limited.data.errorEn), 'the 4th attempt, even with the right password, gets 429 with an Arabic and an English message');
+  for (let i = 0; i < 3; i++) wrong.push((await delFrom(c, 'wrong-' + rnd(), i < 2 ? '203.0.113.1' : '203.0.113.2')).status);
+  ok(wrong.every(s => s === 403), `3 wrong passwords from two IPs: 403 each (${wrong.join(', ')})`);
+  const limited = await delFrom(c, c.pw, '203.0.113.3');
+  ok(limited.status === 429 && /محاولات كثيرة/.test(limited.data.error) && /Too many attempts/.test(limited.data.errorEn), 'the 4th attempt, from a third IP and with the right password, gets 429: the learner key holds across IPs');
+  ok(/جرّب بعد دقيقة\./.test(limited.data.error) && /Try again in 1 minute\./.test(limited.data.errorEn) && Number(limited.headers.get('retry-after')) >= 1 && Number(limited.headers.get('retry-after')) <= 6, `the messages use the real window (6 s -> 1 minute) and Retry-After comes from the limiter (${limited.headers.get('retry-after')} s)`);
   ok(await exists() && (await call('/api/customer/me', {cookie: c.cookie})).status === 200, 'inside the window nothing is deleted and the session still works');
-  await new Promise(r => setTimeout(r, 1700));
+  const other = await delFrom(d, 'wrong-' + rnd(), '203.0.113.1');
+  ok(other.status === 403 && await exists(d), 'learner B on the same IP is not limited (403 for a wrong password, not 429)');
+  await new Promise(r => setTimeout(r, 6200));
   const later = await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: c.pw}});
   ok(later.status === 200 && !await exists(), 'after the window the right password deletes the account');
 
