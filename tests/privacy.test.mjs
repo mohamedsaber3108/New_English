@@ -21,7 +21,7 @@ if (process.env.DATABASE_URL) {
   await pgAdmin.query(`CREATE DATABASE ${pgDb}`);
   const u = new URL(process.env.DATABASE_URL); u.pathname = '/' + pgDb; process.env.DATABASE_URL = u.toString();
 }
-Object.assign(process.env, {NODE_ENV: 'test', CUSTOMER_DB_FILE: join(dir, 'c.json'), AUDIT_HMAC_KEY: rnd(), REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', REQUIRE_VERIFIED_EMAIL: 'false'});
+Object.assign(process.env, {NODE_ENV: 'test', CUSTOMER_DB_FILE: join(dir, 'c.json'), AUDIT_HMAC_KEY: rnd(), REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', REQUIRE_VERIFIED_EMAIL: 'false', AUTH_WINDOW_MS: '1500', AUTH_DELETE_LIMIT: '3'});
 const {customerRouter, purgeOldAnalytics, analyticsRetentionDays} = await import('../server/customer.js');
 const customer = customerRouter();
 const app = express(); app.use(express.json()); app.use('/api', customer.router);
@@ -61,6 +61,19 @@ try {
   const bRows = await rowsOf(b.id);
   ok(bRows.analytics_events === 1 && bRows.ai_usage === 1 && bRows.orders === 1, 'learner B keeps all rows');
   ok(Number((await db.query('SELECT count(*) AS n FROM analytics_events WHERE user_id IS NULL')).rows[0].n) >= 1, 'anonymous usage events are not touched by a deletion');
+
+  // ---- the delete-account password check is rate-limited (AUTH_DELETE_LIMIT=3 per AUTH_WINDOW_MS=1500 here) ----
+  const c = await register('c');
+  const exists = async id => Number((await db.query('SELECT count(*) AS n FROM users WHERE id = $1', [c.id])).rows[0].n) === 1;
+  const wrong = [];
+  for (let i = 0; i < 3; i++) wrong.push((await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: 'wrong-' + rnd()}})).status);
+  ok(wrong.every(s => s === 403), `3 wrong passwords: 403 each (${wrong.join(', ')})`);
+  const limited = await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: c.pw}});
+  ok(limited.status === 429 && /محاولات كثيرة/.test(limited.data.error) && /Too many attempts/.test(limited.data.errorEn), 'the 4th attempt, even with the right password, gets 429 with an Arabic and an English message');
+  ok(await exists() && (await call('/api/customer/me', {cookie: c.cookie})).status === 200, 'inside the window nothing is deleted and the session still works');
+  await new Promise(r => setTimeout(r, 1700));
+  const later = await call('/api/customer/account', {method: 'DELETE', cookie: c.cookie, body: {password: c.pw}});
+  ok(later.status === 200 && !await exists(), 'after the window the right password deletes the account');
 
   // ---- retention: usage events older than ANALYTICS_RETENTION_DAYS ----
   const day = 86400000, now = Date.now();
