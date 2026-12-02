@@ -1,5 +1,5 @@
 // ADM-7 settings and feature flags (read-only view): server/settings.js and the admin screen wiring.
-// The route's 401/403 per role is in tests/route-permissions.test.mjs ('GET /admin/settings': dashboard.read).
+// The route's 401/403 per role is in tests/route-permissions.test.mjs ('GET /admin/settings': admins.read).
 import {readFile} from 'node:fs/promises';
 import {ENV_FLAGS, RUNTIME_FLAGS, settingsView} from '../server/settings.js';
 
