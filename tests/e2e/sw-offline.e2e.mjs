@@ -30,10 +30,16 @@ try {
   // Playwright's context.setOffline() only blocked the first navigation the service worker handled, so it is not used.
   const boot = async () => {
     server = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
-    for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) return true; } catch {} await sleep(100); }
+    // Our own process must be the one answering: stop waiting if it exited (e.g. the port was taken), and require it to be
+    // alive after the health check, so another process on the reused port cannot make the check pass.
+    for (let i = 0; i < 300; i++) {
+      if (server.exitCode !== null || server.signalCode) return false;
+      try { if ((await fetch(o + '/api/health')).ok) return server.exitCode === null && !server.signalCode; } catch {}
+      await sleep(100);
+    }
     return false;
   };
-  await boot();
+  ok(await boot(), 'server started');
 
   // register the learner through the API and hand the session cookie to the browser
   const NAME = 'Sally Swlearner', email = `sw-${RUN}@example.com`;
@@ -100,6 +106,9 @@ try {
   const clicked = await click('#retry-en');
   const replaced = clicked && await page.waitForFunction(() => !document.getElementById('retry-en'), null, {timeout: 15000}).then(() => true, () => false);
   ok(replaced, 'back online: retry reloads the page (the offline page is replaced)');
+  // the reloaded page is the real app, not an empty or error page
+  const real = replaced && await page.waitForFunction(() => !!document.querySelector('.c-auth') || (document.getElementById('root')?.textContent || '').trim().length > 0, null, {timeout: 15000}).then(() => true, () => false);
+  ok(real, 'back online: the real page content is shown (#root has content or the sign-in card)');
 } catch (e) { console.error('  FAIL: unexpected error', e.message.split('\n')[0]); failures++; }
 finally {
   if (browser) await browser.close();
