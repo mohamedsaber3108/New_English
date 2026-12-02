@@ -20,6 +20,7 @@ import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {settingsView} from './settings.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -355,6 +356,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ---------------- Overview ----------------
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
+  router.get('/admin/settings', requireAdmin('admins.read'), async (_req, res) => {
+    try { res.json(await settingsView({db, repo})); } catch (e) { fail(res, e); }
   });
 
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
