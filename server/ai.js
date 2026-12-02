@@ -17,8 +17,14 @@ const base = () => String(process.env.OPENAI_BASE_URL || 'https://api.openai.com
 
 export class AiError extends Error { constructor(message, kind) { super(message); this.kind = kind; } }
 
+// ADM-13: the admin kill switch, checked here too so a future caller cannot skip it (the routes check it first as well).
+// Set once by server/index.js to () => aiSwitch.isOff(); it fails closed when the state cannot be read.
+let liveOff = null;
+export const setLiveOffCheck = fn => { liveOff = fn; };
+
 export async function chat({messages, temperature = 0.7, feature = 'chat', userId = null}) {
   if (!aiConfigured()) throw new AiError('AI provider not configured', 'not_configured');
+  if (liveOff && await liveOff()) { inc('ai_requests_total', {feature, outcome: 'switched_off'}); throw new AiError('Live AI is switched off by an administrator', 'switched_off'); }
   const timeout = Number(process.env.AI_TIMEOUT_MS || 20000), maxTokens = Number(process.env.AI_MAX_TOKENS || 300);
   const body = JSON.stringify({model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature, max_tokens: maxTokens, messages});
   let last;

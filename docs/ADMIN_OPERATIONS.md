@@ -127,3 +127,15 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   identity out of band), with a reason. The admin re-enrolls at next sign-in. The reset is audited.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
+
+## AI usage and the live-AI switch (ADM-13)
+
+- Section **استخدام الذكاء الاصطناعي** (`dashboard.read`): cost per learner per day (ids only), the daily cap per
+  plan (`AI_DAILY_CAP_ESSENTIAL`, `AI_DAILY_CAP_PLUS`), and learners at 80% or more of today's cap. Cost shows "—"
+  until `AI_PRICE_IN_PER_1K_MICRO` / `AI_PRICE_OUT_PER_1K_MICRO` are set. A failed load shows the error.
+- Kill switch: `POST /api/admin/ai/live` with `{off: true|false, reason}`. Needs the `ai.write` permission (owner and
+  admin roles), a fresh password (step-up) and a reason. Audited as `ai_live_turned_off` / `ai_live_turned_on`.
+- While off, the coach answers 503 with a pause message (English and Arabic) and scenes continue in guided mode; no
+  request reaches the provider. The state is stored in the database (`meta.ai_live_off`), so every instance follows it
+  within about 3 seconds. If the database cannot be read, live AI counts as off.
+- Turn it back on from the same screen. No restart or deploy is needed.
