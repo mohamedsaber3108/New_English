@@ -377,6 +377,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const caps = {essential: dailyCap('essential'), plus: dailyCap('plus')};
       const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
       const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
+      if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
       res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners,
         today, caps, nearLimitPercent: 80, perLearnerDay, nearLimit, live: {configured: aiConfigured(), ...live}});
     } catch (e) { fail(res, e); }

@@ -48,6 +48,26 @@ ok(nearLimitAt(150) === 120 && nearLimitAt(4) === 4 && nearLimitAt(2) === 2 && n
   t = 2000; await sw.isOff();
   ok(reads === 3, 'kill switch: the cache expires after cacheMs, so other instances follow a change');
 }
+{
+  // chat() checks the switch itself, so a caller that skips the route check still cannot reach the provider
+  const {chat, setLiveOffCheck} = await import('../server/ai.js');
+  const saved = {k: process.env.OPENAI_API_KEY, u: process.env.OPENAI_BASE_URL};
+  let hits = 0;
+  const probe = createServer((_q, r) => { hits++; r.writeHead(200, {'Content-Type': 'application/json'}); r.end(JSON.stringify({choices: [{message: {content: 'x'}}], usage: {}})); });
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, {OPENAI_API_KEY: rnd(), OPENAI_BASE_URL: `http://127.0.0.1:${probe.address().port}/v1`});
+  let off = true, err = null;
+  setLiveOffCheck(async () => off);
+  try { await chat({messages: [{role: 'user', content: 'hi'}], feature: 'test'}); } catch (e) { err = e; }
+  ok(err?.kind === 'switched_off' && hits === 0, 'chat(): with the switch off it throws switched_off and makes no provider call');
+  off = false;
+  const okReply = await chat({messages: [{role: 'user', content: 'hi'}], feature: 'test'}).catch(e => e);
+  ok(okReply?.text === 'x' && hits === 1, 'chat(): with the switch on it calls the provider');
+  setLiveOffCheck(null);
+  await new Promise(r => probe.close(r));
+  if (saved.k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved.k;
+  if (saved.u === undefined) delete process.env.OPENAI_BASE_URL; else process.env.OPENAI_BASE_URL = saved.u;
+}
 
 // ---------------------------------------------------------------- table: columns, one row per learner/day/route, down script
 console.log('-- ai_usage table');
@@ -141,11 +161,17 @@ try {
   ok(pl.every(r => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(['calls', 'costMicroUsd', 'day', 'plan', 'userId'])), 'admin: a per-learner row holds only the id, day, plan and two numbers');
   ok(u.data.nearLimit.length === 2 && u.data.nearLimit.every(r => r.calls >= Math.ceil(r.cap * 0.8)) && u.data.nearLimit.find(r => r.userId === plus.id)?.cap === 4, 'admin: both learners are near (here at) their cap today');
   ok(u.data.live?.configured === true && u.data.live.off === false, 'admin: live AI is configured and not switched off');
+  // byLabel is checked after the switch is used, below
 
   // ADM-13 kill switch
   ok((await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: true}})).status === 400, 'kill switch: no reason -> 400');
   ok((await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: 'yes', reason: 'cost spike'}})).status === 400, 'kill switch: off must be true or false');
   ok((await call('/api/admin/ai/live', {method: 'POST', body: {off: true, reason: 'cost spike'}})).status === 401, 'kill switch: no admin session -> 401');
+  // a session without a recent password re-entry (a fresh sign-in, no step-up) is stopped before anything changes
+  const fresh = (await call('/api/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}})).cookie;
+  const stale = await call('/api/admin/ai/live', {method: 'POST', cookie: fresh, body: {off: true, reason: 'no step-up yet'}});
+  const still = (await call('/api/admin/ai-usage', {cookie: owner})).data.live;
+  ok(stale.status === 403 && stale.data.stepUp === true && still.off === false && still.at === null, 'kill switch without a recent step-up: 403 {stepUp:true} and meta.ai_live_off is unchanged');
   await call('/api/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
   const offRes = await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: true, reason: 'cost spike today'}});
   ok(offRes.status === 200 && offRes.data.live.off === true && offRes.data.live.reason === 'cost spike today', 'kill switch: the owner turns live AI off (step-up + reason)');
@@ -155,7 +181,8 @@ try {
   const pausedSim = await call('/api/simulation', {method: 'POST', cookie: ess.cookie, body: {scenario: {id: 'cafe'}, turns: [], text: 'hello'}});
   ok(pausedSim.data.mode === 'guided' && /paused/.test(pausedSim.data.notice), 'while off: the scene continues in guided mode with a notice');
   ok(fake.calls === before, 'while off: no call reaches the provider');
-  ok((await call('/api/admin/ai-usage', {cookie: owner})).data.live.off === true, 'admin: the usage screen shows live AI as off');
+  const offLive = (await call('/api/admin/ai-usage', {cookie: owner})).data.live;
+  ok(offLive.off === true && offLive.byLabel === 'Owner' && !!offLive.by, 'admin: the usage screen shows live AI as off and who turned it off (name)');
   const onRes = await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: false, reason: 'spike handled'}});
   ok(onRes.status === 200 && onRes.data.live.off === false, 'kill switch: it can be turned back on');
   ok((await call('/api/coach', {method: 'POST', cookie: plus.cookie, body: {messages: [{role: 'user', content: 'back again'}]}})).status === 429, 'after turning it on, the coach is live again (this learner now meets the normal daily cap, 429)');

@@ -15,7 +15,7 @@ import {operationsRouter} from './operations.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
-import {chat,aiConfigured,setUsageSink} from './ai.js';
+import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
 import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
@@ -39,7 +39,7 @@ app.use('/api',limiter.middleware({name:'api',limit:Number(process.env.API_RATE_
 const customer=customerRouter();
 // ADM-13 kill switch (admin "turn live AI off"): read from the database, cached 3 s, fails closed. /api/health stays
 // dependency-free, so the coach finds out from its own 503 below.
-const aiSwitch=createAiSwitch({db:customer.db,repo:customer.repo});
+const aiSwitch=createAiSwitch({db:customer.db,repo:customer.repo});setLiveOffCheck(()=>aiSwitch.isOff());
 const AI_PAUSED={en:'Live AI is paused by the team for now. Guided practice is still available.',ar:'أوقف الفريق الذكاء الاصطناعي المباشر مؤقتًا. التدريب الموجّه ما زال متاحًا.'};
 app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method))return next();const origin=req.get('origin');if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Invalid origin'});next()});
 app.use('/api',customer.router);
