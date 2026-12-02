@@ -13,11 +13,13 @@ export const KPI_DEFS = [
   {id: 'revenueEGP', unit: 'EGP', definition: 'Amount of those paid orders, in Egyptian pounds, as recorded; money returned outside the system is not seen here.' + SURVIVING + ' Not a finance ledger.', source: "orders.amount, status = 'paid'"},
 ];
 
-// The `days` Cairo days ending today, oldest first.
+// The `days` Cairo days ending today, oldest first. Steps by calendar day from a noon anchor (as prevDay in
+// server/learning.js), so a daylight-saving change in Egypt can never skip or repeat a day.
 export function periodDays(days, now = Date.now()) {
-  const out = [];
-  for (let i = days - 1; i >= 0; i--) out.push(learnerDay(now - i * 86400000));
-  return [...new Set(out)];
+  const out = [learnerDay(now)];
+  const t = new Date(out[0] + 'T12:00:00Z');
+  for (let i = 1; i < days; i++) { t.setUTCDate(t.getUTCDate() - 1); out.unshift(t.toISOString().slice(0, 10)); }
+  return out;
 }
 
 export async function kpiReport({db, repo, days = 14, now = Date.now()}) {

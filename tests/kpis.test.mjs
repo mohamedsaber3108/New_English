@@ -12,6 +12,11 @@ const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
 try {
   const now = Date.parse('2026-12-02T10:00:00Z'); // Cairo 12:00, Dec 2
   ok(JSON.stringify(periodDays(3, now)) === '["2026-11-30","2026-12-01","2026-12-02"]', 'the period is the last N Cairo days, oldest first');
+  // Egypt daylight saving: summer is UTC+3 (since 2023, from the last Friday of April to the last Thursday of October).
+  const dst = periodDays(400, Date.parse('2026-12-02T10:00:00Z'));
+  const gaps = dst.slice(1).filter((d, i) => (Date.parse(d) - Date.parse(dst[i])) !== 86400000);
+  ok(dst.length === 400 && new Set(dst).size === 400 && gaps.length === 0, 'over 400 days (two DST changes) every calendar day appears once, none skipped or repeated');
+  ok(JSON.stringify(periodDays(2, Date.parse('2026-07-15T21:30:00Z'))) === '["2026-07-15","2026-07-16"]', 'summer (UTC+3): 21:30Z is already the next Cairo day');
   const user = async (id, at) => { await db.tx(q => repo.users.create(q, {id, email: id + '@example.com', name: 'K ' + id, password: 'x'})); await db.query('UPDATE users SET created_at = $2 WHERE id = $1', [id, at]); };
   await user('u1', '2026-12-01T21:30:00Z'); // Cairo 23:30 Dec 1
   await user('u2', '2026-12-01T22:30:00Z'); // Cairo 00:30 Dec 2 (UTC still Dec 1)
@@ -21,6 +26,10 @@ try {
     await repo.orders.create(q, {reference: ref, userId: uid, language: 'English', plan: 'essential', term: 'monthly', amount, status, createdAt: paidAt});
     await q.query('UPDATE orders SET paid_at = $2 WHERE reference = $1', [ref, paidAt]);
   });
+  await user('s1', '2026-07-15T21:30:00Z'); // summer, UTC+3: Cairo 00:30 Jul 16
+  const summer = await kpiReport({db: async () => db, repo, days: 2, now: Date.parse('2026-07-16T10:00:00Z')});
+  const ss = Object.fromEntries(summer.kpis.find(k => k.id === 'signups').series.map(p => [p.day, p.value]));
+  ok(ss['2026-07-16'] === 1 && ss['2026-07-15'] === 0, 'summer case in SQL: a 21:30Z signup counts on the next Cairo day (UTC+3)');
   await order('O1', 'u1', 'paid', '2026-12-02T09:00:00Z', 300);
   await order('O2', 'u2', 'paid', '2026-12-01T12:00:00Z', 450);
   await order('O3', 'u3', 'refunded', '2026-12-02T09:30:00Z', 300); // refunded: not counted
@@ -46,7 +55,7 @@ ok(/router\.get\('\/admin\/kpis', requireAdmin\('dashboard\.read'\)/.test(admin)
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const panel = jsx.slice(jsx.indexOf('function KpiPanel('), jsx.indexOf('function Overview('));
 ok(/if \(err\) return [^;]*<Notice kind="error">\{err\}<\/Notice>/.test(panel) && /<KpiPanel onAuthLost=\{onAuthLost\}\/>/.test(jsx), 'the overview shows the KPI panel; a failed load shows the error');
-ok(/الفترة:/.test(panel) && /آخر تحديث:/.test(panel) && /المصدر:/.test(panel) && /ar\.def/.test(panel), 'each card shows the period, the last update, the source and the definition');
+ok(/الفترة:/.test(panel) && /حُسبت عند:/.test(panel) && !/آخر تحديث/.test(panel) && /المصدر:/.test(panel) && /ar\.def/.test(panel), 'each card shows the period, the last update, the source and the definition');
 ok(/className="ad-kpi-chart" aria-hidden="true"/.test(panel) && /<table className="ad-kpi-table">/.test(panel) && /<caption/.test(panel), 'each chart has a table beside it with the same numbers (the chart is decorative)');
 ok(/<div className="ad-kpi-scroll" role="region" aria-label=\{`جدول \$\{ar\.label\} لكل يوم`\} tabIndex=\{0\}>\s*<table/.test(panel), 'the table scrolls inside a focusable region with an Arabic label (keyboard can scroll it)');
 const css = await readFile(new URL('../client/src/admin.css', import.meta.url), 'utf8');

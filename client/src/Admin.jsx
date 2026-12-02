@@ -217,7 +217,7 @@ function KpiPanel({onAuthLost}) {
   if (err) return <div className="x-card">{head}<Notice kind="error">{err}</Notice></div>;
   if (!d) return <div className="x-card">{head}<p>جاري التحميل…</p></div>;
   return <div className="x-card ad-kpis">{head}
-    <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · آخر تحديث: {fmtDate(d.generatedAt)}</p>
+    <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
     <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
       <h3 id={'kpi-' + k.id}>{ar.label}: <b>{k.total.toLocaleString('en-US')}</b></h3>
       <p className="ad-kpi-def">{ar.def}</p>
