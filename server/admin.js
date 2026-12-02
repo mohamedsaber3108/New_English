@@ -20,6 +20,7 @@ import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
 
 export const PERMISSIONS = {
@@ -356,6 +357,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ---------------- Overview ----------------
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.

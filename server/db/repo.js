@@ -412,6 +412,18 @@ export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
 };
+// ADM-10: daily KPI series by Cairo day (the learner day used for streaks and AI caps), from `sinceDay` (YYYY-MM-DD).
+// Returns only days that have rows; the route fills the other days of the period with 0.
+const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;
+export async function kpiDaily(q, {sinceDay}) {
+  const rows = async sql => (await q.query(sql, [sinceDay])).rows;
+  const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE ${CAIRO_DAY('created_at')} >= $1 GROUP BY 1`);
+  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at IS NOT NULL AND ${CAIRO_DAY('paid_at')} >= $1 GROUP BY 1`);
+  const active = await rows(`SELECT day, count(DISTINCT user_id)::bigint AS n FROM learning_activities WHERE kind <> 'legacy' AND day >= $1 GROUP BY day`);
+  const map = (list, f = r => Number(r.n)) => Object.fromEntries(list.map(r => [r.day, f(r)]));
+  return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), activeLearners: map(active)};
+}
+
 export async function overview(q, now = Date.now()) {
   const r = (await q.query(`SELECT
     (SELECT count(*) FROM users) AS users,

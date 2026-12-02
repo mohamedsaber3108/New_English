@@ -202,6 +202,39 @@ function EnginesCard({data, onRefresh}) {
   </div>;
 }
 
+// ADM-10: daily KPIs (GET /api/admin/kpis). Each card says what is counted, the period, the last update and the source,
+// and shows the series twice: a small bar chart (decorative) and a table beside it with the same numbers.
+const KPI_SURVIVING = 'تُحسب الحسابات الموجودة فقط: حذف حساب يزيل أرقامه، فقد تنخفض أرقام أيام سابقة.';
+const KPI_AR = {
+  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم. ' + KPI_SURVIVING},
+  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة). ' + KPI_SURVIVING},
+  paidOrders: {label: 'طلبات مدفوعة', def: 'طلبات سُجلت مدفوعة في ذلك اليوم وما زالت مدفوعة (المستردة لا تُحسب). ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
+  revenueEGP: {label: 'الإيراد المسجل (جنيه)', def: 'مبلغ تلك الطلبات المدفوعة كما سُجل. أي مبلغ يُرد خارج النظام لا يظهر هنا. ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
+};
+function KpiPanel({onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('kpis?days=14')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const head = <div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المؤشرات اليومية</h2><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث المؤشرات"><RefreshCw size={16}/></button></div>;
+  if (err) return <div className="x-card">{head}<Notice kind="error">{err}</Notice></div>;
+  if (!d) return <div className="x-card">{head}<p>جاري التحميل…</p></div>;
+  return <div className="x-card ad-kpis">{head}
+    <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
+    <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
+      <h3 id={'kpi-' + k.id}>{ar.label}: <b>{k.total.toLocaleString('en-US')}</b></h3>
+      <p className="ad-kpi-def">{ar.def}</p>
+      <p className="ad-kpi-src"><small>المصدر: <bdi lang="en" dir="ltr">{k.source}</bdi></small></p>
+      <div className="ad-kpi-body">
+        <div className="ad-kpi-chart" aria-hidden="true">{k.series.map(p => <i key={p.day} style={{height: Math.round(p.value / max * 100) + '%'}} title={`${p.day}: ${p.value}`}/>)}</div>
+        <div className="ad-kpi-scroll" role="region" aria-label={`جدول ${ar.label} لكل يوم`} tabIndex={0}>
+          <table className="ad-kpi-table"><caption className="ad-sr">{ar.label} لكل يوم</caption><thead><tr><th scope="col">اليوم</th><th scope="col">القيمة</th></tr></thead>
+            <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td>{p.value.toLocaleString('en-US')}</td></tr>)}</tbody></table>
+        </div>
+      </div>
+    </section>; })}</div>
+  </div>;
+}
+
 function Overview({onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState(''), [bs, setBs] = useState(null), [eng, setEng] = useState(null);
   const load = async () => { setErr(''); try { setD(await adminApi('overview')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } };
@@ -216,6 +249,7 @@ function Overview({onAuthLost}) {
   return <div className="ad-stack">
     {d.configWarnings?.length > 0 && <div className="x-card ad-config"><h2>تنبيهات إعداد الخادم ({d.configWarnings.length})</h2><p>إعدادات بيئة التشغيل التي تحتاج مراجعة قبل الإطلاق. لا تُعرض أي قيم سرية.</p><ul>{d.configWarnings.map(w => <li key={w.key}><code lang="en" dir="ltr">{w.key}</code> <span lang="en" dir="ltr">{w.message}</span></li>)}</ul></div>}
     <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>
+    <KpiPanel onAuthLost={onAuthLost}/>
     <BackupCard status={bs}/>
     <EnginesCard data={eng} onRefresh={loadEngines}/>
     <div className="x-card"><h2><Activity size={20} aria-hidden="true"/> حالة التكاملات</h2><p>تُعرض حالة الإعداد فقط؛ لا تُعرض أي مفاتيح سرية.</p>
