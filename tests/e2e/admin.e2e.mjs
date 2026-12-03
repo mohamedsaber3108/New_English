@@ -68,7 +68,12 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+  ok(tabs.length === 12, `owner sees all 12 sections (${tabs.length})`);
+
+  // ---- ADM-19 win-back: the list loads, says sending is off, and has no send button ----
+  await page.getByRole('button', {name: /استعادة المتعلمين/}).click();
+  await page.getByRole('heading', {name: 'نص الرسالة (مسودة)'}).waitFor({timeout: 10000});
+  ok(await page.getByText('الإرسال متوقف').first().isVisible() && !(await page.getByRole('button', {name: /إرسال|أرسل/}).count()), 'win-back: the section loads, says sending is off, and has no send button');
 
   // ---- ADM-16 inbox: alerts load with the rule view, no error ----
   await page.getByRole('button', {name: /التنبيهات/}).click();

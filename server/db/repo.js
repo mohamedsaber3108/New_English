@@ -447,6 +447,33 @@ export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
 };
+// ADM-19 win-back candidates (server/winback.js): active accounts with a verified email, whose last learning activity
+// (legacy imports left out) falls between fromDay and toDay, with learning activity on at least minDays different days
+// in total (the last active day counts as one), and who did not turn learning reminders off. Deleted accounts have no
+// row, so they never appear. One WHERE for the list and the counts, so they always agree. Ids, days and counts only.
+const WINBACK_FROM = `FROM users u JOIN (
+    SELECT user_id, max(day) AS last_day, count(*) AS activities, count(DISTINCT day) AS days FROM learning_activities WHERE kind <> 'legacy' GROUP BY user_id
+  ) a ON a.user_id = u.id
+  WHERE u.status = 'active' AND u.email_verified AND a.last_day >= $1 AND a.last_day <= $2 AND a.days >= $3`;
+const OPTED_OUT = `(u.preferences->>'learning') = 'false'`;
+// Holdout in SQL, the same rule as winback.js inHoldout: the first 16 bits of sha256('winback-holdout-v1:' || id), mod 100.
+const HOLDOUT_SQL = `(('x' || substr(encode(sha256(convert_to('winback-holdout-v1:' || u.id, 'UTF8')), 'hex'), 1, 4))::bit(16)::int % 100) < $4`;
+export async function winbackCandidates(q, {fromDay, toDay, minDays, limit = 500}) {
+  return (await q.query(`SELECT u.id, a.last_day, a.activities ${WINBACK_FROM} AND ${OPTED_OUT} IS NOT TRUE
+    ORDER BY a.last_day DESC, u.id LIMIT $4`, [fromDay, toDay, minDays, limit])).rows.map(r => ({id: r.id, lastDay: r.last_day, activities: Number(r.activities)}));
+}
+// All counts with SQL COUNT over every candidate (not over the capped list): eligible, held out, and opted out.
+export async function winbackCounts(q, {fromDay, toDay, minDays, holdoutPercent}) {
+  const r = (await q.query(`SELECT count(*) FILTER (WHERE ${OPTED_OUT} IS NOT TRUE) AS eligible,
+      count(*) FILTER (WHERE ${OPTED_OUT} IS NOT TRUE AND ${HOLDOUT_SQL}) AS holdout,
+      count(*) FILTER (WHERE ${OPTED_OUT}) AS opted_out ${WINBACK_FROM}`, [fromDay, toDay, minDays, holdoutPercent])).rows[0];
+  return {eligible: Number(r.eligible), holdout: Number(r.holdout), optedOut: Number(r.opted_out)};
+}
+// ADM-19 draft row lock: makes sure the row exists, then locks it, so two saves or a save and an approve never interleave.
+export async function lockMeta(q, key) {
+  await q.query("INSERT INTO meta (key, value) VALUES ($1, 'null'::jsonb) ON CONFLICT (key) DO NOTHING", [key]);
+  return (await q.query('SELECT value FROM meta WHERE key = $1 FOR UPDATE', [key])).rows[0]?.value ?? null;
+}
 // ADM-10: daily KPI series by Cairo day (the learner day used for streaks and AI caps), from `sinceDay` (YYYY-MM-DD).
 // Returns only days that have rows; the route fills the other days of the period with 0.
 const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;

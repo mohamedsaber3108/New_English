@@ -10,6 +10,7 @@ import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
@@ -45,6 +46,7 @@ const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: '
 const TABS = [
   {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
   {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
+  {id: 'winback', label: 'استعادة المتعلمين', icon: WinbackIcon, perm: 'users.read'},
   {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
   {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
@@ -780,6 +782,7 @@ export default function AdminConsole() {
     {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
