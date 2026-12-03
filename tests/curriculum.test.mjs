@@ -14,15 +14,15 @@ console.log('-- migration');
 const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
 ok(db.applied.includes('010_curriculum.sql'), 'migration 010 is applied on PGlite (by name, after 009)');
 const tables = (await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")).rows.map(r => r.table_name);
-ok(['units', 'lessons', 'exercises'].every(t => tables.includes(t)), 'tables units, lessons and exercises exist');
+ok(['curriculum_units', 'curriculum_lessons', 'curriculum_exercises'].every(t => tables.includes(t)) && !['units', 'lessons', 'exercises'].some(t => tables.includes(t)), 'tables curriculum_units, curriculum_lessons and curriculum_exercises exist (no unprefixed names)');
 const cols = async t => (await db.query('SELECT column_name FROM information_schema.columns WHERE table_name = $1', [t])).rows.map(r => r.column_name);
-const [uc, lc, ec] = [await cols('units'), await cols('lessons'), await cols('exercises')];
-ok(['id', 'slug', 'title', 'position', 'status', 'created_at', 'updated_at'].every(c => uc.includes(c) && lc.includes(c)) && ['id', 'lesson_id', 'kind', 'position', 'content', 'status', 'created_at', 'updated_at'].every(c => ec.includes(c)) && lc.includes('unit_id'), 'ids, order index, status and created / updated times are there on every table');
-const idx = (await db.query("SELECT indexname FROM pg_indexes WHERE tablename IN ('units', 'lessons', 'exercises')")).rows.map(r => r.indexname);
-ok(['units_status_position_idx', 'lessons_unit_position_idx', 'exercises_lesson_position_idx'].every(i => idx.includes(i)), 'indexes for the order and the parent lookups exist');
+const [uc, lc, ec] = [await cols('curriculum_units'), await cols('curriculum_lessons'), await cols('curriculum_exercises')];
+ok(['id', 'slug', 'title', 'position', 'status', 'published_at', 'created_at', 'updated_at'].every(c => uc.includes(c) && lc.includes(c)) && ['id', 'lesson_id', 'kind', 'position', 'content', 'answer_key', 'status', 'created_at', 'updated_at'].every(c => ec.includes(c)) && lc.includes('unit_id'), 'ids, order index, status and created / updated times are there on every table; exercises have a separate answer_key column');
+const idx = (await db.query("SELECT indexname FROM pg_indexes WHERE tablename LIKE 'curriculum_%'")).rows.map(r => r.indexname);
+ok(['curriculum_units_status_position_idx', 'curriculum_lessons_unit_position_idx', 'curriculum_exercises_lesson_position_idx'].every(i => idx.includes(i)) && !idx.some(i => /^curriculum_(lessons|exercises)_status_idx$/.test(i)), 'indexes for the order and the parent lookups exist; the two plain status indexes are gone');
 const mig = await readFile(new URL('../server/db/migrations/010_curriculum.sql', import.meta.url), 'utf8');
-ok(!/ALTER TABLE|DROP |UPDATE \w+ SET|DELETE FROM|INSERT INTO/i.test(mig.replace(/^--.*$/gm, '')) && (mig.match(/^CREATE TABLE (\w+)/gm) || []).join() === 'CREATE TABLE units,CREATE TABLE lessons,CREATE TABLE exercises', 'the migration only creates new tables and indexes (no change to existing tables or data)');
-ok((await db.query('SELECT count(*) AS n FROM units')).rows[0].n == 0, 'the tables start empty (nothing is seeded)');
+ok(!/ALTER TABLE|DROP |UPDATE \w+ SET|DELETE FROM|INSERT INTO/i.test(mig.replace(/^--.*$/gm, '')) && (mig.match(/^CREATE TABLE (\w+)/gm) || []).join() === 'CREATE TABLE curriculum_units,CREATE TABLE curriculum_lessons,CREATE TABLE curriculum_exercises', 'the migration only creates new tables and indexes (no change to existing tables or data)');
+ok((await db.query('SELECT count(*) AS n FROM curriculum_units')).rows[0].n == 0, 'the tables start empty (nothing is seeded)');
 
 console.log('-- rules in the database');
 const uid = await C.createUnit(db, {slug: 'basics', title: 'Basics', level: 'A1', position: 1});
@@ -30,21 +30,53 @@ ok(await refused(() => C.createUnit(db, {slug: 'basics', title: 'Again'})), 'a u
 ok(await refused(() => C.createLesson(db, {unitId: 'no-such-unit', slug: 'x', title: 'X'})), 'foreign key: a lesson needs a real unit');
 const lid = await C.createLesson(db, {unitId: uid, slug: 'cafe', title: 'At the café', position: 1});
 ok(await refused(() => C.createExercise(db, {lessonId: 'no-such-lesson', kind: 'choice'})), 'foreign key: an exercise needs a real lesson');
-ok(await refused(() => C.removeUnit(db, uid)) && await refused(() => db.query('DELETE FROM units WHERE id = $1', [uid])), 'foreign key: a unit that has lessons cannot be deleted (RESTRICT)');
-ok(await refused(() => db.query("UPDATE units SET status = 'archived' WHERE id = $1", [uid])) && await refused(() => db.query("INSERT INTO units (id, slug, title, position) VALUES ('p', 'p', 'P', -1)")), 'status must be draft or published; position cannot be negative');
+ok(await refused(() => C.removeUnit(db, uid)) && await refused(() => db.query('DELETE FROM curriculum_units WHERE id = $1', [uid])), 'foreign key: a unit that has lessons cannot be deleted (RESTRICT)');
+ok(await refused(() => db.query("UPDATE curriculum_units SET status = 'archived' WHERE id = $1", [uid])) && await refused(() => db.query("INSERT INTO curriculum_units (id, slug, title, position) VALUES ('p', 'pp', 'P', -1)")), 'status must be draft or published; position cannot be negative');
+{
+  // slug rule = the activity ref rule in server/learning.js (parseActivity): ^[a-z0-9][a-z0-9_-]{1,39}$
+  const long50 = 'a'.repeat(50), long40 = 'a'.repeat(40), long41 = 'a'.repeat(41);
+  const bad = ['Cafe', 'café', long50, long41, 'a', '-ab', 'a b', 'a.b', '', 'ab/c', 'a\nb'];
+  const refusedAll = async mk => { for (const s of bad) if (!await refused(() => mk(s))) return s; return null; };
+  ok(await refusedAll(s => C.createUnit(db, {slug: s, title: 'T'})) === null, 'unit slugs Cafe, café, 50 and 41 characters, 1 character, leading dash, spaces, dots and slashes are refused by the database');
+  ok(await refusedAll(s => C.createLesson(db, {unitId: uid, slug: s, title: 'T'})) === null, 'lesson slugs: the same bad values are refused');
+  const okSlugs = ['ab', 'a1', '9x', 'a-b_c', long40];
+  let accepted = 0; for (const s of okSlugs) { await C.createUnit(db, {slug: s, title: 'T'}); accepted++; }
+  ok(accepted === okSlugs.length, 'good slugs (2 to 40 characters of a-z 0-9 _ -, starting with a letter or digit) are accepted');
+  for (const s of okSlugs) await db.query('DELETE FROM curriculum_units WHERE slug = $1', [s]);
+  ok(await refused(() => C.updateUnit(db, uid, {slug: 'Cafe'})) && await refused(() => C.updateLesson(db, lid, {slug: long50})), 'an update to a bad slug is refused too');
+}
+{
+  // published_at is set exactly when status = 'published'
+  ok(await refused(() => db.query("INSERT INTO curriculum_units (id, slug, title, status) VALUES ('pa1', 'pa1', 'T', 'published')")) && await refused(() => db.query("INSERT INTO curriculum_units (id, slug, title, status, published_at) VALUES ('pa2', 'pa2', 'T', 'draft', now())")), 'a published row without published_at, or a draft with published_at, is refused');
+  ok(await refused(() => db.query("UPDATE curriculum_units SET status = 'published' WHERE id = $1", [uid])) && await refused(() => db.query("INSERT INTO curriculum_lessons (id, unit_id, slug, title, status) VALUES ('pa3', $1, 'pa3', 'T', 'published')", [uid])) && await refused(() => db.query("INSERT INTO curriculum_exercises (id, lesson_id, kind, status) VALUES ('pa4', $1, 'choice', 'published')", [lid])), 'the same rule holds on lessons and exercises, and for a bare status update');
+}
 const unit = await C.getUnit(db, uid), lesson = await C.getLesson(db, lid);
 ok(unit.status === 'draft' && lesson.status === 'draft' && unit.publishedAt === null && !!unit.createdAt && !!unit.updatedAt, 'new rows are drafts with created and updated times');
 
 console.log('-- learner reads hide drafts');
 ok((await C.publishedUnits(db)).length === 0 && (await C.publishedTree(db)).length === 0 && await C.publishedLesson(db, 'cafe') === null, 'nothing is published: learner reads return nothing');
-const eid = await C.createExercise(db, {lessonId: lid, kind: 'choice', position: 1, content: {prompt: 'Order a coffee', options: ['a', 'b'], answer: 1, answers: [1], solution: 'b', hint: 'be polite'}});
+// the answer key lives in answerKey (its own column); content is only what a learner may see. Every key name from the review
+// is used below, nested inside options[] too, plus one invented name, to show that nothing depends on a list of names.
+const KEY = {correct: 'b', isCorrect: true, correctIndex: 1, accept: ['b', 'B'], expected: 'b', answer: 1, answers: [1], solution: 'b', brandNewSecretName: 'zzz-secret', options: [{correct: false}, {correct: true, isCorrect: true}]};
+const eid = await C.createExercise(db, {lessonId: lid, kind: 'choice', position: 1, content: {prompt: 'Order a coffee', options: [{text: 'a'}, {text: 'b'}], hint: 'be polite'}, answerKey: KEY});
 await C.setLessonStatus(db, lid, 'published'); await C.setExerciseStatus(db, eid, 'published');
 ok(await C.publishedLesson(db, 'cafe') === null && (await C.publishedLessons(db, 'basics')).length === 0 && (await C.publishedExercises(db, 'cafe')).length === 0, 'a published lesson and exercise inside a DRAFT unit stay hidden');
 await C.setUnitStatus(db, uid, 'published');
 const [pu, pl, pe] = [await C.publishedUnits(db), await C.publishedLesson(db, 'cafe'), await C.publishedExercises(db, 'cafe')];
 ok(pu.length === 1 && pu[0].slug === 'basics' && pu[0].publishedAt && pl?.slug === 'cafe' && pl.unitSlug === 'basics' && pe.length === 1, 'once the unit is published, the published lesson and exercise appear');
-ok(JSON.stringify(Object.keys(pe[0].content).sort()) === '["hint","options","prompt"]' && !JSON.stringify(pe[0]).includes('"answer') && !JSON.stringify(pe[0]).includes('solution'), 'the answer key (answer, answers, solution) never reaches a learner');
-ok((await C.getExercise(db, eid)).content.answer === 1, 'the admin read still has the answer key');
+{
+  const seen = JSON.stringify([pe, await C.publishedTree(db), await C.publishedLesson(db, 'cafe'), await C.publishedLessons(db, 'basics')]);
+  ok(JSON.stringify(Object.keys(pe[0].content).sort()) === '["hint","options","prompt"]' && !('answerKey' in pe[0]) && !('answer_key' in pe[0]), 'a learner read has only the public content and no answerKey property');
+  const leaks = ['correct', 'isCorrect', 'correctIndex', 'accept', 'expected', 'answer', 'answers', 'solution', 'brandNewSecretName', 'zzz-secret'].filter(k => seen.includes(k));
+  ok(leaks.length === 0 && pe[0].content.options.every(o => Object.keys(o).join() === 'text'), `correct, isCorrect, correctIndex, accept, expected, answer, answers, solution, a new secret name and the nested options[].correct never reach a learner read (leaked: ${leaks.join() || 'none'})`);
+  const admin = await C.getExercise(db, eid), listed = (await C.listExercises(db, lid))[0];
+  ok(admin.answerKey.correctIndex === 1 && admin.answerKey.options[1].correct === true && listed.answerKey.accept.join() === 'b,B' && !('correct' in admin.content), 'the admin reads still have the answer key, in answerKey');
+  // content is the public part: answer-like names are refused when writing it, at any depth, so a mistake cannot leak
+  const bads = [{options: [{text: 'a', correct: true}]}, {correctIndex: 1}, {a: {b: [{isCorrect: true}]}}, {accept: ['b']}, {expected: 'b'}, {answer: 1}, {solution: 'x'}, {answers: [1]}];
+  let all = true; for (const c of bads) all = all && await refused(() => C.createExercise(db, {lessonId: lid, kind: 'choice', content: c})) && await refused(() => C.updateExercise(db, eid, {content: c}));
+  ok(all, 'content with an answer-like key (also nested in options[] or deeper) is refused on create and on update');
+  ok(await C.updateExercise(db, eid, {answerKey: {correctIndex: 0}}) && (await C.getExercise(db, eid)).answerKey.correctIndex === 0 && !JSON.stringify(await C.publishedExercises(db, 'cafe')).includes('correctIndex'), 'the answer key can be changed through answerKey, and still never reaches a learner');
+}
 await C.setExerciseStatus(db, eid, 'draft');
 ok((await C.publishedExercises(db, 'cafe')).length === 0 && (await C.getExercise(db, eid)).publishedAt === null, 'moving an exercise back to draft hides it again and clears published_at');
 const lid2 = await C.createLesson(db, {unitId: uid, slug: 'hotel', title: 'Hotel', position: 2});
@@ -76,6 +108,11 @@ console.log('-- admin writes');
   await new Promise(r => setTimeout(r, 15));
   ok(await C.updateLesson(db, lid, {title: 'At the cafe (edited)', summary: 'Order a drink'}) && (await C.getLesson(db, lid)).title === 'At the cafe (edited)' && (await C.getLesson(db, lid)).updatedAt > before, 'update changes the fields and moves updated_at');
   ok(await refused(() => C.updateLesson(db, lid, {status: 'published'})) && await refused(() => C.updateUnit(db, uid, {id: 'other'})), 'update refuses fields it does not allow (status goes through set*Status, ids never change)');
+  // patch keys that are on every object's prototype chain are not columns: only own keys of the field map count
+  const protoPatches = [JSON.parse('{"constructor": 1}'), JSON.parse('{"__proto__": {"title": "x"}}'), JSON.parse('{"toString": 1}'), JSON.parse('{"hasOwnProperty": 1}'), {['constructor']: 'x', title: 'ok'}];
+  let protoRefused = true;
+  for (const p of protoPatches) protoRefused = protoRefused && await refused(() => C.updateUnit(db, uid, p)) && await refused(() => C.updateLesson(db, lid, p)) && await refused(() => C.updateExercise(db, eid, p));
+  ok(protoRefused && (await C.getUnit(db, uid)).title === 'Basics', 'patch keys constructor, __proto__, toString and hasOwnProperty are refused (own keys only) and change nothing');
   ok(await C.updateLesson(db, 'no-such', {title: 'x'}) === false && await C.removeExercise(db, eid) === true && await C.removeExercise(db, eid) === false, 'update and remove report whether a row changed');
   ok(await C.removeLesson(db, lid) === true && await C.getLesson(db, lid) === null, 'a lesson with no exercises can be removed');
   ok((await C.listUnits(db)).length === 4 && (await C.listLessons(db, uid)).map(l => l.slug).join() === 'hotel', 'admin lists include drafts');
@@ -84,7 +121,7 @@ console.log('-- admin writes');
 console.log('-- other tables unchanged, rollback');
 ok((await db.query('SELECT count(*) AS n FROM users')).rows[0].n == 0 && ['users', 'orders', 'learning_activities', 'analytics_events'].every(t => tables.includes(t)), 'existing tables are still there and untouched');
 await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/010_curriculum.down.sql', import.meta.url), 'utf8')));
-ok((await db.query("SELECT 1 FROM information_schema.tables WHERE table_name IN ('units', 'lessons', 'exercises')")).rows.length === 0 && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '010_curriculum.sql'")).rows.length === 0, 'the down file removes the three tables and the migration record');
+ok((await db.query("SELECT 1 FROM information_schema.tables WHERE table_name LIKE 'curriculum_%'")).rows.length === 0 && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '010_curriculum.sql'")).rows.length === 0, 'the down file removes the three tables and the migration record');
 await db.close();
 
 console.log('-- the app does not use it yet');

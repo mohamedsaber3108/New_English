@@ -8,12 +8,16 @@ in `client/src/data.js` (`units` for the Path screen, `scenarios` for the Immers
 
 | Table | Holds | Key columns |
 |---|---|---|
-| `units` | a chapter of the path | `slug` (unique), `title`, `summary`, `level`, `position`, `status` |
-| `lessons` | one lesson in a unit | `unit_id` (FK), `slug` (unique), `title`, `summary`, `level`, `position`, `status` |
-| `exercises` | one exercise in a lesson | `lesson_id` (FK), `kind`, `position`, `content` (jsonb), `status` |
+| `curriculum_units` | a chapter of the path | `slug` (unique), `title`, `summary`, `level`, `position`, `status` |
+| `curriculum_lessons` | one lesson in a unit | `unit_id` (FK), `slug` (unique), `title`, `summary`, `level`, `position`, `status` |
+| `curriculum_exercises` | one exercise in a lesson | `lesson_id` (FK), `kind`, `position`, `content` (jsonb, public), `answer_key` (jsonb, private), `status` |
 
-- `status` is `draft` or `published` (a CHECK); `published_at` is set when a row is published and cleared when it goes
-  back to draft. New rows are always drafts.
+- `status` is `draft` or `published` (a CHECK); `published_at` is set exactly when `status = 'published'` (a CHECK on
+  each table) and cleared when a row goes back to draft. New rows are always drafts.
+- `slug` has a CHECK: `^[a-z0-9][a-z0-9_-]{1,39}$` (lower-case letters, digits, `_` and `-`, 2 to 40 characters,
+  starting with a letter or digit). It is the same rule as the activity ref in `server/learning.js` (`parseActivity`), so a
+  lesson slug can always be saved as a learner's activity ref. `Cafe`, `café` and a 50-character slug are refused.
+- Names are prefixed `curriculum_` so they cannot clash with other tables later.
 - Order is `position`, then `id`, so rows with the same position always come out in the same order.
 - Foreign keys use `ON DELETE RESTRICT`: a unit that still has lessons, or a lesson that still has exercises, cannot be
   deleted by mistake.
@@ -23,13 +27,31 @@ in `client/src/data.js` (`units` for the Path screen, `scenarios` for the Immers
 
 - **Learner reads** (`publishedUnits`, `publishedLessons`, `publishedLesson`, `publishedExercises`, `publishedTree`)
   return a row only when it and every parent above it is published, so a published lesson inside a draft unit stays
-  hidden. They never return an exercise's answer key: the keys `answer`, `answers` and `solution` are removed from
-  `content` (answers are checked on the server, as the placement assessment is today).
+  hidden. They never return an exercise's answer key. The key is stored in its own column, `answer_key`, and learner
+  reads list the columns they select and leave `answer_key` out, so there is no list of "secret key names" to keep up
+  to date (a key such as `correct`, `isCorrect`, `correctIndex`, `accept`, `expected` or a nested `options[].correct`
+  goes in `answerKey`). `content` is the public part; as a second guard the repo refuses to write `content` that has one of
+  those names at any depth. Answers are checked on the server, as the placement assessment is today.
+- `create*` makes the row id itself. Its `id` argument is for imports and tests only: a route must never pass an id from
+  a request body.
+- `update*` accepts only the columns in the repo's field map (own keys only, so `constructor` and `__proto__` are refused).
 - **Admin reads and writes** (`list*`, `get*`, `create*`, `update*`, `set*Status`, `remove*`) see every row. Callers pass
   their own transaction handle. No route or screen calls them yet; the admin screen is a later PR and must audit its
   changes like every other admin action.
 - Publishing is only a status change. Nothing yet checks that a lesson has exercises or that a unit has lessons before
   it is published; add that rule with the admin screen.
+
+## Deploy note (database roles)
+
+Run `npm run db:migrate` **as the owner role first** (the role that may create tables), then grant the app role read and
+write on the three new tables, for example `GRANT SELECT, INSERT, UPDATE, DELETE ON curriculum_units, curriculum_lessons,
+curriculum_exercises TO <app role>;`. Until then an app role without DDL rights cannot create or read them. Nothing reads
+these tables yet, so a missed grant breaks nothing today; it matters from the first PR that reads them.
+
+## Rollback
+
+`migrations-down/010_curriculum.down.sql` needs no app rollback first only until the first PR that reads these tables is
+released. After that, roll the app back before running it, and copy the rows out first.
 
 ## How the switch happens later (not in this PR)
 
