@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
-import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from '../server/events.js';
+import {EVENT_CATALOG, METRIC_DICTIONARY, PAGES, ACTIVITY_IDS, cleanMeta, cleanPath, trafficOf} from '../server/events.js';
 import {hasAnalyticsConsent, track, CONSENT_KEY} from '../client/src/analytics.js';
 import {createDb} from '../server/db/index.js';
 
@@ -23,15 +23,25 @@ console.log('-- catalog and cleaning');
 ok(METRIC_DICTIONARY.every(m => Object.hasOwn(EVENT_CATALOG, m.event)), 'every metric reads a catalog event');
 ok(Object.values(EVENT_CATALOG).every(e => e.description && Object.values(e.meta).every(f => typeof f === 'function')), 'every catalog event has a description and fixed-shape meta checks');
 const SECRET = 'P@ss word 123!';
-ok(JSON.stringify(cleanMeta('cta', {id: 'start-trial', password: SECRET, message: 'hello coach'})) === '{"id":"start-trial"}', 'cleanMeta keeps only catalog keys (password and message dropped)');
-ok(JSON.stringify(cleanMeta('cta', {id: SECRET})) === '{}', 'free text does not fit the id shape, so it is dropped');
-ok(JSON.stringify(cleanMeta('lesson_complete', {activity: 'a1', xp: 30})) === '{"activity":"a1","xp":30}' && JSON.stringify(cleanMeta('lesson_complete', {xp: '30'})) === '{}' && JSON.stringify(cleanMeta('lesson_complete', {xp: -1})) === '{}', 'numbers must be small whole numbers');
+ok(JSON.stringify(cleanMeta('cta', {id: 'hero-start', password: SECRET, message: 'hello coach'})) === '{"id":"hero-start"}', 'cleanMeta keeps only catalog keys (password and message dropped)');
+ok(JSON.stringify(cleanMeta('cta', {id: SECRET})) === '{}' && JSON.stringify(cleanMeta('cta', {id: 'a1b2c3d4e5f6'})) === '{}', 'cta.id is a fixed list: free text and a token-like id are dropped');
+ok(JSON.stringify(cleanMeta('lesson_start', {activity: 'eyJhbGciOi'})) === '{}' && JSON.stringify(cleanMeta('lesson_start', {activity: 'cafe'})) === '{"activity":"cafe"}', 'activity is a fixed list (scenario ids and practice areas)');
+ok(JSON.stringify(cleanMeta('lesson_complete', {activity: 'coach', xp: 30})) === '{"activity":"coach","xp":30}' && JSON.stringify(cleanMeta('lesson_complete', {xp: '30'})) === '{}' && JSON.stringify(cleanMeta('lesson_complete', {xp: -1})) === '{}', 'numbers must be small whole numbers');
 ok(JSON.stringify(cleanMeta('checkout_start', {plan: 'plus', term: 'forever'})) === '{"plan":"plus"}', 'list values outside the list are dropped');
 ok(JSON.stringify(cleanMeta('page_view', {any: 'x'})) === '{}' && JSON.stringify(cleanMeta('cta', ['x'])) === '{}' && JSON.stringify(cleanMeta('constructor', {id: 'x'})) === '{}', 'page_view keeps no meta; arrays and non-catalog names keep nothing');
-ok(cleanPath('/home?token=abc') === '/home' && cleanPath('/#reset-password/abc?x=1') === '/#reset-password' && cleanPath('') === '/' && cleanPath(undefined) === '/', 'cleanPath drops the query string and everything after the first hash segment');
-ok(cleanPath('/a b<script>') === null && cleanPath('/' + 'x'.repeat(200)) === null, 'cleanPath refuses odd characters and long paths (stored as null)');
+ok(Object.values(EVENT_CATALOG).every(e => Object.values(e.meta).every(f => f === undefined || f('x'.repeat(8)) === undefined)), 'no meta key in the catalog accepts an arbitrary string');
+ok(cleanPath('/#reset-password/abc?x=1') === '/#reset-password' && cleanPath('/#home?token=abc') === '/#home' && cleanPath('/?ref=x') === '/' && cleanPath('') === '/' && cleanPath(undefined) === '/', 'cleanPath keeps the known page name only (no query string, nothing after the first hash segment)');
+ok(cleanPath('/#a1b2c3token') === null && cleanPath('/home') === null && cleanPath('/a b<script>') === null, 'an unknown page or another path is stored as null');
+{
+  const {ARABIC_PAGES, WORKSPACE_PAGES} = await import('../client/src/pageMeta.js');
+  const {scenarios} = await import('../client/src/data.js');
+  const missing = [...ARABIC_PAGES, ...WORKSPACE_PAGES, 'admin'].filter(p => !PAGES.includes(p));
+  ok(missing.length === 0, `every client page is in PAGES${missing.length ? ' - MISSING: ' + missing.join(', ') : ''}`);
+  ok(scenarios.every(s => ACTIVITY_IDS.includes(s.id)) && ['coach', 'pronunciation', 'writing', 'story', 'review'].every(a => ACTIVITY_IDS.includes(a)), 'every scenario id and practice area is an allowed activity');
+}
 const req = (h = {}, body = {}) => ({get: k => h[k.toLowerCase()], body});
 ok(trafficOf(req(), {NODE_ENV: 'test'}) === 'test' && trafficOf(req({'x-usam-traffic': 'demo'}), {}) === 'test', 'any server that is not production marks traffic test');
+ok(trafficOf(req(), {NODE_ENV: 'production', APP_ENV: 'staging'}) === 'test' && trafficOf(req(), {NODE_ENV: 'development', APP_ENV: 'production'}) === 'live', 'APP_ENV wins over NODE_ENV when set (a production build on staging is test)');
 ok(trafficOf(req({'x-usam-traffic': 'demo'}), {NODE_ENV: 'production'}) === 'demo' && trafficOf(req({}, {traffic: 'demo'}), {NODE_ENV: 'production'}) === 'demo', 'production: header X-Usam-Traffic: demo or body.traffic demo marks demo');
 ok(trafficOf(req(), {NODE_ENV: 'production'}) === 'live' && trafficOf(req({'x-usam-traffic': 'other'}), {NODE_ENV: 'production'}) === 'live', 'production: everything else is live');
 
@@ -66,7 +76,7 @@ console.log('-- POST /api/events');
 const dir = await mkdtemp(join(tmpdir(), 'usam-events-'));
 const port = await freePort(), o = `http://127.0.0.1:${port}`;
 const RUN = 'ev' + Date.now(), PW = rnd(), DATA = join(dir, 'pglite');
-const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', PGLITE_DATA_DIR: DATA, CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd()};
+const env = {...process.env, NODE_ENV: 'test', APP_ENV: '', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', PGLITE_DATA_DIR: DATA, CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd()};
 let child;
 const call = async (path, {method = 'GET', body, cookie} = {}) => { const r = await fetch(o + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined}); let data = {}; try { data = await r.json(); } catch {} return {status: r.status, data, cookie: (r.headers.get('set-cookie') || '').split(';')[0]}; };
 try {
@@ -79,7 +89,7 @@ try {
   ok((await call('/api/events', {method: 'POST', body: {name: 'constructor', consent: 'analytics'}})).status === 400 && (await call('/api/events', {method: 'POST', body: {name: 'login', consent: 'analytics'}})).status === 400, 'a name outside the catalog is 400');
   const none = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'cta', meta: {id: 'no-consent'}, path: '/'}});
   ok(none.status === 202 && none.data.stored === false, 'without consent: 202 {stored:false}');
-  const yes = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'cta', consent: 'analytics', meta: {id: 'start', password: SECRET, message: 'my coach message'}, path: '/home?email=a@b.c'}});
+  const yes = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'cta', consent: 'analytics', meta: {id: 'hero-start', password: SECRET, message: 'my coach message'}, path: '/#home?email=a@b.c'}});
   ok(yes.status === 202 && yes.data.stored === true, 'with consent: 202 {stored:true}');
   const choice = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'consent', meta: {choice: 'necessary'}, path: '/'}});
   ok(choice.data.stored === true, 'the consent event is stored without analytics consent');
@@ -90,7 +100,7 @@ try {
   const text = JSON.stringify(rows);
   ok(rows.length === 2 && !rows.some(r => r.meta?.id === 'no-consent'), 'only the 2 allowed events are stored (none without consent)');
   const cta = rows.find(r => r.name === 'cta'), con = rows.find(r => r.name === 'consent');
-  ok(cta?.user_id === reg.data.user.id && cta.path === '/home' && JSON.stringify(cta.meta) === '{"id":"start"}', 'the cta row has the user id, the path without query and only meta.id');
+  ok(cta?.user_id === reg.data.user.id && cta.path === '/#home' && JSON.stringify(cta.meta) === '{"id":"hero-start"}', 'the cta row has the user id, the path without query and only meta.id');
   ok(!text.includes(SECRET) && !text.includes('coach message') && !text.includes('@'), 'no password, message text or email is stored');
   ok(con?.user_id === null && con.meta?.choice === 'necessary', 'the consent row has no user id');
   ok(rows.every(r => r.traffic === 'test'), 'a non-production server stores test traffic');
@@ -102,7 +112,17 @@ finally {
 
 // ---------------------------------------------------------------- docs
 const doc = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
-ok(/ADM-11/.test(doc) && /\/api\/events\/catalog/.test(doc) && /007_event_traffic/.test(doc), 'docs/PRIVACY_RETENTION.md documents the event catalog, the catalog route and migration 007');
+ok(/ADM-11/.test(doc) && /\/api\/events\/catalog/.test(doc) && /007_event_traffic/.test(doc) && /CTA_IDS/.test(doc) && /APP_ENV/.test(doc), 'docs/PRIVACY_RETENTION.md documents the event catalog, the allowlists, APP_ENV, the catalog route and migration 007');
+const customerJsx = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8');
+ok(/سجل استخدام الصفحات \(يُسجَّل فقط بعد اختيارك «السماح بالقياس»/.test(customerJsx), 'the privacy page says usage events are recorded only after the visitor allows measurement');
+{
+  // client/src/analytics.js is the only sender, and it always adds consent: 'analytics'
+  const {readdir} = await import('node:fs/promises');
+  const files = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f));
+  const senders = [];
+  for (const f of files) if ((await readFile(new URL('../client/src/' + f, import.meta.url), 'utf8')).includes('/api/events')) senders.push(f);
+  ok(JSON.stringify(senders) === '["analytics.js"]', `the only client file that posts to /api/events is analytics.js (found: ${senders.join(', ')})`);
+}
 
 if (failures) { console.error(`\nEvent catalog tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nEvent catalog tests passed.');

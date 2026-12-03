@@ -43,10 +43,10 @@ When `ANALYTICS_RETENTION_DAYS`, `BACKUP_RETENTION_DAYS` or `AUDIT_RETENTION_DAY
 
 | Rule | How |
 |---|---|
-| no password, message or other typed text | only the meta keys the catalog lists are kept, each in a fixed shape: a short id (`A-Z a-z 0-9 _ -`, 40 characters), a whole number 0-100000, or one value of a list. Free text does not fit, so it is dropped |
-| no tokens in the path | the path keeps the base and the first hash segment; the query string and the rest are dropped (`/#reset-password/abc?x` is stored as `/#reset-password`) |
+| no password, message, token or other typed text | only the meta keys the catalog lists are kept, each one value of a fixed list (`cta.id` from `CTA_IDS`, `activity` from `ACTIVITY_IDS`: the scenario ids plus coach, pronunciation, writing, story and review; plan, term, category, choice) or a whole number 0-100000. No free string fits, so anything else is dropped |
+| no tokens in the path | only a known page name is kept (`PAGES`, the app's hash routes), stored as `/#<page>`; the query string and anything after the first hash segment are dropped (`/#reset-password/abc?x` is stored as `/#reset-password`). Any other path is stored as null |
 | consent respected | an event is stored only when the request has `consent: 'analytics'`, which the browser sends only after the visitor chose "السماح بالقياس" (`client/src/analytics.js`). Without it the answer is 202 `{stored:false}` and nothing is written. The `consent` event itself records the choice without a user id |
-| test and demo traffic apart | each row has `traffic`: `test` on any server where `NODE_ENV` is not `production`; `demo` in production when the request has header `X-Usam-Traffic: demo` (or `traffic: 'demo'`); otherwise `live`. Every metric counts `live` rows only |
+| test and demo traffic apart | each row has `traffic`: `test` on any server whose environment (`APP_ENV` when set, else `NODE_ENV`) is not `production`; `demo` in production when the request has header `X-Usam-Traffic: demo` (or `traffic: 'demo'`); otherwise `live`. Every metric counts `live` rows only |
 
 The `traffic` column comes from migration `007_event_traffic.sql` (rows that exist become `live`). The rollback is `server/db/migrations-down/007_event_traffic.down.sql`: roll the app back to a release before 007 first, because the code from 007 on writes the column.
 
