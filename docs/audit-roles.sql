@@ -18,6 +18,10 @@ GRANT SELECT, INSERT ON audit_log TO :app_role;
 GRANT UPDATE (legacy) ON audit_log TO :app_role;
 GRANT SELECT ON audit_chain TO :app_role;
 GRANT UPDATE (seq, head) ON audit_chain TO :app_role;
+-- The wallet ledger (011) is append-only: the app may read and add rows, never change or delete them. The table also has
+-- triggers that refuse UPDATE, DELETE and TRUNCATE for every role; this grant is the second guard.
+REVOKE ALL ON wallet_ledger FROM :app_role;
+GRANT SELECT, INSERT ON wallet_ledger TO :app_role;
 -- Migrations are applied by the owner role; the app only reads the list.
 REVOKE ALL ON schema_migrations FROM :app_role;
 GRANT SELECT ON schema_migrations TO :app_role;

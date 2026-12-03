@@ -610,3 +610,44 @@ export const curriculum = {
   createLesson: (q, v) => curCreate(q, 'lessons', v), updateLesson: (q, id, patch) => curUpdate(q, 'lessons', id, patch), setLessonStatus: (q, id, s) => curStatus(q, 'lessons', id, s), removeLesson: (q, id) => curRemove(q, 'lessons', id),
   createExercise: (q, v) => curCreate(q, 'exercises', v), updateExercise: (q, id, patch) => curUpdate(q, 'exercises', id, patch), setExerciseStatus: (q, id, s) => curStatus(q, 'exercises', id, s), removeExercise: (q, id) => curRemove(q, 'exercises', id),
 };
+
+// ---------------------------------------------------------------- wallet record ledger (migration 011, row 36)
+// A RECORD of credits, refunds and payment records, in integer piastres (EGP only). It never moves money and calls no
+// provider. APPEND-ONLY: this object has insert and reads, and deliberately no update, delete or remove function (a
+// correction is a new 'adjustment' row); the table also refuses UPDATE, DELETE and TRUNCATE in the database. The balance
+// is computed from the rows, never stored. No route or screen uses it yet. A route that calls insert must check a
+// permission, require a step-up and a reason, and write an audit row in the same transaction (see docs/WALLET.md).
+export const WALLET_KINDS = ['credit', 'refund', 'payment_record', 'adjustment'];
+const WALLET_MAX = 100000000000; // 1,000,000,000.00 EGP in piastres: a typo guard well inside JS safe integers
+const wBad = message => Object.assign(Error(message), {status: 400});
+const toWallet = r => r ? {seq: num(r.seq), id: r.id, userId: r.user_id, kind: r.kind, amountPiastres: num(r.amount_piastres), currency: r.currency, orderReference: r.order_reference, actor: {type: r.actor_type, id: r.actor_id}, reason: r.reason, createdAt: iso(r.created_at)} : null;
+const WALLET_COLUMNS = 'seq, id, user_id, kind, amount_piastres, currency, order_reference, actor_type, actor_id, reason, created_at';
+export const wallet = {
+  // Appends one row and returns it. Checks the same rules as the table (a bad row is refused before it reaches SQL).
+  async insert(q, {userId, kind, amountPiastres, orderReference = null, actor, reason}) {
+    if (typeof userId !== 'string' || !userId) throw wBad('userId is required.');
+    if (!WALLET_KINDS.includes(kind)) throw wBad('kind must be credit, refund, payment_record or adjustment.');
+    if (!Number.isSafeInteger(amountPiastres) || amountPiastres === 0 || Math.abs(amountPiastres) > WALLET_MAX) throw wBad('amountPiastres must be a non-zero whole number of piastres.');
+    if ((kind === 'credit' || kind === 'payment_record') && amountPiastres < 0) throw wBad(`${kind} must be positive.`);
+    if (kind === 'refund' && amountPiastres > 0) throw wBad('refund must be negative.');
+    if (orderReference !== null && (typeof orderReference !== 'string' || !orderReference)) throw wBad('orderReference must be text or null.');
+    if (!actor || !['admin', 'system'].includes(actor.type) || (actor.type === 'admin' && (typeof actor.id !== 'string' || !actor.id))) throw wBad('actor must be {type: "admin", id} or {type: "system"}.');
+    const why = typeof reason === 'string' ? reason.trim() : '';
+    if (why.length < 5 || why.length > 500) throw wBad('A reason of 5 to 500 characters is required.');
+    const id = randomUUID();
+    const row = (await q.query(`INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, order_reference, actor_type, actor_id, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${WALLET_COLUMNS}`,
+      [id, userId, kind, amountPiastres, orderReference, actor.type, actor.type === 'admin' ? actor.id : null, why])).rows[0];
+    return toWallet(row);
+  },
+  // newest first; `limit` is capped at 200
+  async listForUser(q, userId, {limit = 50} = {}) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE user_id = $1 ORDER BY seq DESC LIMIT $2`, [userId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).rows.map(toWallet); },
+  async forOrder(q, orderReference) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE order_reference = $1 ORDER BY seq`, [orderReference])).rows.map(toWallet); },
+  // the net of every recorded row for this user, in piastres (computed each time; 0 when there are no rows)
+  async balance(q, userId) { return num((await q.query('SELECT COALESCE(sum(amount_piastres), 0) AS b FROM wallet_ledger WHERE user_id = $1', [userId])).rows[0].b); },
+  // the same rows grouped by kind: {credit, refund, payment_record, adjustment} in piastres (0 for a kind with no rows)
+  async totals(q, userId) {
+    const out = Object.fromEntries(WALLET_KINDS.map(k => [k, 0]));
+    for (const r of (await q.query('SELECT kind, sum(amount_piastres) AS t FROM wallet_ledger WHERE user_id = $1 GROUP BY kind', [userId])).rows) out[r.kind] = num(r.t);
+    return out;
+  },
+};
