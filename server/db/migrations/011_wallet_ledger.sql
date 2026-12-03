@@ -1,6 +1,6 @@
 -- 011_wallet_ledger (row 36): an English-only RECORD ledger of credits, refunds and payment records. It records facts; it
--- never moves money and nothing here calls a payment provider. The balance is NOT stored: it is the sum of the rows
--- (server/db/repo.js wallet.balance).
+-- never moves money and nothing here calls a payment provider. The net recorded amount is NOT stored: it is the sum of the rows
+-- (server/db/repo.js wallet.netRecorded).
 -- Append-only: the app inserts and reads, and never updates or deletes. Three guards: the repo has no update or delete
 -- function; docs/audit-roles.sql gives the app role SELECT and INSERT only on this table (THIS is the real guard: re-run
 -- that file after migrating); and the triggers below refuse UPDATE, DELETE and TRUNCATE for the app and any normal role.

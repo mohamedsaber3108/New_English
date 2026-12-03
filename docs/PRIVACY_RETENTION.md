@@ -14,7 +14,7 @@ Keep the two in step.
 | payment events (provider payloads) | `paymentEvents.removeForUser`, before the orders go |
 | usage events (`analytics_events`) | `analytics.removeForUser` (no foreign key: anonymous rows have no user) |
 | audit log | chained rows keep only the pseudonymous user id (rewriting them would break tamper evidence); older rows have the id cleared |
-| wallet ledger (`wallet_ledger`, migration 011; nothing writes to it yet) | **kept**: rows are financial records, with no foreign key to the account, and hold only the opaque user id, amounts, the order reference, the actor and a reason that must not contain personal data. Default taken; the owner may change it |
+| wallet ledger (`wallet_ledger`, migration 011; nothing writes to it yet) | **kept**: rows are financial records, with no foreign key to the account, and hold only the opaque user id, amounts, the order reference, who recorded it (the administrator's id) and why (the reason, which must not contain personal data). Default taken; the owner may change it |
 | browser data | the account screen clears the local profile and the service worker caches |
 
 Not removed by deletion:
@@ -36,7 +36,7 @@ Not removed by deletion:
 | backups, off-site copy (`BACKUP_S3_URI`) | the bucket's own rule | not pruned by the script; the operator must set a bucket lifecycle rule of 30 days or less |
 | room text messages | not stored | sent live to room members (Redis pub/sub when `REDIS_URL` is set); not written to the database or logs |
 | room membership (display name: the account first name, or free text up to 24 characters on open deployments; room code) | while in the room, then about 3 minutes | memory, or a Redis hash whose 180 s expiry is set on join and again on every heartbeat (`server/rooms.js`) |
-| wallet ledger rows (credits, refunds, payment records) | after account deletion, for the accounting retention period (to be set by the owner; not set yet) | `docs/WALLET.md`; append-only, so a row is not edited or deleted by the app |
+| wallet ledger rows (credits, refunds, payment records; each with the administrator's id and the reason) | after account deletion, for the accounting retention period (to be set by the owner; not set yet) | `docs/WALLET.md`; append-only, so a row is not edited or deleted by the app |
 | account, learning data, orders, tickets | until the learner deletes the account | - |
 | leads | until handled and deleted on request | - |
 
