@@ -32,6 +32,12 @@ in `client/src/data.js` (`units` for the Path screen, `scenarios` for the Immers
   to date (a key such as `correct`, `isCorrect`, `correctIndex`, `accept`, `expected` or a nested `options[].correct`
   goes in `answerKey`). `content` is the public part; as a second guard the repo refuses to write `content` that has one of
   those names at any depth. Answers are checked on the server, as the placement assessment is today.
+- **Who may write.** Every write (`create*`, `update*`, `set*Status`, `remove*`) and every read of `answerKey` needs a new
+  `curriculum.write` permission, held by owner and admin only, with a step-up and an audit row for each change; learner
+  routes must never call the admin functions (`list*`, `get*`, `create*`, `update*`, `set*Status`, `remove*`). The
+  permission and the admin routes come with the admin screen PR; today no route calls any of them. Learner reads name
+  their columns (`UNIT_PUBLIC`, `LESSON_PUBLIC`, `EXERCISE_PUBLIC`), and a source test fails if `SELECT *` or `alias.*`
+  appears in a `published*` function.
 - `create*` makes the row id itself. Its `id` argument is for imports and tests only: a route must never pass an id from
   a request body.
 - `update*` accepts only the columns in the repo's field map (own keys only, so `constructor` and `__proto__` are refused).

@@ -529,6 +529,9 @@ export const ANSWER_LIKE_KEYS = ['answer', 'answers', 'solution', 'correct', 'is
 const hasAnswerKey = v => Array.isArray(v) ? v.some(hasAnswerKey) : v && typeof v === 'object' ? Object.keys(v).some(k => ANSWER_LIKE_KEYS.includes(k) || hasAnswerKey(v[k])) : false;
 const checkPublicContent = c => { if (hasAnswerKey(c)) throw Error('exercise content is public: put answers in answerKey, not in content'); return c ?? {}; };
 const T = table => 'curriculum_' + table; // table names come only from the CUR_TABLES keys below, never from a caller
+// Learner reads name their columns (no SELECT * or alias.* in any published* function; tests/curriculum.test.mjs checks the source).
+const UNIT_PUBLIC = 'id, slug, title, summary, level, position, status, published_at, created_at, updated_at';
+const LESSON_PUBLIC = 'l.id, l.unit_id, l.slug, l.title, l.summary, l.level, l.position, l.status, l.published_at, l.created_at, l.updated_at';
 const EXERCISE_PUBLIC = 'e.id, e.lesson_id, e.kind, e.position, e.content, e.status, e.published_at, e.created_at, e.updated_at'; // no answer_key
 // a missing row maps to null (not undefined), so callers can test === null
 const cRow = r => ({id: r.id, slug: r.slug, title: r.title, summary: r.summary, level: r.level, position: r.position, status: r.status, publishedAt: iso(r.published_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at)});
@@ -568,13 +571,13 @@ const curStatus = async (q, table, id, status) => {
 const curRemove = async (q, table, id) => (await q.query(`DELETE FROM ${T(table)} WHERE id = $1`, [id])).rowCount === 1; // a unit or lesson that still has children is refused by the foreign key
 export const curriculum = {
   // ---- learner reads: published only, inside published parents
-  async publishedUnits(q) { return (await q.query("SELECT * FROM curriculum_units WHERE status = 'published' ORDER BY position, id")).rows.map(toUnit); },
+  async publishedUnits(q) { return (await q.query(`SELECT ${UNIT_PUBLIC} FROM curriculum_units WHERE status = 'published' ORDER BY position, id`)).rows.map(toUnit); },
   async publishedLessons(q, unitSlug) {
-    return (await q.query(`SELECT l.*, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
+    return (await q.query(`SELECT ${LESSON_PUBLIC}, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
       WHERE u.status = 'published' AND l.status = 'published' AND u.slug = $1 ORDER BY l.position, l.id`, [unitSlug])).rows.map(toLesson);
   },
   async publishedLesson(q, slug) {
-    return toLesson((await q.query(`SELECT l.*, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
+    return toLesson((await q.query(`SELECT ${LESSON_PUBLIC}, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
       WHERE u.status = 'published' AND l.status = 'published' AND l.slug = $1`, [slug])).rows[0]);
   },
   // the learner read names its columns (EXERCISE_PUBLIC): answer_key is never selected
