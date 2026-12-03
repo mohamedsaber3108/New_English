@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowUpLeft,BookOpen,CheckCircle2,Download,FileText,Headphones,KeyRound,LifeBuoy,LockKeyhole,Mic,RefreshCw,Search,ShieldCheck,Users} from 'lucide-react';
 import {customerApi} from './Customer.jsx';
+import {recordConsent} from './analytics.js';
 import './portal-extras.css';
 
 const genericApi=async(path,{method='GET',body,token}={})=>{const r=await fetch('/api/'+path,{method,credentials:'same-origin',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});let d;try{d=await r.json()}catch{throw Error('تعذر قراءة استجابة الخادم.')};if(!r.ok)throw Error(d.error||'تعذر إكمال الطلب.');return d};
@@ -17,4 +18,4 @@ export function TrustPage({page}){const d=legal[page];return <section className=
 // not part of the learner bundle. The static preview never talks to the admin API.
 const AdminConsole=React.lazy(()=>import('./Admin.jsx'));
 export function AdminPortal({preview}){if(preview)return <section className="x-page"><div className="x-card"><LockKeyhole size={30}/><h1>لوحة التشغيل متاحة على EC2</h1><p>المعاينة العامة لا تعرض بيانات مستخدمين أو طلبات.</p></div></section>;return <React.Suspense fallback={<section className="x-page"><div className="x-card">جاري تحميل لوحة التشغيل…</div></section>}><AdminConsole/></React.Suspense>}
-export function ConsentBanner(){const[value,setValue]=useState(()=>localStorage.getItem('usam.language.consent'));if(value)return null;const choose=v=>{localStorage.setItem('usam.language.consent',v);setValue(v)};return <div className="x-consent" role="dialog" aria-label="إعدادات الخصوصية"><div><b>اختيارات الخصوصية</b><p>نستخدم التخزين الضروري لحفظ المظهر والتقدم المحلي. القياس الاختياري يساعدنا نحسن الرحلة عند تشغيله.</p></div><button onClick={()=>choose('necessary')}>الضروري فقط</button><button className="m-action" onClick={()=>choose('analytics')}>السماح بالقياس</button><a href="#privacy">التفاصيل</a></div>}
+export function ConsentBanner(){const[value,setValue]=useState(()=>localStorage.getItem('usam.language.consent'));if(value)return null;const choose=v=>{localStorage.setItem('usam.language.consent',v);setValue(v);recordConsent(v)};return <div className="x-consent" role="dialog" aria-label="إعدادات الخصوصية"><div><b>اختيارات الخصوصية</b><p>نستخدم التخزين الضروري لحفظ المظهر والتقدم المحلي. القياس الاختياري يساعدنا نحسن الرحلة عند تشغيله.</p></div><button onClick={()=>choose('necessary')}>الضروري فقط</button><button className="m-action" onClick={()=>choose('analytics')}>السماح بالقياس</button><a href="#privacy">التفاصيل</a></div>}
