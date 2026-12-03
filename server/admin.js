@@ -23,6 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, evaluateRules} from './alerts.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -418,6 +419,50 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       res.json({live: {configured: aiConfigured(), ...v}});
     } catch (e) { fail(res, e); }
   });
+
+  // ---------------- Inbox (ADM-16, server/alerts.js) ----------------
+  // In-app only. Opening the inbox checks every rule, raises or resolves its notification, and lists the ones this
+  // role may act on (the permission of the linked section). Acknowledge and snooze need a reason and are audited.
+  const visibleRules = role => ALERT_RULES.filter(r => canSeeRule(r, p => can(role, p)));
+  const stateOf = (n, now) => n.resolvedAt ? 'resolved' : n.snoozedUntil && Date.parse(n.snoozedUntil) > now ? 'snoozed' : n.ackedAt ? 'acknowledged' : 'open';
+  router.get('/admin/notifications', requireAdmin('dashboard.read'), async (req, res) => {
+    try {
+      const d = await db(), now = Date.now(), at = new Date(now).toISOString();
+      const counts = await evaluateRules({q: d, repo, readBackupStatus, configFindings, aiSwitch, now});
+      for (const r of ALERT_RULES) {
+        if (counts[r.id] > 0) await repo.notifications.raise(d, {id: randomUUID(), rule: r.id, severity: r.severity, count: counts[r.id], at});
+        else await repo.notifications.resolve(d, r.id, at);
+      }
+      const rules = visibleRules(req.admin.role), byId = Object.fromEntries(rules.map(r => [r.id, r]));
+      const items = (await repo.notifications.list(d, {rules: rules.map(r => r.id)})).map(n => ({...n, state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link}));
+      res.json({items, open: items.filter(n => n.state === 'open').length, rules, snoozeHours: SNOOZE_HOURS});
+    } catch (e) { fail(res, e); }
+  });
+  const inboxAction = (event, apply) => [requireAdmin('dashboard.read'), async (req, res) => {
+    try {
+      const out = await (await db()).tx(async q => {
+        const n = await repo.notifications.byId(q, String(req.params.id).slice(0, 64), {lock: true});
+        const rule = n && ALERT_RULES.find(r => r.id === n.rule);
+        if (!rule) throw httpError(404, 'Notification not found.');
+        if (!canSeeRule(rule, p => can(req.admin.role, p))) throw httpError(403, DENIED_MESSAGE);
+        const reason = reasonOf(req), meta = await apply(q, n, req, reason);
+        await audit(q, {event, actor: actorOf(req), target: {type: 'notification', id: n.id}, meta: {rule: n.rule, reason, ...meta}});
+        return repo.notifications.byId(q, n.id);
+      });
+      res.json({item: {...out, state: stateOf(out, Date.now())}});
+    } catch (e) { fail(res, e); }
+  }];
+  router.post('/admin/notifications/:id/ack', ...inboxAction('notification_acknowledged', async (q, n, req, reason) => {
+    await repo.notifications.ack(q, n.id, {by: req.admin.id, reason, at: new Date().toISOString()});
+    return {};
+  }));
+  router.post('/admin/notifications/:id/snooze', ...inboxAction('notification_snoozed', async (q, n, req, reason) => {
+    const hours = Number(req.body?.hours);
+    if (!SNOOZE_HOURS.includes(hours)) throw httpError(400, `Snooze for ${SNOOZE_HOURS.join(', ')} hours.`);
+    const until = new Date(Date.now() + hours * 3600000).toISOString();
+    await repo.notifications.snooze(q, n.id, {by: req.admin.id, reason, until});
+    return {hours, until};
+  }));
 
   // ---------------- Users ----------------
   const userRow = (u, now = Date.now()) => {

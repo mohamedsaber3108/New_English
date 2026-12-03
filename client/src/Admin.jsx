@@ -9,6 +9,7 @@ import {engineState} from './engineState.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -48,6 +49,7 @@ const TABS = [
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
   {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
+  {id: 'inbox', label: 'التنبيهات', icon: InboxIcon, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
@@ -782,9 +784,13 @@ export default function AdminConsole() {
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
+      : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
     {overlay}
   </section>;
 }
+
+// Shared console pieces for screens kept in their own files (AdminInbox.jsx), so this file needs no more edits.
+export {adminApi, useAction, Table, Notice, Badge, fmtDate};

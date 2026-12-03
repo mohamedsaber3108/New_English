@@ -136,6 +136,30 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Inbox and alert rules (ADM-16)
+
+- The section **التنبيهات** (`GET /api/admin/notifications`, `dashboard.read`) is an in-app inbox. Nothing is sent
+  by email, WhatsApp or any other outside channel.
+- Rules live in `server/alerts.js` (`ALERT_RULES`). Each says what it watches, when it fires, the impact and the
+  section where it is handled. Opening the inbox checks every rule: a rule whose condition holds raises (or refreshes)
+  its notification, one that clears resolves it. A rule that comes back later is a new occurrence (open again).
+
+| Rule | Fires when | Section (who sees it) |
+|---|---|---|
+| `backup` | no backup report, the last attempt failed, or the last good backup is older than 26 h | overview (`dashboard.read`) |
+| `config` | one or more server configuration warnings | overview (`dashboard.read`) |
+| `ai_off` | the live-AI switch is off | AI usage (`dashboard.read`) |
+| `approvals` | a two-person approval is pending (not expired) | approvals (`orders.write` or `admins.write`) |
+| `orders_waiting` | an order has waited for contact more than 48 h | orders (`orders.read`) |
+| `tickets_waiting` | a support ticket is open more than 48 h | support (`support.read`) |
+
+- Titles and details are fixed text plus a count: never a name, email, phone, order reference or message.
+- **تمت المتابعة** (acknowledge, `POST .../:id/ack`) and **أجّل** (snooze 1, 4, 24 or 72 h, `POST .../:id/snooze`)
+  need a reason and are audited (`notification_acknowledged`, `notification_snoozed`). Only a role that may open the
+  linked section can act on a notification (others get 403).
+- Table `admin_notifications` (migration `009_admin_notifications.sql`, rollback in `migrations-down/`: roll the app
+  back first; the audit log keeps every acknowledge and snooze).
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
