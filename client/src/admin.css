@@ -121,6 +121,7 @@
 .ad-kpi-body{display:grid;grid-template-columns:1fr minmax(150px,auto);gap:12px;align-items:start}
 .ad-kpi-chart{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid #46736a;direction:ltr}
 .ad-kpi-chart i{flex:1;min-height:2px;background:#4f8a72;border-radius:3px 3px 0 0}
+.ad-kpi-chart i.suppressed{background:repeating-linear-gradient(45deg,#4f8a72 0 2px,transparent 2px 4px)}
 .ad-kpi-scroll{max-height:200px;overflow:auto;border-radius:8px}
 .ad-kpi-scroll:focus-visible{outline:2px solid #8de5b9;outline-offset:2px}
 .ad-kpi-table{border-collapse:collapse;font-size:13px;width:100%}

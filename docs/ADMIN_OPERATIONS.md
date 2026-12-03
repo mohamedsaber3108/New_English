@@ -137,6 +137,11 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   `learning_activities` rows, so earlier days can go down afterwards.
 - They are not a finance ledger. For money, use the payment provider's records and the audit log
   (`order_manually_activated`, `order_refund_recorded`).
+- Small learner counts are hidden: a day with 1 to 4 new or active learners shows "<5" (the API sends `value: null,
+  suppressed: true`), and the period total is hidden too while any day is hidden. Order and revenue figures are not
+  hidden.
+- The queries filter on the raw timestamps from 00:00 Cairo time, so `users_created_at_idx` (001) and
+  `orders_paid_at_idx` (migration 006, down file `server/db/migrations-down/006_kpi_indexes.down.sql`) can be used.
 
 ## Settings and feature flags (ADM-7)
 
