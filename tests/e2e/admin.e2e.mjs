@@ -68,12 +68,17 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+  ok(tabs.length === 12, `owner sees all 12 sections (${tabs.length})`);
 
   // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
   await page.getByRole('button', {name: /تصدير البيانات/}).click();
   await page.getByRole('heading', {name: 'تصدير البيانات (CSV)'}).waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'تنزيل المتعلمون (CSV)'}).isVisible() && await page.getByRole('button', {name: 'تنزيل الطلبات (CSV)'}).isVisible(), 'export: the owner sees both CSV downloads');
+
+  // ---- ADM-16 inbox: alerts load with the rule view, no error ----
+  await page.getByRole('button', {name: /التنبيهات/}).click();
+  await page.getByRole('heading', {name: 'قواعد التنبيه'}).waitFor({timeout: 10000});
+  ok(await page.getByText('النسخ الاحتياطي يحتاج متابعة').first().isVisible() && await page.getByRole('button', {name: 'تمت المتابعة'}).first().isVisible(), 'inbox: the backup alert (no report in the test) shows with an acknowledge button');
 
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();

@@ -9,6 +9,7 @@ import {engineState} from './engineState.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
 import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
@@ -49,6 +50,7 @@ const TABS = [
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
   {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
+  {id: 'inbox', label: 'التنبيهات', icon: InboxIcon, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
   {id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data.export'},
@@ -785,6 +787,7 @@ export default function AdminConsole() {
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
       : current === 'exports' ? <ExportScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
+      : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
