@@ -557,13 +557,16 @@ const curCreate = async (q, table, v) => {
 const curUpdate = async (q, table, id, patch) => {
   const map = CUR_TABLES[table], keys = Object.keys(patch), bad = keys.find(k => !Object.hasOwn(map, k)); // own keys only: 'constructor' and '__proto__' are not columns
   if (bad !== undefined) throw Error(`unknown ${table} field ${bad}`);
+  // an explicit undefined must never reach the database (content and answerKey would be wiped to {}): leave the key out to keep a column
+  const missing = keys.find(k => patch[k] === undefined);
+  if (missing !== undefined) throw Error(`${table} field ${missing} is undefined: leave the key out to leave the column alone`);
   if (!keys.length) return false;
   const sets = keys.map((k, i) => `${map[k]} = $${i + 2}${JSON_COLS.includes(map[k]) ? '::jsonb' : ''}`), vals = keys.map(k => curValue(map[k], patch[k]));
   return (await q.query(`UPDATE ${T(table)} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals])).rowCount === 1;
 };
 const curStatus = async (q, table, id, status) => {
   if (!CURRICULUM_STATUSES.includes(status)) throw Error('status must be draft or published');
-  return (await q.query(`UPDATE ${T(table)} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN now() ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
+  return (await q.query(`UPDATE ${T(table)} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
 };
 const curRemove = async (q, table, id) => (await q.query(`DELETE FROM ${T(table)} WHERE id = $1`, [id])).rowCount === 1; // a unit or lesson that still has children is refused by the foreign key
 export const curriculum = {

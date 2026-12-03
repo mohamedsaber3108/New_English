@@ -43,10 +43,34 @@ in `client/src/data.js` (`units` for the Path screen, `scenarios` for the Immers
 
 ## Deploy note (database roles)
 
-Run `npm run db:migrate` **as the owner role first** (the role that may create tables), then grant the app role read and
-write on the three new tables, for example `GRANT SELECT, INSERT, UPDATE, DELETE ON curriculum_units, curriculum_lessons,
-curriculum_exercises TO <app role>;`. Until then an app role without DDL rights cannot create or read them. Nothing reads
-these tables yet, so a missed grant breaks nothing today; it matters from the first PR that reads them.
+Run `npm run db:migrate` **as the owner role first** (the role that may create tables), then **re-run
+`docs/audit-roles.sql`** as the database administrator. That file already grants the app role read and write on every
+table, and it says to re-run it after any migration that adds tables; do not write a hand `GRANT` for these three tables.
+Until then an app role without DDL rights cannot create or read them. Nothing reads these tables yet, so a missed grant
+breaks nothing today; it matters from the first PR that reads them.
+
+## Reserved lesson slugs
+
+A lesson slug is the ref that `learning_activities` store, and `server/learning.js` already treats the refs `coach`,
+`story`, `writing` and `pronunciation` as activity kinds. Migration `011_curriculum_reserved_slugs.sql` refuses those four
+and `other` as a lesson slug (a CHECK on `curriculum_lessons`). Unit slugs are not refs and are not restricted.
+
+## Development databases that applied the OLD 010
+
+The first version of migration 010 created unprefixed tables (`units`, `lessons`, `exercises`) with the answers inside
+`content`. The migration file was edited before it reached main, so a development database that already ran the old one
+keeps the old tables and a `010_curriculum.sql` record, and the new 010 would not run. On such a database only, by hand
+(this deletes the curriculum rows in it; copy them out first if they matter):
+
+```sql
+DROP TABLE IF EXISTS exercises;
+DROP TABLE IF EXISTS lessons;
+DROP TABLE IF EXISTS units;
+DELETE FROM schema_migrations WHERE name = '010_curriculum.sql';
+```
+
+Then run `npm run db:migrate` again. Do not run this on any database that holds the new `curriculum_*` tables or other
+data in tables named `units`, `lessons` or `exercises`.
 
 ## Rollback
 
