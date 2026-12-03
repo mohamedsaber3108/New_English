@@ -43,7 +43,7 @@ const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').t
 export function parseActivity(body = {}) {
   const ref = cleanText(body.ref ?? body.id, 40).toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(ref)) throw Object.assign(Error('Invalid activity reference.'), {status: 400});
-  const kind = KIND_BY_REF[ref] || 'simulation';
+  const kind = Object.hasOwn(KIND_BY_REF, ref) ? KIND_BY_REF[ref] : 'simulation'; // own keys only: ref 'constructor' is a plain simulation
   const title = cleanText(body.title, 120);
   if (title.length < 2) throw Object.assign(Error('Activity title is required.'), {status: 400});
   const words = Array.isArray(body.words) ? [...new Set(body.words.map(w => cleanText(w, 40).toLowerCase()).filter(w => w.length >= 2))].slice(0, MAX_WORDS_PER_ACTIVITY) : [];
