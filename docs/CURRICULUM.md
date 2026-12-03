@@ -58,7 +58,7 @@ breaks nothing today; it matters from the first PR that reads them.
 ## Reserved lesson slugs
 
 A lesson slug is the ref that `learning_activities` store, and `server/learning.js` already treats the refs `coach`,
-`story`, `writing` and `pronunciation` as activity kinds. Migration `011_curriculum_reserved_slugs.sql` refuses those four
+`story`, `writing` and `pronunciation` as activity kinds. Migration `012_curriculum_reserved_slugs.sql` refuses those four
 and `other` as a lesson slug (a CHECK on `curriculum_lessons`). Unit slugs are not refs and are not restricted.
 
 ## Development databases that applied the OLD 010

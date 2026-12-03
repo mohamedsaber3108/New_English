@@ -118,7 +118,7 @@ console.log('-- order is stable');
 
 console.log('-- follow-ups: reserved slugs, re-publish, undefined patches');
 {
-  ok(db.applied.includes('011_curriculum_reserved_slugs.sql'), 'migration 011 is applied');
+  ok(db.applied.includes('012_curriculum_reserved_slugs.sql'), 'migration 012 is applied');
   const reserved = ['coach', 'story', 'writing', 'pronunciation', 'other'];
   let leaked = null; for (const s of reserved) if (!await refused(() => C.createLesson(db, {unitId: uid, slug: s, title: 'T'}))) leaked = s;
   ok(leaked === null, 'lesson slugs coach, story, writing, pronunciation and other are refused');
@@ -168,10 +168,10 @@ console.log('-- admin writes');
 
 console.log('-- other tables unchanged, rollback');
 ok((await db.query('SELECT count(*) AS n FROM users')).rows[0].n == 0 && ['users', 'orders', 'learning_activities', 'analytics_events'].every(t => tables.includes(t)), 'existing tables are still there and untouched');
-await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/011_curriculum_reserved_slugs.down.sql', import.meta.url), 'utf8')));
+await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/012_curriculum_reserved_slugs.down.sql', import.meta.url), 'utf8')));
 {
   const id = await C.createLesson(db, {unitId: uid, slug: 'story', title: 'T'});
-  ok(!!id && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '011_curriculum_reserved_slugs.sql'")).rows.length === 0, 'the 011 down file removes the reserved-slug rule and its record (a reserved slug is accepted again)');
+  ok(!!id && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '012_curriculum_reserved_slugs.sql'")).rows.length === 0, 'the 012 down file removes the reserved-slug rule and its record (a reserved slug is accepted again)');
   await C.removeLesson(db, id);
 }
 await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/010_curriculum.down.sql', import.meta.url), 'utf8')));
