@@ -63,6 +63,7 @@ try {
   const confirmBtn = page.locator('.c-confirm .m-action');
   await confirmBtn.waitFor({timeout: 10000});
   ok(/300 جنيه/.test(await page.locator('.c-confirm').innerText()) && /تأكيد بمبلغ 300 جنيه/.test(await confirmBtn.innerText()), 'the confirm step shows the amount to be charged (300, from the price book)');
+  ok(await confirmBtn.evaluate(el => el === document.activeElement), 'focus moves to the confirm button when the step opens');
   await confirmBtn.click();
   await page.locator('.c-message').filter({hasText: 'USL-'}).waitFor({timeout: 10000});
   const orderRef = (await page.locator('.c-message').innerText()).match(/USL-[A-F0-9-]{12}/)?.[0];

@@ -180,7 +180,21 @@ console.log('-- client');
   ok(/disabled=\{!!busy\|\|p\[term\]==null\}/.test(custSrc) && /PRICE_UNAVAILABLE/.test(custSrc) && /href="#contact">تواصل معنا/.test(custSrc), 'no price: "السعر غير متاح الآن" with a contact link, and the pay button is disabled');
 }
 const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8'), mkt = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
-ok(!/monthly:\s*\d|yearly:\s*\d/.test(cust + mkt) && !/[٠-٩]{3,} ج/.test(mkt) && !/٣٠٠|٤٥٠/.test(mkt), 'no price constants or price numbers in the learner and marketing screens');
+{
+  // every client source file and index.html (pricing.js only computes from the book): no seed price in Latin or
+  // Arabic digits, and no plan object with a number price
+  const {readdir} = await import('node:fs/promises');
+  const files = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f) && f !== 'pricing.js').map(f => '../client/src/' + f).concat(['../client/index.html']);
+  const PRICE = /(^|[^\d.,٠-٩])(300|450|3000|4500|3,000|4,500|٣٠٠|٤٥٠|٣٠٠٠|٤٥٠٠|٣٬٠٠٠|٤٬٥٠٠)(?![\d٠-٩])/;
+  const hits = [];
+  for (const f of files) {
+    const text = (await readFile(new URL(f, import.meta.url), 'utf8')).split('\n');
+    text.forEach((line, i) => { const m = line.match(PRICE); if (m && !/setTimeout|timeout|ms\b|duration|delay|\bdebounce|tick,|, ?\d{3,4}\)/i.test(line.slice(Math.max(0, m.index - 40), m.index + 20))) hits.push(`${f.replace('../client/', '')}:${i + 1}: ${m[2]}`); });
+  }
+  ok(['monthly:450', 'يبدأ من ٣٠٠ جنيه', 'EGP 4,500', '٣٠٠٠ ج/سنة', '<b>3000</b>'].every(s => PRICE.test(s)) && !['30000', '1300', '3001', '4501', '٣٠٠١'].some(s => PRICE.test(s)), 'the scan catches real prices (Latin and Arabic) and not other numbers');
+  ok(hits.length === 0, `no seed price (300, 450, 3000, 4500, Latin or Arabic digits) in client/src or index.html${hits.length ? ' - FOUND: ' + hits.join('; ') : ''}`);
+  ok(!/monthly:\s*\d|yearly:\s*\d/.test(cust + mkt), 'no plan object with a number price');
+}
 ok(/prices=\{catalog\.prices\}/.test(await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8')) && /prices\?\.\[id\]\?\.\[t\]/.test(mkt), 'the pricing page reads catalog.prices');
 
 if (failures) { console.error(`\nPrice book tests FAILED (${failures}).`); process.exit(1); }
