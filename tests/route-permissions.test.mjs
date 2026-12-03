@@ -47,6 +47,8 @@ const TABLE = {
   'GET /admin/landing': 'content.write',
   'PUT /admin/landing/draft': 'content.write',
   'POST /admin/landing/publish': 'content.write',
+  'POST /admin/landing/restore': 'content.write',
+  'POST /admin/landing/builtin': 'content.write',
   'GET /admin/winback': 'users.read',
   'PUT /admin/winback/draft': 'users.write',
   'POST /admin/winback/draft/approve': 'users.write',

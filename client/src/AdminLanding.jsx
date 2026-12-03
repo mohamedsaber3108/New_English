@@ -24,16 +24,28 @@ export function LandingScreen({onAuthLost}) {
   const setFaq = (i, k, v) => setForm(f => ({...f, faqs: f.faqs.map((x, j) => j === i ? {...x, [k]: v} : x)}));
   const save = async e => { e.preventDefault(); if (await act.run(() => adminApi('landing/draft', {method: 'PUT', body: {content: form}, reasonHint: 'سبب التعديل يُسجل في سجل التدقيق.'}), 'تم حفظ المسودة. لن تظهر للزوار قبل النشر.')) load(); };
   const publish = async () => { if (await act.run(() => adminApi('landing/publish', {method: 'POST', body: {version: d.draft.version}, reasonHint: 'سبب النشر يُسجل في سجل التدقيق. النص يظهر للزوار فورًا.'}), 'تم النشر. النص الجديد يظهر في الصفحة الرئيسية.')) load(); };
+  const restore = async () => { if (await act.run(() => adminApi('landing/restore', {method: 'POST', body: {version: d.previous.version}, reasonHint: 'سبب الاسترجاع يُسجل في سجل التدقيق. النص السابق يظهر للزوار فورًا.'}), 'تم استرجاع النص السابق. يظهر للزوار الآن.')) load(); };
+  const builtin = async () => { if (await act.run(() => adminApi('landing/builtin', {method: 'POST', body: {version: d.published.version}, reasonHint: 'سبب العودة إلى النص الأصلي يُسجل في سجل التدقيق. يمكن استرجاع النص المنشور من زر الاسترجاع.'}), 'عاد الزوار إلى النص الأصلي للصفحة. النص الذي كان منشورًا محفوظ ويمكن استرجاعه.')) load(); };
   const head = <div className="ad-toolbar"><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث"><RefreshCw size={16}/></button></div>;
   if (err) return <div className="ad-stack">{head}<ErrorState message={err} onRetry={load}/></div>;
   if (!d) return <div className="ad-stack">{head}<LoadingState/></div>;
-  const L = d.limits, draft = d.draft, pub = d.published;
+  const L = d.limits, draft = d.draft, pub = d.published, prev = d.previous;
+  // publishing is for the SAVED draft: if the form was edited after the last save, save first so what is published is what was read
+  const dirty = !!draft && JSON.stringify(form) !== JSON.stringify(toForm(draft.content));
   return <div className="ad-stack">
     {head}
     <div className="x-card"><h2><FileText size={20} aria-hidden="true"/> نصوص الصفحة الرئيسية</h2>
       <p>{pub ? <>المنشور الآن: الإصدار {pub.version} · نشره <bdi>{pub.publishedByName || pub.publishedBy}</bdi> {fmtDate(pub.publishedAt)}</> : 'لا يوجد نص منشور. الزوار يرون النص الأصلي للصفحة.'}</p>
       <p>{draft ? <>المسودة: الإصدار {draft.version} · عدّلها <bdi>{draft.editedByName || draft.editedBy}</bdi> {fmtDate(draft.editedAt)} · <Badge tone="warn">لم تُنشر بعد</Badge></> : 'لا توجد مسودة.'}</p>
       <p><small>نص عادي فقط، بدون أكواد. أي خانة تتركها فارغة تبقى بنصها الأصلي. لا تظهر المسودة للزوار قبل النشر.</small></p>
+    </div>
+    <div className="x-card"><h3>طريق العودة</h3>
+      <p>{prev ? <>النص المنشور السابق محفوظ كاملًا: الإصدار {prev.version} · نُشر {fmtDate(prev.publishedAt)}.</> : 'لا يوجد نص منشور سابق للاسترجاع.'}</p>
+      <div className="ad-row">
+        <button type="button" className="ad-btn" disabled={act.busy || !prev} onClick={restore}>استرجاع النص المنشور السابق</button>
+        <button type="button" className="ad-btn" disabled={act.busy || !pub} onClick={builtin}>العودة إلى النص الأصلي للصفحة</button>
+      </div>
+      <p><small>كلاهما يحتاج كلمة المرور وسببًا ويُسجل في سجل التدقيق. لا يغيّر المسودة.</small></p>
     </div>
     <form className="x-card" onSubmit={save}>
       {FIELDS.map(f => <label className="ad-field" key={f.key}><span>{f.label} (حتى {L[f.key]} حرفًا)</span>
@@ -48,10 +60,11 @@ export function LandingScreen({onAuthLost}) {
       <div className="ad-row">
         <button type="button" className="ad-btn" disabled={form.faqs.length >= L.faqs} onClick={() => setForm(f => ({...f, faqs: [...f.faqs, {q: '', a: ''}]}))}>إضافة سؤال</button>
         <button type="submit" className="ad-btn" disabled={act.busy}>حفظ المسودة</button>
-        {draft && <button type="button" className="ad-btn primary" disabled={act.busy} onClick={publish}>نشر المسودة (الإصدار {draft.version})</button>}
+        {draft && <button type="button" className="ad-btn primary" disabled={act.busy || dirty} onClick={publish} title={dirty ? 'احفظ التعديلات أولًا' : undefined}>نشر المسودة (الإصدار {draft.version})</button>}
       </div>
+      {dirty && <p><small>عدّلت النموذج بعد آخر حفظ. احفظ المسودة أولًا، ثم انشرها.</small></p>}
       <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
     </form>
-    {d.history.length > 0 && <div className="x-card"><h3>آخر الإصدارات</h3><ul>{[...d.history].reverse().slice(0, 10).map((h, i) => <li key={i}>الإصدار {h.version} · {h.action === 'publish' ? 'نشر' : 'مسودة'} · <bdi>{h.byName || h.by}</bdi> · {fmtDate(h.at)}</li>)}</ul></div>}
+    {d.history.length > 0 && <div className="x-card"><h3>آخر الإصدارات</h3><ul>{[...d.history].reverse().slice(0, 10).map((h, i) => <li key={i}>الإصدار {h.version} · {({publish: 'نشر', restore: 'استرجاع', builtin: 'عودة للنص الأصلي'})[h.action] || 'مسودة'} · <bdi>{h.byName || h.by}</bdi> · {fmtDate(h.at)}</li>)}</ul></div>}
   </div>;
 }

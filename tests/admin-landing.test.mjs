@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer, PROVIDER_SECRETS} from './helpers.mjs';
-import {parseContent, saveDraft, publishDraft, publicView, adminView, LIMITS, HISTORY_MAX} from '../server/landing.js';
+import {parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, normalize, publicView, adminView, LIMITS, HISTORY_MAX} from '../server/landing.js';
 import {pick, pickFaqs} from '../client/src/landingContent.js';
 import {ROLES, can, PERMISSIONS} from '../server/admin.js';
 
@@ -30,7 +30,26 @@ ok('content.write' in PERMISSIONS && Object.keys(ROLES).filter(r => can(r, 'cont
   ok(bad(() => parseContent({heroTitle: 'x'.repeat(LIMITS.heroTitle + 1)})) === 400 && parseContent({heroTitle: 'x'.repeat(LIMITS.heroTitle)}).heroTitle.length === LIMITS.heroTitle, 'the length limit is enforced exactly');
   ok(bad(() => parseContent({heroTitle: 5})) === 400 && bad(() => parseContent({heroTitle: {a: 1}})) === 400 && bad(() => parseContent({faqs: 'x'})) === 400 && bad(() => parseContent({faqs: ['x']})) === 400, 'only text is accepted (no numbers, objects or lists in a text block)');
   ok(bad(() => parseContent({faqs: [{q: 'only a question', a: ''}]})) === 400, 'a question without an answer is refused');
-  ok(bad(() => parseContent({faqs: Array.from({length: LIMITS.faqs + 1}, () => ({q: 'q', a: 'a'}))})) === 400 && parseContent({faqs: Array.from({length: LIMITS.faqs}, () => ({q: 'q', a: 'a'}))}).faqs.length === LIMITS.faqs, `at most ${LIMITS.faqs} questions`);
+  ok(bad(() => parseContent({faqs: Array.from({length: LIMITS.faqs + 1}, (_, i) => ({q: 'q' + i, a: 'a'}))})) === 400 && parseContent({faqs: Array.from({length: LIMITS.faqs}, (_, i) => ({q: 'q' + i, a: 'a'}))}).faqs.length === LIMITS.faqs, `at most ${LIMITS.faqs} questions`);
+}
+{
+  const dup = faqs => bad(() => parseContent({faqs}));
+  ok(dup([{q: 'ما هو السعر؟', a: 'أ'}, {q: 'ما هو السعر؟', a: 'ب'}]) === 400 && dup([{q: 'How  much?', a: 'a'}, {q: ' how much? ', a: 'b'}]) === 400 && dup([{q: 'A', a: 'a'}, {q: 'a', a: 'b'}]) === 400, 'a repeated question is refused (same text, or the same after trimming, spaces and letter case)');
+  ok(parseContent({faqs: [{q: 'one', a: 'a'}, {q: 'two', a: 'a'}]}).faqs.length === 2 && parseContent({faqs: [{q: 'q1', a: 'same'}, {q: 'q2', a: 'same'}]}).faqs.length === 2, 'different questions are fine, even with the same answer');
+  let msg = ''; try { parseContent({faqs: [{q: 'x', a: 'a'}, {q: 'x', a: 'b'}]}); } catch (e) { msg = e.message; }
+  ok(/repeats an earlier question/.test(msg), 'the message says which question repeats');
+  const priceBad = ['السعر ٣٠٠ جنيه', 'only 300 EGP', 'egp 450', '3000ج.م', '3,000 ج.م', 'بـ 1.5 جنيه', 'جنيه 300', '٤٥٠٠ جنيه شهريًا', 'EGP300', 'ج.م 300', '۳۰۰ جنيه'];
+  let missed = priceBad.filter(s => bad(() => parseContent({heroSubtitle: s})) !== 400);
+  ok(missed.length === 0, `an amount next to جنيه, EGP or ج.م is refused (missed: ${missed.join(' | ') || 'none'})`);
+  missed = priceBad.filter(s => bad(() => parseContent({faqs: [{q: 'q', a: s}]})) !== 400 && bad(() => parseContent({cta: s})) !== 400);
+  ok(missed.length === 0, 'the price rule applies to every block, including the FAQ');
+  let pmsg = ''; try { parseContent({cta: '300 EGP'}); } catch (e) { pmsg = e.message; }
+  ok(/Prices are not allowed in landing text/.test(pmsg) && /pricing page/.test(pmsg) && /cta/.test(pmsg), 'the message names the block and says prices live on the pricing page');
+  ok(['جنيه واحد غالي', 'ابدأ مجانًا', 'خطة 2026', '3 مستويات', 'EGP is the currency', 'في 12 شهرًا', 'نحو 5 دقائق'].every(s => parseContent({heroSubtitle: s}).heroSubtitle === s), 'text with a number but no currency, or a currency name but no amount, is fine');
+  const bidi = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+  ok(parseContent({heroTitle: 'a' + bidi + 'b'}).heroTitle === 'ab', 'bidi embedding, override and isolate controls U+202A-202E and U+2066-2069 are removed');
+  ok(parseContent({heroTitle: 'ا\u200eب\u200fج'}).heroTitle === 'ا\u200eب\u200fج', 'the plain direction marks U+200E and U+200F are kept');
+  ok(bad(() => parseContent({heroTitle: '<' + '\u202e' + 'script>'})) === 400, 'a bidi control cannot be used to hide an HTML tag from the check');
 }
 console.log('-- versions (pure)');
 {
@@ -49,6 +68,25 @@ console.log('-- versions (pure)');
   let big = null;
   for (let i = 0; i < HISTORY_MAX + 5; i++) big = saveDraft(big, {cta: 'v' + i}, who, 'x');
   ok(big.history.length === HISTORY_MAX && big.counter === HISTORY_MAX + 5 && adminView(big).draft.version === HISTORY_MAX + 5, `the history keeps the last ${HISTORY_MAX} entries; version numbers keep counting`);
+  {
+    // the way back: previous keeps the full text; restore swaps; built-in clears the published row but keeps the text
+    const pub = (st, text, at) => publishDraft(saveDraft(st, {heroTitle: text}, who, at), normalize(st).counter + 1, who, at);
+    let w = pub(null, 'first', 't1');
+    ok(w.previous === null && bad(() => restorePrevious(w, 1, who, 't')) === 404, 'nothing live before: there is no previous to restore (404)');
+    w = pub(w, 'second', 't2');
+    ok(w.previous.content.heroTitle === 'first' && w.previous.version === 1 && w.published.version === 2 && adminView(w).previous.content.heroTitle === 'first', 'publishing keeps the previous published text in full');
+    ok(bad(() => restorePrevious(w, 2, who, 't')) === 409 && bad(() => restorePrevious(w, undefined, who, 't')) === 409, 'restore needs the previous version the administrator saw (409 otherwise)');
+    const r = restorePrevious(w, 1, who, 't3');
+    ok(publicView(r).content.heroTitle === 'first' && publicView(r).version === 3 && r.published.restoredFrom === 1 && r.previous.content.heroTitle === 'second' && r.history.at(-1).action === 'restore', 'restore puts the previous text live under a NEW version (3), and the text it replaced becomes the previous');
+    ok(publicView(restorePrevious(r, 2, who, 't4')).content.heroTitle === 'second', 'a second restore undoes the first');
+    const b = clearPublished(r, 3, who, 't5');
+    ok(publicView(b).content === null && b.published === null && b.previous.content.heroTitle === 'first' && b.history.at(-1).action === 'builtin', 'back to the built-in text: nothing is published, the live text is kept as previous');
+    ok(bad(() => clearPublished(b, 3, who, 't')) === 404 && bad(() => clearPublished(r, 9, who, 't')) === 409, 'built-in with nothing published -> 404; a wrong version -> 409');
+    ok(publicView(restorePrevious(b, b.previous.version, who, 't6')).content.heroTitle === 'first', 'after going back to the built-in text, restore brings the old text back');
+    const keep = publishDraft(saveDraft(b, {heroTitle: 'third'}, who, 't7'), b.counter + 1, who, 't7');
+    ok(keep.previous.content.heroTitle === 'first', 'publishing while nothing is live keeps the last live text as previous');
+    ok(r.draft === null && saveDraft(r, {cta: 'x'}, who, 't').draft.version === r.counter + 1 && restorePrevious(saveDraft(r, {cta: 'draft'}, who, 't'), 2, who, 't').draft.content.cta === 'draft', 'restore does not touch an unpublished draft; version numbers keep counting up');
+  }
   ok(publicView(undefined).content === null && publicView({published: null}).content === null && publicView('junk').content === null, 'a missing or damaged row means "use the built-in text"');
 }
 console.log('-- the page (client)');
@@ -60,6 +98,12 @@ console.log('-- the page (client)');
   const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
   ok(!/dangerouslySetInnerHTML|innerHTML/.test(mk) && !/dangerouslySetInnerHTML|innerHTML/.test(al), 'neither the public page nor the console screen inserts HTML (text only)');
   ok(/pick\(cms,'heroTitle'/.test(mk) && /pick\(cms,'heroSubtitle'/.test(mk) && /pick\(cms,'cta'/.test(mk) && /pickFaqs\(cms,faqs\)/.test(mk) && /fetch\('\/api\/landing-content'\)/.test(mk), 'the home page reads the published hero title, subtitle, button and FAQ from /api/landing-content');
+  ok(/<article key=\{i\}>/.test(mk) && !/<article key=\{q\}>/.test(mk), 'FAQ items use the index as the React key (not the question text)');
+  ok(/function Pricing\(\{request,cms\}\)/.test(mk) && /<Pricing request=\{request\} cms=\{cms\}\/>/.test(mk) && !/<Faq compact\/>/.test(mk), 'the Pricing page FAQ reads the same published FAQ as the home page (cms is passed to every Faq)');
+  ok(/disabled=\{act\.busy \|\| dirty\}/.test(al) && /JSON\.stringify\(form\) !== JSON\.stringify\(toForm\(draft\.content\)\)/.test(al), 'the publish button is disabled while the form differs from the saved draft');
+  ok(/landing\/restore/.test(al) && /landing\/builtin/.test(al) && /reasonHint/.test(al), 'the screen has restore-previous and back-to-built-in buttons that go through the reason and password dialog');
+  const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
+  ok(/log\('error', 'landing content read failed', \{code: /.test(ops) && !/landing content read failed[^\n]*e\??\.message/.test(ops), 'a failed public read is logged with the error code only (no text, no message) and the page still gets {content: null}');
 }
 
 console.log('-- live server');
@@ -90,7 +134,7 @@ try {
   const publish = (who, version, reason = 'go live') => call('/admin/landing/publish', {method: 'POST', cookie: who, body: {version, reason}});
 
   const pub0 = await call('/landing-content');
-  ok(pub0.status === 200 && pub0.data.content === null && pub0.data.version === null && /max-age/.test(pub0.headers.get('cache-control') || ''), 'before anything is published, visitors get {content: null} (the built-in text), with no sign-in');
+  ok(pub0.status === 200 && pub0.data.content === null && pub0.data.version === null && pub0.headers.get('cache-control') === 'no-store', 'before anything is published, visitors get {content: null} (the built-in text), with no sign-in');
   ok((await call('/admin/landing')).status === 401 && (await save(null, {cta: 'x'})).status === 401, 'no session -> 401');
   const denied = [await call('/admin/landing', {cookie: s.viewer}), await save(s.viewer, {cta: 'x'}), await save(s.finance, {cta: 'x'}), await publish(s.viewer, 1)];
   ok(denied.every(r => r.status === 403), 'viewer and finance (no content.write) get 403 on read, save and publish, even after a step-up');
@@ -133,6 +177,44 @@ try {
   ok((await events('landing_draft_saved')).length === 4, 'one audit row per saved draft (4 in total)');
   const view = await call('/admin/landing', {cookie: owner});
   ok(view.data.published.version === 1 && view.data.draft.version === 4 && view.data.history.length === 5 && view.data.history.every(h => h.hash && !h.content), 'the console view lists the published version, the draft and the history (without text)');
+
+  // FAQ, price and bidi rules through the API: refused with 400 and no audit row
+  const draftsBefore = (await events('landing_draft_saved')).length;
+  const dupApi = await save(owner, {faqs: [{q: 'نفس السؤال', a: 'أ'}, {q: ' نفس  السؤال ', a: 'ب'}]});
+  const priceApi = await save(owner, {heroSubtitle: 'الباقة بـ 300 جنيه فقط'});
+  ok(dupApi.status === 400 && /repeats an earlier question/.test(dupApi.data.error) && priceApi.status === 400 && /pricing page/.test(priceApi.data.error) && (await events('landing_draft_saved')).length === draftsBefore, 'a repeated question and a price are refused by the API (400, a clear message) and write no audit row');
+
+  // the way back
+  const restore = (who, version, reason = 'bring the old text back') => call('/admin/landing/restore', {method: 'POST', cookie: who, body: {version, reason}});
+  const builtin = (who, version, reason = 'show the built-in text') => call('/admin/landing/builtin', {method: 'POST', cookie: who, body: {version, reason}});
+  await stepUp(owner);
+  ok((await restore(owner, 1)).status === 404 && (await builtin(owner, 9)).status === 409, 'nothing earlier to restore -> 404; a wrong published version for the built-in switch -> 409');
+  const pub4 = await publish(owner, 4, 'second go live');
+  ok(pub4.status === 200 && pub4.data.published.version === 4 && pub4.data.previous.version === 1 && pub4.data.previous.content.heroTitle === 'عنوان "جديد" & أفضل' && pub4.data.previous.content.faqs[0].q === 'سؤال 1؟', 'publishing keeps the previous published text in full (version 1) for the way back');
+  const liveV4 = (await call('/landing-content')).data;
+  ok([await restore(s.viewer, 1), await builtin(s.viewer, 4), await restore(s.finance, 1)].every(r => r.status === 403), 'viewer and finance get 403 on restore and on back-to-built-in');
+  const freshA = await login(ownerEmail);
+  const noStepR = await restore(freshA, 1), noStepB = await builtin(freshA, 4);
+  ok(noStepR.status === 403 && noStepR.data.stepUp === true && noStepB.status === 403 && noStepB.data.stepUp === true, 'restore and back-to-built-in need a recent password re-entry (403 {stepUp:true})');
+  const noReasonR = await call('/admin/landing/restore', {method: 'POST', cookie: owner, body: {version: 1}});
+  ok(noReasonR.status === 400 && noReasonR.data.needReason === true && (await restore(owner, 7)).status === 409 && (await call('/landing-content')).data.version === liveV4.version, 'no reason -> 400; a wrong previous version -> 409; the live text did not change');
+  ok((await events('landing_restored')).length === 0 && (await events('landing_reverted_to_builtin')).length === 0, 'refused way-back calls wrote no audit row');
+
+  const back = await restore(owner, 1, 'the new text had a mistake');
+  const liveBack = (await call('/landing-content')).data;
+  ok(back.status === 200 && back.data.published.version === 5 && back.data.published.restoredFrom === 1 && back.data.previous.version === 4 && liveBack.version === 5 && liveBack.content.heroTitle === 'عنوان "جديد" & أفضل' && liveBack.content.faqs[0].q === 'سؤال 1؟', 'restore previous: version 1 text is live again under a new version number (5), and version 4 is now the previous');
+  const rAud = (await events('landing_restored'))[0];
+  ok(rAud?.meta.reason === 'the new text had a mistake' && rAud.meta.restoredFrom === 1 && rAud.meta.version === 5 && rAud.meta.replaced === 4 && rAud.actor?.role === 'owner' && !JSON.stringify(rAud).includes('سؤال 1'), 'the restore is audited: who, versions and the reason, without the text');
+  ok((await restore(owner, 4)).status === 200 && (await call('/landing-content')).data.content.cta === liveV4.content.cta, 'a second restore undoes the first (version 4 text is live again)');
+  const nowLive = (await call('/admin/landing', {cookie: owner})).data;
+  const toBuiltin = await builtin(owner, nowLive.published.version, 'go back to the built-in text for now');
+  const liveBuiltin = await call('/landing-content');
+  ok(toBuiltin.status === 200 && toBuiltin.data.published === null && toBuiltin.data.previous.version === nowLive.published.version && liveBuiltin.data.content === null && liveBuiltin.headers.get('cache-control') === 'no-store', 'back to the built-in text: visitors get {content: null} at once (no browser cache), and the live text is kept as previous');
+  const bAud = (await events('landing_reverted_to_builtin'))[0];
+  ok(bAud?.meta.reason === 'go back to the built-in text for now' && bAud.meta.replaced === nowLive.published.version && bAud.actor?.role === 'owner', 'the switch to the built-in text is audited with the reason');
+  ok((await builtin(owner, nowLive.published.version)).status === 404, 'back to built-in with nothing published -> 404');
+  const again = await restore(owner, toBuiltin.data.previous.version);
+  ok(again.status === 200 && (await call('/landing-content')).data.content !== null && (await call('/admin/landing', {cookie: owner})).data.draft === null, 'restore after the built-in switch brings the text back (the draft was not touched)');
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally {
   if (child) await stopServer(child);

@@ -24,7 +24,7 @@ export const ADMIN_MODULES = [
   {id: 'admins', perm: 'admins.read', routes: ['GET /admin/roles', 'GET /admin/admins', 'POST /admin/admins', 'POST /admin/admins/:id/mfa/reset', 'PATCH /admin/admins/:id']},
   {id: 'settings', perm: 'admins.read', routes: ['GET /admin/settings']},
   {id: 'exports', perm: 'data.export', routes: ['POST /admin/export/:dataset']},
-  {id: 'landing', perm: 'content.write', routes: ['GET /admin/landing', 'PUT /admin/landing/draft', 'POST /admin/landing/publish']},
+  {id: 'landing', perm: 'content.write', routes: ['GET /admin/landing', 'PUT /admin/landing/draft', 'POST /admin/landing/publish', 'POST /admin/landing/restore', 'POST /admin/landing/builtin']},
   {id: 'approvals', perm: ['orders.write', 'admins.write'], routes: ['GET /admin/approvals', 'POST /admin/approvals/:id/approve', 'POST /admin/approvals/:id/reject']},
 ];
 
