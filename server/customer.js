@@ -17,6 +17,7 @@ const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacyFile = process.env.CUSTOMER_DB_FILE || join(root, 'data', 'customers.json');
 const prices = {essential: {monthly: 300, yearly: 3000}, plus: {monthly: 450, yearly: 4500}};
+const PLANS = ['essential', 'plus'], TERMS = ['monthly', 'yearly'];
 const maxAge = 30 * 24 * 60 * 60 * 1000;
 
 // Database: opened once per process, migrations applied, legacy document imported on first start.
@@ -247,7 +248,9 @@ export function customerRouter() {
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
-    if (language !== 'English' || !prices[plan]?.[term]) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
+    // plan and term come from the request: check them against the lists and as own keys before any lookup, so a key
+    // like 'constructor' or 'length' can never select a value from the object prototype (it gave an EGP 1 order).
+    if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term) || !Object.hasOwn(prices, plan) || !Object.hasOwn(prices[plan], term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
     const db = await getDb();
     const amount = prices[plan][term], order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
