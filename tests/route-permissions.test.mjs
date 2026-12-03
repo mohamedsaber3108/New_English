@@ -14,7 +14,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
-import {adminRouter, ROLES, PERMISSIONS, DENIED_MESSAGE as DENIED, can} from '../server/admin.js';
+import {adminRouter, ROLES, PERMISSIONS, DENIED_MESSAGE as DENIED, can, OVERVIEW_NEEDS, KPI_NEEDS} from '../server/admin.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -147,11 +147,34 @@ try {
       }
     }
   }
-  // ADM-9 starter roles are part of the role x route loop above; the content editor is named here for payments.
-  ok(['content_editor', 'support_agent', 'finance_viewer', 'security_auditor', 'ai_workflow_manager'].every(r => sessions[r]), 'the five starter roles are signed in and checked on every route');
-  const pay = Object.keys(TABLE).filter(r => /\/admin\/orders|entitlements|\/refund|\/activate/.test(r));
-  const ce = await Promise.all(pay.map(route => call(o, route.split(' ')[0], urlOf(route), sessions.content_editor, bodyFor(route.split(' ')[0]))));
-  ok(pay.length >= 5 && ce.every(r => r.status === 403 && r.data?.error === DENIED), `content editor: 403 on all ${pay.length} payment and entitlement routes`);
+  // ADM-9 starter roles are part of the role x route loop above. content_editor is held back until the content module.
+  ok(['support_agent', 'finance_viewer', 'security_auditor', 'ai_workflow_manager'].every(r => sessions[r]) && !('content_editor' in ROLES), 'the four starter roles are signed in and checked on every route; content_editor is not shipped');
+
+  // ADM-9 fields: dashboard.read opens these routes, but each field also needs its own permission. Forbidden fields
+  // are absent (not 0), for every role.
+  const learner = await call(o, 'POST', '/customer/register', null, {name: 'Field Tester', email: `field-${RUN}@example.com`, phone: '01000000000', password: PW});
+  ok(!!learner.data?.user?.id, 'a learner exists for the detail check');
+  let fieldFails = 0;
+  const expect = (cond, msg) => { if (!cond) { fieldFails++; ok(false, msg); } };
+  for (const role of Object.keys(ROLES).filter(r => can(r, 'dashboard.read'))) {
+    const ov = (await call(o, 'GET', '/admin/overview', sessions[role])).data;
+    for (const [k, perm] of Object.entries(OVERVIEW_NEEDS)) expect((k in ov) === can(role, perm), `${role}: overview.${k} ${can(role, perm) ? 'present' : 'absent'} (needs ${perm})`);
+    const kp = (await call(o, 'GET', '/admin/kpis', sessions[role])).data;
+    const want = Object.keys(KPI_NEEDS).filter(id => can(role, KPI_NEEDS[id]));
+    expect(JSON.stringify(kp.kpis?.map(k => k.id)) === JSON.stringify(want), `${role}: kpis are exactly [${want}] (got [${kp.kpis?.map(k => k.id)}])`);
+    const ai = (await call(o, 'GET', '/admin/ai-usage', sessions[role])).data;
+    const rows = can(role, 'users.read') || can(role, 'ai.write');
+    expect(['perLearnerDay', 'nearLimit', 'topLearners'].every(k => (k in ai) === rows) && 'caps' in ai && 'total' in ai && 'live' in ai, `${role}: ai-usage per-learner rows ${rows ? 'present' : 'absent'}; caps, total and live always present`);
+    if (can(role, 'users.read')) {
+      const det = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions[role])).data;
+      expect(!!det.user && ('orders' in det) === can(role, 'orders.read'), `${role}: user detail orders ${can(role, 'orders.read') ? 'present' : 'absent'} (needs orders.read)`);
+    }
+  }
+  ok(fieldFails === 0, `overview, kpis, ai-usage and user detail fields match the permissions for every dashboard.read role`);
+  const fv = (await call(o, 'GET', '/admin/kpis', sessions.finance_viewer)).data.kpis.map(k => k.id), sa = (await call(o, 'GET', '/admin/kpis', sessions.security_auditor)).data.kpis;
+  ok(JSON.stringify(fv) === '["paidOrders","revenueEGP"]' && sa.length === 0, 'finance viewer gets only the order KPIs; security auditor gets none (the card hides)');
+  const agent = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions.support_agent)).data;
+  ok(agent.user?.id === learner.data.user.id && !('orders' in agent) && !JSON.stringify(agent).includes('"paidAt"'), 'support agent: the learner page has no orders and no payment dates');
   const expectedChecks = Object.values(TABLE).filter(v => v !== 'public').length * Object.keys(ROLES).length;
   ok(checks === expectedChecks, `${checks} route x role checks ran (expected ${expectedChecks} = non-public routes x ${Object.keys(ROLES).length} roles; failures are listed above)`);
 } finally {

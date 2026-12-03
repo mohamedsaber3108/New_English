@@ -136,11 +136,25 @@ holder of `admins.write`, as before.
 
 | Role | Arabic | Permissions | Can it touch payments? |
 |---|---|---|---|
-| `content_editor` | محرر محتوى | `dashboard.read` (the content module A-4 is not built yet) | no, 403 on every order and entitlement route |
-| `support_agent` | موظف دعم | `dashboard.read`, `users.read`, `support.read`, `support.write` | no |
+| `support_agent` | موظف دعم | `dashboard.read`, `users.read`, `support.read`, `support.write` | no: a learner's page shows the plan and expiry, not the orders |
 | `finance_viewer` | مالية (عرض فقط) | `dashboard.read`, `orders.read`, `audit.read` | reads orders; cannot activate, refund or grant |
 | `security_auditor` | مدقق أمني | `dashboard.read`, `audit.read`, `admins.read` | no |
-| `ai_workflow_manager` | مدير الذكاء الاصطناعي | `dashboard.read`, `ai.write` | no |
+| `ai_workflow_manager` | مدير الذكاء الاصطناعي | `dashboard.read`, `ai.write` | no; sees AI rows per learner by opaque id only |
+
+Default taken, owner may change: `content_editor` is not shipped yet. It would have nothing to open until the content
+module (A-4) exists, so it comes with A-4.
+
+`dashboard.read` opens the overview, but each figure also needs the permission of its own data. The server leaves out
+what the role may not read (it is not sent as 0), and the screen hides that card.
+
+| Route | Field | Also needs |
+|---|---|---|
+| `/admin/overview` | `users`, `suspended`, `verified`, `activeEntitlements` | `users.read` |
+| `/admin/overview` | `paidOrders`, `pendingOrders`, `refundedOrders`, `revenuePaidEGP` | `orders.read` |
+| `/admin/overview` | `openTickets` / `newLeads` | `support.read` / `leads.read` |
+| `/admin/kpis` | `signups`, `activeLearners` / `paidOrders`, `revenueEGP` | `users.read` / `orders.read`; the card hides when none remain |
+| `/admin/ai-usage` | `perLearnerDay`, `nearLimit`, `topLearners` | `users.read` or `ai.write`; others get caps, totals per day and the live state |
+| `/admin/users/:id` | `orders` | `orders.read` |
 
 ## Overview KPIs (ADM-10)
 

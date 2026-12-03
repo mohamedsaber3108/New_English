@@ -46,15 +46,21 @@ export const ROLES = {
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
   // ADM-9 starter roles: narrower jobs mapped onto the same permissions (no new permission, no new ladder).
-  // content_editor: the content module (A-4) is not built yet, so it opens the overview only; it never sees payments.
-  content_editor: {label: 'Content Editor', description: 'Overview only until the content module exists; no learner, payment or admin data', permissions: ['dashboard.read']},
-  support_agent: {label: 'Support Agent', description: 'Support tickets and learner lookup; no orders, leads or payments', permissions: ['dashboard.read', 'users.read', 'support.read', 'support.write']},
+  // Default taken, owner may change: content_editor waits for the content module (A-4); it would have nothing to open.
+  support_agent: {label: 'Support Agent', description: "Support tickets and learner lookup (plan and expiry, not orders); no leads or payments", permissions: ['dashboard.read', 'users.read', 'support.read', 'support.write']},
   finance_viewer: {label: 'Finance Viewer', description: 'Orders, payments and the audit log, read-only; cannot activate, refund or grant', permissions: ['dashboard.read', 'orders.read', 'audit.read']},
   security_auditor: {label: 'Security Auditor', description: 'Audit log, administrators, roles and settings, read-only', permissions: ['dashboard.read', 'audit.read', 'admins.read']},
-  ai_workflow_manager: {label: 'AI Workflow Manager', description: 'AI usage and the live-AI switch; no learner or payment data', permissions: ['dashboard.read', 'ai.write']},
+  ai_workflow_manager: {label: 'AI Workflow Manager', description: 'AI usage and the live-AI switch; opaque learner ids only, no learner or payment data', permissions: ['dashboard.read', 'ai.write']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
 export const can = (role, perm) => !!ROLES[role]?.permissions.includes(perm);
+
+// ADM-9: the permission each overview figure and each KPI needs on top of dashboard.read.
+export const OVERVIEW_NEEDS = {users: 'users.read', suspended: 'users.read', verified: 'users.read', activeEntitlements: 'users.read',
+  paidOrders: 'orders.read', pendingOrders: 'orders.read', refundedOrders: 'orders.read', revenuePaidEGP: 'orders.read', openTickets: 'support.read', newLeads: 'leads.read'};
+export const KPI_NEEDS = {signups: 'users.read', activeLearners: 'users.read', paidOrders: 'orders.read', revenueEGP: 'orders.read'};
+// Keeps only the fields the role may read. A field with no entry in needs is dropped too (closed by default).
+const allowedFields = (role, obj, needs) => Object.fromEntries(Object.entries(obj).filter(([k]) => needs[k] && can(role, needs[k])));
 
 const COOKIE = 'usam_admin';
 const sessionMs = () => Number(process.env.ADMIN_SESSION_MS || 8 * 3600 * 1000);
@@ -366,13 +372,19 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   });
 
   // ---------------- Overview ----------------
-  router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
-    try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  // ADM-9: dashboard.read opens the overview, but each figure also needs the permission of its own data. A figure the
+  // role may not read is left out (not sent as 0), and the screen hides that card.
+  router.get('/admin/overview', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({...allowedFields(req.admin.role, await repo.overview(await db()), OVERVIEW_NEEDS), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
 
-  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js). ADM-9: only the KPIs the
+  // role may read are returned (KPI_NEEDS).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
-    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+    try {
+      const r = await kpiReport({db, repo, days: req.query.days});
+      res.json({...r, kpis: r.kpis.filter(k => can(req.admin.role, KPI_NEEDS[k.id]))});
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
@@ -401,8 +413,10 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
       const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
       if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
-      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners,
-        today, caps, nearLimitPercent: 80, perLearnerDay, nearLimit, live: {configured: aiConfigured(), ...live}});
+      // ADM-9: rows per learner (opaque ids) need users.read or ai.write; other roles get caps, totals and live state.
+      const perLearner = can(req.admin.role, 'users.read') || can(req.admin.role, 'ai.write') ? {topLearners: data.topLearners, perLearnerDay, nearLimit} : {};
+      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days,
+        today, caps, nearLimitPercent: 80, ...perLearner, live: {configured: aiConfigured(), ...live}});
     } catch (e) { fail(res, e); }
   });
 
@@ -445,7 +459,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         learning: {level: p.level || null, xp: p.xp || 0, streak: p.streak || 0, sessions: (await repo.learning.history(d, u.id, {pageSize: 1})).total, reviews: (p.reviews || []).length, reviewsDue: due, lastActive: p.lastActive || null, assessedAt: p.assessedAt || null},
         recentActivity: (p.sessions || []).slice(0, 10).map(({id, title, date, xp}) => ({ref: id, title, date, xp})),
         activeSessions: await repo.sessions.countForUser(d, u.id),
-        orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt})),
+        // ADM-9: the order list needs orders.read (a support agent sees the plan and expiry above, not the orders).
+        ...can(req.admin.role, 'orders.read') && {orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}))},
         tickets: (await repo.tickets.listForUser(d, u.id)).map(({reference, subject, status, category, createdAt}) => ({reference, subject, status, category, createdAt})),
       });
     } catch (e) { fail(res, e); }
