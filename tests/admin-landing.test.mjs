@@ -143,7 +143,9 @@ console.log('-- docs and screen');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Landing page text \(ADM-23\)/.test(doc), 'docs/ADMIN_OPERATIONS.md documents it');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-ok(/\{id: 'landing', label: [^}]*perm: 'content\.write'\}/.test(jsx) && /current === 'landing' \? <LandingScreen/.test(jsx), 'the console has a landing text section (content.write)');
+const tabsSrc = await readFile(new URL('../client/src/adminTabs.js', import.meta.url), 'utf8'), shell = await import('../client/src/adminShell.js');
+ok(/\{id: 'landing', label: [^}]*perm: 'content\.write'\}/.test(tabsSrc) && /landing: LandingIcon/.test(jsx) && /current === 'landing' \? <LandingScreen/.test(jsx), 'the console has a landing text section (content.write), listed in adminTabs.js with its icon in Admin.jsx');
+ok(shell.NAV_GROUPS.find(g => g.id === 'admin').ids.includes('landing'), 'the landing section is in a navigation group (administration)');
 
 if (failures) { console.error(`\n${failures} landing test(s) failed`); process.exit(1); }
 console.log('\nLanding tests passed.');

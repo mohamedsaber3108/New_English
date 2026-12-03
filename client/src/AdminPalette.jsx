@@ -25,16 +25,21 @@ export function CommandPalette({tabs, perms, onGo}) {
     // focus lands on the opened section's tab, so keyboard and screen-reader users continue from there
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('.ad-tabs button[aria-current="page"]')?.focus()));
   };
+  // The listener is attached once (it depends only on `mac`) and calls the newest open/show/close through a ref, so it
+  // is not removed and added again on every render.
+  const latest = useRef({open, show, close});
+  latest.current = {open, show, close};
   useEffect(() => {
     const onKey = e => {
       if (!isPaletteKey(e, mac)) return;
-      if (!open && otherModalOpen()) return; // the password or reason dialog keeps the keyboard
+      const {open: isOpen, show: doShow, close: doClose} = latest.current;
+      if (!isOpen && otherModalOpen()) return; // the password or reason dialog keeps the keyboard
       e.preventDefault();
-      if (open) close(); else show();
+      if (isOpen) doClose(); else doShow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [mac]);
   useEffect(() => {
     if (!open) return;
     input.current?.focus();

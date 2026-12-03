@@ -179,16 +179,23 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   OFF**: there is no send route and the screen has no send button. Nothing here contacts anyone.
 - Who (`server/winback.js`, `repo.winbackCandidates`): last learning activity 60-90 Cairo days ago (legacy imports left
   out), learning activity on at least 2 different days in total (the last active day counts as one; this is the
-  "confirmed activity"), email verified, learning reminders not turned off by the learner (`preferences.learning`),
-  account active. Deleted accounts have no row, so they never appear. Default taken, owner may change: the 60-90 day
-  window, 2 active days, and using the learning-reminder choice as the opt-out.
+  "confirmed activity"), email verified, learning reminders on (`preferences.learning`, on by default), **an explicit
+  yes to the account choice «العروض والأخبار»** (`preferences.marketing` is true; it is off by default, and a missing
+  value is not a yes), account active. A learner who turned reminders off, or has not said yes to offers and news, is
+  left out; they are counted together as "opted out" (one number). Deleted accounts have no row, so they never
+  appear. Default taken, owner may change: the 60-90 day window and 2 active days. One condition (`CONTACT_OK` in
+  `repo.js`) decides this for the list and for every count, so they always agree.
+- **Each read of the list is audited**: one `winback_list_viewed` row per `GET /api/admin/winback` with the admin id and
+  role, the eligible count as the viewer saw it (null when it was hidden as "<5"), the list length and whether the
+  list was cut. No learner id or other personal data is in the row.
 - All counts (eligible, holdout, contactable, opted out) come from SQL `COUNT` over every candidate; the list on the
   screen shows the first 500 and says so when there are more.
 - Holdout: a stable 10% by a hash of the learner id is marked as a comparison group that would get no message. The
   database counts it with the same hash (`sha256`, first 16 bits, mod 100) as `winback.js`.
 - **A future send PR must re-check every rule at send time** for each learner (still idle, email still verified,
-  reminders still on, account still active and not deleted, not in the holdout) and send only the approved draft whose
-  hash it re-reads under the draft row lock. This list is a planning snapshot, not a send list.
+  reminders still on, the offers-and-news choice still a yes, account still active and not deleted, not in the holdout)
+  and send only the approved draft whose hash it re-reads under the draft row lock. This list is a planning snapshot,
+  not a send list.
 - Learners are shown by opaque id, last active day and activity count only. Counts of 1-4 show "<5"; a group under 5
   shows no list, and when the holdout or the contactable group is 1-4 both are hidden with the per-row flag.
 - Draft: one plain text of 20-1000 characters. Saving needs `users.write` and a reason. Approving needs

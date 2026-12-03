@@ -3,6 +3,7 @@
 // audited, and are limited to roles that may open the linked section; in-app only (nothing is sent outside).
 import {spawn} from 'node:child_process';
 import {mkdtemp, rm, readFile} from 'node:fs/promises';
+import {ADMIN_TABS} from '../client/src/adminTabs.js';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -168,7 +169,7 @@ finally {
 
 console.log('-- screen');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-ok(/\{id: 'inbox', label: 'التنبيهات', icon: InboxIcon, perm: 'dashboard\.read'\}/.test(jsx) && /current === 'inbox' \? <InboxScreen/.test(jsx), 'the console has an inbox section (dashboard.read)');
+ok(ADMIN_TABS.some(t => t.id === 'inbox' && t.label === 'التنبيهات' && t.perm === 'dashboard.read') && /current === 'inbox' \? <InboxScreen/.test(jsx), 'the console has an inbox section (dashboard.read)');
 ok(/<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(inbox) && /openTab\(n\.link\)/.test(inbox) && /notifications\/\$\{n\.id\}\/\$\{what\}/.test(inbox) && /reasonHint/.test(inbox), 'the screen shows an error on failure, opens the linked section, and acknowledges or snoozes through the reason dialog');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Inbox and alert rules \(ADM-16\)/.test(doc) && /009_admin_notifications/.test(doc), 'docs/ADMIN_OPERATIONS.md documents the inbox');
