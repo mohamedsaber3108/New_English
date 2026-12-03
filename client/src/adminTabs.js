@@ -15,5 +15,6 @@ export const ADMIN_TABS = [
   {id: 'admins', label: 'المشرفون والأدوار', perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', perm: 'admins.read'},
   {id: 'exports', label: 'تصدير البيانات', perm: 'data.export'},
+  {id: 'landing', label: 'نصوص الصفحة الرئيسية', perm: 'content.write'},
   {id: 'approvals', label: 'طلبات الموافقة', perm: ['orders.write', 'admins.write']},
 ];
