@@ -19,7 +19,7 @@ ok((gate.match(/errorEn:'/g) || []).length === 2 && /المدرب المباشر
 
 const main = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8');
 const api = main.slice(main.indexOf('const api='), main.indexOf('const say='));
-ok(/let d=\{\},parsed=true;try\{d=await r\.json\(\)\}catch\{parsed=false\}if\(!r\.ok\|\|!parsed\)\{/.test(api), 'api(): a non-JSON answer (error or 200) throws the generic error in both languages instead of returning {} as success');
+ok(/let d=\{\},parsed=true;try\{d=await r\.json\(\)\}catch\{parsed=false\}d=d&&typeof d==='object'\?d:\{\};if\(!r\.ok\|\|!parsed\)\{/.test(api), 'api(): a non-JSON answer (error or 200) throws the generic error in both languages; a JSON null or plain value is treated as {} so reading d.error never crashes');
 ok(/This request already used one daily quota attempt \(aiQuota above\); it is not refunded\./.test(coach), 'the switched_off mapping says it costs one quota attempt (no refund)');
 ok(/to change your plan\./.test(index), 'the Plus-only message says "to change your plan"');
 ok(/const arOnly=\/\[\\u0600-\\u06FF\]\/\.test\(d\.error\|\|''\)/.test(api) && /e\.errorAr=d\.errorAr\|\|\(arOnly\?d\.error:''\)\|\|'حدث خطأ/.test(api) && /\(arOnly\?d\.errorEn:d\.error\)/.test(api), 'api(): errorAr is kept; an Arabic-only error becomes the Arabic line and errorEn the English line; a fallback exists in both languages');

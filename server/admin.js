@@ -20,6 +20,8 @@ import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {kpiReport} from './kpis.js';
+import {settingsView} from './settings.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -144,7 +146,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     await repo.admins.update(q, admin.id, {lastLoginAt: nowIso()});
     return token;
   }
-  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled});
+  // deployment: for the console's environment bar (ADM-5). APP_ENV names the copy (e.g. staging); else NODE_ENV.
+  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+    deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: siteOrigin()}});
+  // Only scheme, host and port of SITE_ORIGIN (never a path, query or credentials); null when it is not a valid URL.
+  const siteOrigin = () => { try { return process.env.SITE_ORIGIN ? new URL(process.env.SITE_ORIGIN).origin : null; } catch { return null; } };
   function setCookie(req, res, token, maxAgeMs) {
     const secure = req.secure || process.env.NODE_ENV === 'production';
     res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? '; Secure' : ''}`);
@@ -355,6 +361,16 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ---------------- Overview ----------------
   router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
+  router.get('/admin/settings', requireAdmin('admins.read'), async (_req, res) => {
+    try { res.json(await settingsView({db, repo})); } catch (e) { fail(res, e); }
   });
 
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
