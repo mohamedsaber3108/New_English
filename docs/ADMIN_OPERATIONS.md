@@ -128,6 +128,14 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
 
+## Module registry (ADM-8)
+
+- `server/modules.js` lists each console section, the permission that opens it and every admin route its screen
+  uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
+  carries the list as `modules`).
+- `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
+  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
