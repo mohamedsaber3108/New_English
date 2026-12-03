@@ -48,6 +48,7 @@ export const ROLES = {
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
+export const NO_ROLE_MESSAGE = 'This administrator account has no valid role. Ask an owner to set one.';
 // A role is a known role only as an own key of ROLES ('constructor' or 'toString' is not a role).
 export const isRole = role => typeof role === 'string' && Object.hasOwn(ROLES, role);
 export const can = (role, perm) => isRole(role) && ROLES[role].permissions.includes(perm);
@@ -143,6 +144,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }
   // Creates a full session under a fresh token. Runs inside the caller's transaction.
   async function issueFullSession(q, req, admin, now) {
+    // fail closed: a stored role that is not a role (an old or a bad value) never gets a session (login and MFA)
+    if (!isRole(admin.role)) throw httpError(403, NO_ROLE_MESSAGE);
     const token = randomBytes(32).toString('hex');
     await repo.adminSessions.purge(q, now, idleMs());
     await repo.adminSessions.create(q, {id: randomUUID(), hash: sha(token), adminId: admin.id, stage: 'full', createdAt: now, lastSeen: now, expires: now + sessionMs(), device: clean(req.get('user-agent') || 'Browser', 120)});
@@ -151,7 +154,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }
   // deployment: for the console's environment bar (ADM-5). APP_ENV names the copy (e.g. staging); else NODE_ENV.
   // modules (ADM-8): the console sections that work in this router (all their routes registered) and that the role may open.
-  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: isRole(admin.role) ? ROLES[admin.role].permissions : [], mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
     modules: workingModules(routerRoutes(router), p => can(admin.role, p)),
     deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: siteOrigin()}});
   // Only scheme, host and port of SITE_ORIGIN (never a path, query or credentials); null when it is not a valid URL.
@@ -178,6 +181,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const d = await db();
       const found = await currentAdmin(req, d);
       if (!found) return res.status(401).json({error: 'Administrator sign-in required.'});
+      // fail closed: a session whose administrator has a stored role that is not a role can do nothing
+      if (!isRole(found.admin.role)) return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       if (mfaRequired() && !found.admin.mfa?.enabled && !allowUnenrolled) return res.status(403).json({error: 'Two-factor authentication must be enabled before using the console.', mfaEnrollmentRequired: true});
       if (perm && !can(found.admin.role, perm)) {
         await d.tx(q => audit(q, {event: 'admin_permission_denied', actor: {type: 'admin', id: found.admin.id, role: found.admin.role}, meta: {permission: perm, method: req.method, path: req.path}}));
@@ -199,6 +204,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (!admin || !valid || admin.status !== 'active') {
         await d.tx(q => audit(q, {event: 'admin_login_failed', actor: admin ? {type: 'admin', id: admin.id} : null, meta: {emailHash: sha(email).slice(0, 16), reason: !admin ? 'unknown' : !valid ? 'password' : 'disabled'}}));
         return res.status(401).json({error: 'Incorrect email or password.'});
+      }
+      // the password was right, but the stored role is not a role: no MFA challenge and no session (fail closed)
+      if (!isRole(admin.role)) {
+        await d.tx(q => audit(q, {event: 'admin_login_failed', actor: {type: 'admin', id: admin.id}, meta: {emailHash: sha(email).slice(0, 16), reason: 'unknown_role'}}));
+        return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       }
       const now = Date.now();
       if (admin.mfa?.enabled) {
