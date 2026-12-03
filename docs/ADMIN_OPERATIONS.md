@@ -140,6 +140,11 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - Small learner counts are hidden: a day with 1 to 4 new or active learners shows "<5" (the API sends `value: null,
   suppressed: true`), and the period total is hidden too while any day is hidden. Order and revenue figures are not
   hidden.
+- The hiding is display level only. It keeps small daily counts off the KPI card; it is not access control. Anyone with
+  `users.read` still sees the learner list with each account's creation date, and every role that can open the
+  overview (`dashboard.read`) also has `users.read`.
+- The overview cards above the KPIs (learners, verified, suspended, active subscriptions, orders, tickets, leads) are
+  all-time totals, not per-day counts, so they are shown as numbers and the "<5" rule does not apply to them.
 - The queries filter on the raw timestamps from 00:00 Cairo time, so `users_created_at_idx` (001) and
   `orders_paid_at_idx` (migration 006, down file `server/db/migrations-down/006_kpi_indexes.down.sql`) can be used.
 
