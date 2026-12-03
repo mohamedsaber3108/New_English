@@ -161,8 +161,12 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   the same as the approvals screen (`orders.write` or `admins.write`). Others get 403 and see no buttons.
 - The approvals count follows the kinds a role can decide (refunds: `orders.write`; administrator changes:
   `admins.write`), as the approvals screen does; a role with none of them pending sees no approvals alert.
-- Opening the inbox evaluates every rule in one transaction behind an advisory lock (`pg_advisory_xact_lock`), so two
-  consoles or instances opening it at once never interleave a raise with a resolve.
+- Opening the inbox evaluates every rule in one transaction behind an advisory lock (`pg_advisory_xact_lock`, with
+  `SET LOCAL lock_timeout = '5s'`), so two consoles or instances opening it at once never interleave a raise with a
+  resolve. The backup file and config findings are read before the lock is taken.
+- The stored approvals count is the global one, so it is never sent: an open approvals alert carries the role's own
+  count, a resolved one `count: null`.
+- Only the owner can acknowledge or snooze the backup and config alerts (they need `admins.write`).
 - The migration runner records migrations by file name, not by the highest number, so `008_price_book.sql` still
   applies if `009_admin_notifications.sql` is already live.
 - Table `admin_notifications` (migration `009_admin_notifications.sql`, rollback in `migrations-down/`: roll the app

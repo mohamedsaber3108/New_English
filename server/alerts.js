@@ -30,7 +30,7 @@ export const ALERT_RULES = [
     impact: 'الطلب لا يُنفذ حتى يوافق عليه مشرف آخر، وينتهي إن لم يُقرر خلال ٢٤ ساعة.'},
   {id: 'orders_waiting', severity: 'medium', perm: 'orders.read', actPerm: 'orders.write', link: 'orders',
     title: 'طلبات اشتراك تنتظر التواصل',
-    what: 'طلبات الاشتراك بحالة «بانتظار تأكيد الدفع».',
+    what: 'طلبات الاشتراك بحالة «بانتظار تواصل الفريق».',
     when: `طلب واحد أو أكثر ينتظر منذ أكثر من ${WAIT_HOURS} ساعة.`,
     impact: 'متعلم طلب الاشتراك ولم يُفعّل بعد، وقد يترك المنصة.'},
   {id: 'tickets_waiting', severity: 'low', perm: 'support.read', actPerm: 'support.write', link: 'support',
@@ -42,8 +42,6 @@ export const ALERT_RULES = [
 export const RULE_IDS = ALERT_RULES.map(r => r.id);
 export const canSeeRule = (rule, can) => [].concat(rule.perm).some(p => can(p));
 export const canActOnRule = (rule, can) => [].concat(rule.actPerm).some(p => can(p));
-// Approval kinds and the permission that decides each (as the approvals screen: server/admin.js APPROVAL_PERM).
-export const APPROVAL_KIND_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
 
 // The count each rule finds now (0 = condition clear). Reads only numbers and states, never personal data.
 export async function evaluateRules({q, repo, readBackupStatus, configFindings, aiSwitch, now = Date.now()}) {

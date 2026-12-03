@@ -23,7 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
-import {ALERT_RULES, SNOOZE_HOURS, APPROVAL_KIND_PERM, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
+import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
@@ -114,7 +114,8 @@ const httpError = (status, error) => Object.assign(Error(error), {status});
 const stepUpMs = () => Number(process.env.ADMIN_STEP_UP_MS || 5 * 60 * 1000); // env only so tests can make it expire fast
 const STEP_UP_ATTEMPTS = 5, APPROVAL_TTL_MS = 24 * 3600 * 1000;
 export const STEP_UP_MESSAGE = 'Please re-enter your password to continue with this sensitive action.';
-const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
+// The permission that decides each approval kind; the approvals screen and the inbox approvals count both use it.
+export const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
 const stepUp = (req, res, next) => {
   if (req.adminSession?.stepUpAt > Date.now() - stepUpMs()) return next();
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
@@ -429,11 +430,14 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   router.get('/admin/notifications', requireAdmin('dashboard.read'), async (req, res) => {
     try {
       const now = Date.now(), at = new Date(now).toISOString(), role = req.admin.role;
-      // One transaction, serialized by an advisory lock, so two consoles opening the inbox at once (one or several
-      // instances) never interleave a raise with a resolve.
+      // The backup file and config findings are read BEFORE the lock (file reads must not hold it). Then one
+      // transaction, serialized by an advisory lock with a lock timeout, so two consoles opening the inbox at once
+      // (one or several instances) never interleave a raise with a resolve, and a stuck holder cannot hang the inbox.
+      const backup = await readBackupStatus(), findings = configFindings();
       const {counts, rows} = await (await db()).tx(async q => {
+        await q.query("SET LOCAL lock_timeout = '5s'");
         await q.query('SELECT pg_advisory_xact_lock($1)', [INBOX_LOCK]);
-        const c = await evaluateRules({q, repo, readBackupStatus, configFindings, aiSwitch, now});
+        const c = await evaluateRules({q, repo, readBackupStatus: async () => backup, configFindings: () => findings, aiSwitch, now});
         for (const r of ALERT_RULES) {
           if (c[r.id] > 0) await repo.notifications.raise(q, {id: randomUUID(), rule: r.id, severity: r.severity, count: c[r.id], at});
           else await repo.notifications.resolve(q, r.id, at);
@@ -441,9 +445,10 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         return {counts: c, rows: await repo.notifications.list(q, {rules: visibleRules(role).map(r => r.id)})};
       });
       const rules = visibleRules(role), byId = Object.fromEntries(rules.map(r => [r.id, r]));
-      // approvals: only the kinds this role can decide are counted (as the approvals screen shows them)
-      const myApprovals = Object.entries(counts.approvalsByKind || {}).filter(([k]) => Object.hasOwn(APPROVAL_KIND_PERM, k) && can(role, APPROVAL_KIND_PERM[k])).reduce((a, [, n]) => a + n, 0);
-      const items = rows.map(n => ({...n, ...(n.rule === 'approvals' && !n.resolvedAt && {count: myApprovals}), state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link, canAct: canActOnRule(byId[n.rule], p => can(role, p))}))
+      // approvals: only the kinds this role can decide are counted (as the approvals screen shows them). The stored
+      // count is the global one, so it is never sent: an open row gets this role's count, a resolved row count null.
+      const myApprovals = Object.entries(counts.approvalsByKind || {}).filter(([k]) => Object.hasOwn(APPROVAL_PERM, k) && can(role, APPROVAL_PERM[k])).reduce((a, [, n]) => a + n, 0);
+      const items = rows.map(n => ({...n, ...(n.rule === 'approvals' && {count: n.resolvedAt ? null : myApprovals}), state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link, canAct: canActOnRule(byId[n.rule], p => can(role, p))}))
         .filter(n => !(n.rule === 'approvals' && !n.resolvedAt && n.count === 0));
       res.json({items, open: items.filter(n => n.state === 'open').length, rules, snoozeHours: SNOOZE_HOURS});
     } catch (e) { fail(res, e); }

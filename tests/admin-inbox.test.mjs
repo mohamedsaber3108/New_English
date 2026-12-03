@@ -26,7 +26,11 @@ ok(ALERT_RULES.every(r => !/[@{}$]|\d{5,}/.test(r.title)), 'titles are fixed tex
 const ACT = {backup: 'admins.write', config: 'admins.write', ai_off: 'ai.write', approvals: 'orders.write,admins.write', orders_waiting: 'orders.write', tickets_waiting: 'support.write'};
 ok(ALERT_RULES.every(r => [].concat(r.actPerm).join() === ACT[r.id]), 'acting needs the write permission of each rule (admins.write, ai.write, orders.write, support.write; approvals as its screen)');
 const adminSrc = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
-ok(/pg_advisory_xact_lock\(\$1\)', \[INBOX_LOCK\]/.test(adminSrc) && /\.tx\(async q => \{\s*await q\.query\('SELECT pg_advisory_xact_lock/.test(adminSrc), 'rule evaluation runs in one transaction behind an advisory lock');
+ok(/pg_advisory_xact_lock\(\$1\)', \[INBOX_LOCK\]/.test(adminSrc) && /\.tx\(async q => \{\s*await q\.query\("SET LOCAL lock_timeout = '5s'"\);\s*await q\.query\('SELECT pg_advisory_xact_lock/.test(adminSrc), 'rule evaluation runs in one transaction behind an advisory lock, with a lock timeout');
+ok(/const backup = await readBackupStatus\(\), findings = configFindings\(\);\s*const \{counts, rows\} = await \(await db\(\)\)\.tx/.test(adminSrc), 'the backup file and config findings are read before the locked transaction');
+const alertsSrc = await readFile(new URL('../server/alerts.js', import.meta.url), 'utf8');
+ok(/export const APPROVAL_PERM = /.test(adminSrc) && !/APPROVAL_KIND_PERM/.test(adminSrc + alertsSrc), 'one approval-kind map (APPROVAL_PERM, exported from admin.js), no copy');
+ok(/«بانتظار تواصل الفريق»/.test(alertsSrc) && !/بانتظار تأكيد الدفع/.test(alertsSrc), 'waiting orders use the learner-screen wording «بانتظار تواصل الفريق»');
 ok(canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('support', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('finance', p)) && canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('finance', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('viewer', p)), 'who sees what: support sees tickets, finance does not; finance sees approvals, viewer does not');
 const alerts = await readFile(new URL('../server/alerts.js', import.meta.url), 'utf8'), inbox = await readFile(new URL('../client/src/AdminInbox.jsx', import.meta.url), 'utf8');
 ok(!/fetch\(|resend|sendMail|whatsapp|twilio|smtp/i.test(alerts.replace(/^\/\/.*$/gm, '')) && !/whatsapp|mailto:/i.test(inbox.replace(/^\/\/.*$/gm, '')), 'in-app only: the rules and the screen send nothing outside (no email, WhatsApp or HTTP call)');
@@ -92,7 +96,7 @@ try {
   for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
   const login = async email => (await call('/admin/auth/login', {method: 'POST', body: {email, password: PW}})).cookie;
   const owner = await login(ownerEmail), s = {};
-  for (const role of ['support', 'finance']) {
+  for (const role of ['support', 'finance', 'viewer']) {
     await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
     await call('/admin/admins', {method: 'POST', cookie: owner, body: {email: `${role}-${RUN}@example.com`, name: role + ' person', role, password: PW, reason: 'inbox test account'}});
     s[role] = await login(`${role}-${RUN}@example.com`);
@@ -107,10 +111,18 @@ try {
   const fin = await inboxOf(s.finance), sup = await inboxOf(s.support);
   ok(!item(fin, 'tickets_waiting') && !!item(fin, 'orders_waiting') && !!item(sup, 'tickets_waiting') && !fin.rules.some(r => r.id === 'tickets_waiting') && !sup.rules.some(r => r.id === 'approvals'), 'each role sees only the rules of sections it may open (finance: no tickets; support: no approvals)');
   ok(item(fin, 'approvals')?.count === 1 && !item(sup, 'approvals'), 'approvals follow the kinds a role can decide: finance (refunds only) counts 1, support sees none');
+  // once both requests are decided the alert resolves; the stored global count (2) is never shown to finance
+  for (const id of ['ap-refund', 'ap-admin']) await call(`/admin/approvals/${id}/reject`, {method: 'POST', cookie: owner, body: {reason: 'inbox test decision'}});
+  const finResolved = item(await inboxOf(s.finance), 'approvals'), ownResolved = item(await inboxOf(owner), 'approvals');
+  ok(finResolved?.state === 'resolved' && finResolved.count === null && ownResolved?.count === null, `a resolved approvals alert sends count null to every role (finance: ${finResolved?.count}, owner: ${ownResolved?.count}), never the global 2`);
   ok(item(sup, 'tickets_waiting').canAct === true && item(sup, 'orders_waiting')?.canAct === false && item(sup, 'backup').canAct === false && item(ob, 'backup').canAct === true, 'canAct: support may act on tickets (support.write), not on orders (no orders.write) or backup (no admins.write)');
   const supOrder = await call(`/admin/notifications/${item(sup, 'orders_waiting').id}/ack`, {method: 'POST', cookie: s.support, body: {reason: 'only reading'}});
   const supBackup = await call(`/admin/notifications/${item(sup, 'backup').id}/snooze`, {method: 'POST', cookie: s.support, body: {hours: 1, reason: 'only reading'}});
   ok(supOrder.status === 403 && supBackup.status === 403 && supOrder.data.error === DENIED_MESSAGE, 'seeing is not acting: support gets 403 on the orders and backup alerts');
+  // viewer: reads everything it may open, acts on nothing
+  const vw = await inboxOf(s.viewer), vwTries = [];
+  for (const n of vw.items) for (const what of ['ack', 'snooze']) vwTries.push((await call(`/admin/notifications/${n.id}/${what}`, {method: 'POST', cookie: s.viewer, body: {hours: 1, reason: 'viewer try'}})).status);
+  ok(vw.items.length >= 3 && vw.items.every(n => n.canAct === false) && vwTries.length === vw.items.length * 2 && vwTries.every(st => st === 403), `viewer sees ${vw.items.length} alerts and can neither acknowledge nor snooze any (${vwTries.length} tries, all 403)`);
 
   // several consoles open the inbox at once: one transaction each, serialized by an advisory lock
   const parallel = await Promise.all([owner, owner, s.support, s.finance, owner, s.support].map(c => call('/admin/notifications', {cookie: c})));
