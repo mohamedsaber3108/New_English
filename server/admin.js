@@ -50,7 +50,9 @@ export const ROLES = {
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
-export const can = (role, perm) => !!ROLES[role]?.permissions.includes(perm);
+// A role is a known role only as an own key of ROLES ('constructor' or 'toString' is not a role).
+export const isRole = role => typeof role === 'string' && Object.hasOwn(ROLES, role);
+export const can = (role, perm) => isRole(role) && ROLES[role].permissions.includes(perm);
 
 const COOKIE = 'usam_admin';
 const sessionMs = () => Number(process.env.ADMIN_SESSION_MS || 8 * 3600 * 1000);
@@ -98,7 +100,7 @@ export async function buildAdmin({email, name, role, password, createdBy = null}
   email = clean(email, 120).toLowerCase(); name = clean(name, 80);
   if (!EMAIL_RE.test(email)) throw Object.assign(Error('A valid email is required.'), {status: 400});
   if (name.length < 2) throw Object.assign(Error('Name must be at least 2 characters.'), {status: 400});
-  if (!ROLES[role]) throw Object.assign(Error('Unknown role.'), {status: 400});
+  if (!isRole(role)) throw Object.assign(Error('Unknown role.'), {status: 400});
   if (!validPassword(password)) throw Object.assign(Error('Password must be 12-128 characters.'), {status: 400});
   return {id: randomUUID(), email, name, role, status: 'active', password: await passwordHash(password), createdAt: nowIso(), createdBy};
 }
@@ -800,7 +802,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const role = req.body?.role === undefined ? undefined : clean(req.body.role, 20);
       const status = req.body?.status === undefined ? undefined : clean(req.body.status, 20);
       if (req.params.id === req.admin.id) return res.status(409).json({error: 'You cannot change your own role or status.'});
-      if (role !== undefined && !ROLES[role]) return res.status(400).json({error: 'Unknown role.'});
+      if (role !== undefined && !isRole(role)) return res.status(400).json({error: 'Unknown role.'});
       if (status !== undefined && !['active', 'disabled'].includes(status)) return res.status(400).json({error: 'Status must be active or disabled.'});
       if (role === 'owner' && req.admin.role !== 'owner') return res.status(403).json({error: 'Only an owner can grant the owner role.'});
       if (role === undefined && status === undefined) return res.status(400).json({error: 'Choose a role or a status to change.'});
