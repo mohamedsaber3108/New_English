@@ -31,9 +31,10 @@ export async function qualityReport({db, repo, days = 30, now = Date.now()}) {
   const n = Math.min(90, Math.max(1, Math.floor(Number(days)) || 30));
   const list = periodDays(n, now);
   const idleBeforeDay = learnerDay(now - (IDLE_DAYS - 1) * 86400000);
-  // Drop-off needs a learner idle for IDLE_DAYS inside the period, so a shorter period has no drop-off figure: it is
-  // sent as null (the screen shows "--" with a note), never as a made-up 0.
-  const dropOffAvailable = n >= IDLE_DAYS;
+  // Drop-off counts a last activity on a day in [period start, idleBeforeDay). idleBeforeDay is today - (IDLE_DAYS - 1),
+  // the same day a 14-day period starts, so the window is empty until the period has IDLE_DAYS + 1 days. A shorter
+  // period has no drop-off figure: it is sent as null (the screen shows "--" with a note), never as a made-up 0.
+  const dropOffAvailable = n >= IDLE_DAYS + 1;
   const raw = await repo.learningQuality(await db(), {sinceDay: list[0], idleBeforeDay, knownRefs: KNOWN_LESSONS});
   const active = learners(raw.activeLearners);
   // every known lesson is listed, also one nobody finished (0); 'other' only when it has rows
@@ -41,7 +42,7 @@ export async function qualityReport({db, repo, days = 30, now = Date.now()}) {
   const refs = [...KNOWN_LESSONS, ...(byRef.has('other') ? ['other'] : [])];
   const lessons = refs.map(ref => {
     const r = byRef.get(ref) || {learners: 0, completions: 0}, done = learners(r.learners);
-    if (done.suppressed) return {ref, learners: done, completions: null, completionShare: null, stopped: {value: null, suppressed: true}, dropOffShare: null};
+    if (done.suppressed) return {ref, learners: done, completions: null, completionShare: null, stopped: dropOffAvailable ? {value: null, suppressed: true} : null, dropOffShare: null};
     const stopped = dropOffAvailable ? learners(raw.stopped[ref] || 0) : null;
     return {ref, learners: done, completions: r.completions, completionShare: share(done, active), stopped, dropOffShare: stopped ? share(stopped, done) : null};
   }).sort((a, b) => (b.learners.value ?? 0) - (a.learners.value ?? 0) || a.ref.localeCompare(b.ref));
@@ -54,7 +55,7 @@ export async function qualityReport({db, repo, days = 30, now = Date.now()}) {
     return {id, skill, level, question, learners: who, attempts: r.attempts, correctShare: hideShare ? null : Math.round(r.correct / r.attempts * 1000) / 1000, shareSuppressed: !!r.attempts && hideShare};
   });
   // only words of the app's own vocabulary are named; any other word (typed by a learner) is only counted
-  const named = raw.errors.filter(r => r.learners >= SUPPRESS_BELOW && KNOWN_WORDS.has(r.word)).sort((a, b) => b.learners - a.learners || b.lapses - a.lapses || a.word.localeCompare(b.word));
+  const named = raw.errors.filter(r => r.learners >= SUPPRESS_BELOW && KNOWN_WORDS.has(String(r.word).toLowerCase())).sort((a, b) => b.learners - a.learners || b.lapses - a.lapses || a.word.localeCompare(b.word));
   return {
     generatedAt: new Date(now).toISOString(), timezone: 'Africa/Cairo', period: {from: list[0], to: list[list.length - 1], days: list.length},
     suppressBelow: SUPPRESS_BELOW, idleDays: IDLE_DAYS, dropOffAvailable, definitions: DEFINITIONS,

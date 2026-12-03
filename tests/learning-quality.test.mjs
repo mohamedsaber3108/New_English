@@ -42,6 +42,7 @@ await repo.learning.insertAssessment(db, {id: 'as-odd', userId: 'u11', kind: 'pl
 // private word held by 1 are only counted.
 const card = (u, word, lapses, ts) => db.query(`INSERT INTO review_cards (user_id, word, lapses, due, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$4,$4)`, [u, word, lapses, ts]);
 for (let i = 1; i <= 5; i++) await card('u' + i, 'gate', 2, now - DAY);
+for (let i = 6; i <= 10; i++) await card('u' + i, 'Luggage', 2, now - DAY); // stored with a capital: still the app word 'luggage'
 for (let i = 1; i <= 5; i++) await card('u' + i, 'my-typed-word', 2, now - DAY);
 await card('u12', SECRET_WORD, 3, now - DAY);
 await card('u6', 'gate', 1, now - DAY); // one lapse is not a repeated error
@@ -60,7 +61,8 @@ const q = id => r.questions.find(x => x.id === id);
 ok(q('v1').learners.value === 10 && q('v1').attempts === 10 && q('v1').correctShare === 0.5 && q('v1').skill === 'Vocabulary' && q('v1').level === 'A1', 'difficulty: v1 answered right by 5 of 10 (0.5), with skill and level');
 ok(q('g1').correctShare === 1 && q('g2').correctShare === 0 && r.questions.length === 6, 'all right (g1) and none right (g2) are shown; every question is listed');
 ok(q('r1').correctShare === null && q('r1').shareSuppressed && q('l1').correctShare === null && q('l1').shareSuppressed && q('r1').attempts === 10, 'the share is hidden when the right (r1: 2) or the wrong answers (l1: 3) are 1-4');
-ok(r.repeatedErrors.words.length === 1 && r.repeatedErrors.words[0].word === 'gate' && r.repeatedErrors.words[0].learners.value === 5 && r.repeatedErrors.words[0].lapses === 10 && r.repeatedErrors.hiddenWords === 2, 'repeated errors: gate (app vocabulary, 5 learners, 10 lapses) is named; a typed word (even with 5 learners) and the 1-learner word are only counted');
+ok(r.repeatedErrors.words.map(w => w.word).join() === 'gate,Luggage', `a word stored with capitals ('Luggage') still matches the app vocabulary (${r.repeatedErrors.words.map(w => w.word).join()})`);
+ok(r.repeatedErrors.words[0].word === 'gate' && r.repeatedErrors.words[0].learners.value === 5 && r.repeatedErrors.words[0].lapses === 10 && r.repeatedErrors.hiddenWords === 2, 'repeated errors: gate (app vocabulary, 5 learners, 10 lapses) is named; a typed word (even with 5 learners) and the 1-learner word are only counted');
 ok(KNOWN_WORDS.has('gate') && KNOWN_WORDS.has('boarding pass') && !KNOWN_WORDS.has('my-typed-word'), 'the vocabulary is the scenario words of the app');
 const text = JSON.stringify(r);
 ok(!/"u\d+"/.test(text) && !text.includes('@example.com') && !text.includes('Learner ') && !text.includes(SECRET_TEXT) && !text.includes(SECRET_WORD) && !text.includes('my-typed-word') && !text.includes(SECRET_REF), 'no learner id, email, name, typed summary, typed or private word, or unknown ref in the report');
@@ -68,7 +70,9 @@ ok(Object.keys(r.definitions).join() === 'completion,dropOff,difficulty,repeated
 
 // 7, 30 and 90 days: drop-off only when the period can hold 14 idle days
 const r7 = await qualityReport({db: async () => db, repo, days: 7, now}), r90 = await qualityReport({db: async () => db, repo, days: 90, now});
-ok(r7.dropOffAvailable === false && r7.lessons.every(l => (l.stopped === null || l.stopped.suppressed) && l.dropOffShare === null), '7 days: no drop-off figure (null, shown as "--"), never a made-up 0');
+ok(r7.dropOffAvailable === false && r7.lessons.every(l => l.stopped === null && l.dropOffShare === null), '7 days: no drop-off figure (null, shown as "--"), never a made-up 0, also for a lesson with hidden learners');
+const r14 = await qualityReport({db: async () => db, repo, days: 14, now}), r15 = await qualityReport({db: async () => db, repo, days: 15, now});
+ok(r14.dropOffAvailable === false && r14.lessons.every(l => l.stopped === null) && r15.dropOffAvailable === true && r15.lessons.find(l => l.ref === 'investor').stopped.value === 0, '14 days: no drop-off (the idle window is empty); 15 days: drop-off is available');
 ok(r7.lessons.find(l => l.ref === 'cafe').learners.value === 0 && r7.activeLearners.suppressed, '7 days: cafe (20 days ago) is 0; 4 active learners are hidden as <5');
 ok(r.dropOffAvailable === true && r90.dropOffAvailable === true, '30 and 90 days: drop-off is available');
 const cafe90 = r90.lessons.find(l => l.ref === 'cafe');
