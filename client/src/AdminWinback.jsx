@@ -31,9 +31,9 @@ export function WinbackScreen({perms, me, onAuthLost}) {
         <div className="ad-metric"><small>المؤهلون</small><strong>{n(c.eligible)}</strong></div>
         <div className="ad-metric"><small>مجموعة المقارنة (لا رسالة، {d.holdoutPercent}%)</small><strong>{n(c.holdout)}</strong></div>
         <div className="ad-metric"><small>يمكن مراسلتهم لاحقًا</small><strong>{n(c.contactable)}</strong></div>
-        <div className="ad-metric"><small>أوقفوا تذكيرات التعلّم (مستبعدون)</small><strong>{n(c.optedOut)}</strong></div>
+        <div className="ad-metric"><small>مستبعدون: أوقفوا التذكيرات أو لم يوافقوا على العروض والأخبار</small><strong>{n(c.optedOut)}</strong></div>
       </div>
-      <p><small>القاعدة: آخر نشاط تعليمي قبل ٦٠ إلى ٩٠ يومًا، ونشاط تعليمي في يومين مختلفين على الأقل إجمالًا (يوم آخر نشاط يُحسب منهما)، والبريد مؤكد، وتذكيرات التعلّم غير موقوفة، والحساب نشط. الحسابات المحذوفة لا تظهر. أي عدد أقل من {d.suppressBelow} يظهر «&lt;5».{d.listTruncated && <> القائمة تعرض أول {d.listLimit} فقط؛ الأعداد تشمل الجميع.</>}</small></p>
+      <p><small>القاعدة: آخر نشاط تعليمي قبل ٦٠ إلى ٩٠ يومًا، ونشاط تعليمي في يومين مختلفين على الأقل إجمالًا (يوم آخر نشاط يُحسب منهما)، والبريد مؤكد، وتذكيرات التعلّم تعمل، وموافقة صريحة من المتعلم على «العروض والأخبار» (الخيار مغلق افتراضيًا)، والحساب نشط. الحسابات المحذوفة لا تظهر. أي عدد أقل من {d.suppressBelow} يظهر «&lt;5».{d.listTruncated && <> القائمة تعرض أول {d.listLimit} فقط؛ الأعداد تشمل الجميع.</>}</small></p>
       {c.eligible.suppressed ? <p>العدد قليل، لذلك لا تُعرض القائمة.</p> : <Table rowKey={r => r.id} rows={d.items} empty="لا يوجد متعلمون في هذه الفترة." columns={[
         {key: 'id', label: 'المتعلم (معرّف)', ltr: true, render: r => <span title={r.id}>{r.id.slice(0, 12)}</span>}, {key: 'lastDay', label: 'آخر نشاط', ltr: true},
         {key: 'activities', label: 'الأنشطة'}, {key: 'holdout', label: 'المجموعة', render: r => r.holdout === null ? '—' : r.holdout ? <Badge>مقارنة</Badge> : <Badge tone="good">رسالة لاحقًا</Badge>}]}/>}

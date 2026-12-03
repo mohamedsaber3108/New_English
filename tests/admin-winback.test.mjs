@@ -3,6 +3,7 @@
 // holdout, small counts hidden, the draft with a second-administrator approval, and that sending is OFF (no send route).
 import {spawn} from 'node:child_process';
 import {mkdtemp, rm, readFile} from 'node:fs/promises';
+import {ADMIN_TABS} from '../client/src/adminTabs.js';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -32,15 +33,20 @@ const src = (await readFile(new URL('../server/winback.js', import.meta.url), 'u
 ok(!/fetch\(|resend|sendMail|smtp|whatsapp|twilio/i.test(src), 'server/winback.js contacts nobody (no HTTP, email or WhatsApp call)');
 const fullSrc = await readFile(new URL('../server/winback.js', import.meta.url), 'utf8'), repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
 ok(/A send must re-check EVERY rule/.test(fullSrc), 'the code says a future send must re-check every rule at send time');
+ok(/COALESCE\(\(u\.preferences->>'marketing'\) = 'true', false\)/.test(repoSrc) && /AND \$\{CONTACT_OK\}/.test(repoSrc) && /FILTER \(WHERE \$\{CONTACT_OK\}\)/.test(repoSrc) && /FILTER \(WHERE NOT \$\{CONTACT_OK\}\)/.test(repoSrc), 'SQL: one CONTACT_OK condition (reminders on and an explicit marketing yes) is used by the list and by every count');
+ok(/offers-and-news choice still a yes/.test(fullSrc), 'the send-time note names the offers-and-news choice');
 ok(/u\.email_verified AND/.test(repoSrc) && /a\.days >= \$3/.test(repoSrc) && /FOR UPDATE/.test(repoSrc.slice(repoSrc.indexOf('export async function lockMeta'))), 'SQL: email verified required, 2 distinct days in total, the draft row is locked FOR UPDATE');
 
 console.log('-- who is in the list');
 const DAY = 86400000, now = Date.parse('2026-12-01T10:00:00Z'), ago = n => now - n * DAY;
-async function seed(db, people) {
+// marketing: true (default) is an explicit yes to «العروض والأخبار»; false is a no; 'missing' leaves the key out (never a yes)
+async function seed(db, people, base = now) {
   let seq = 0;
+  const at = n => base - n * DAY;
   for (const p of people) {
-    await db.tx(q => repo.users.create(q, {id: p.id, email: p.id + '@example.com', name: 'Learner ' + p.id, password: 'x', status: p.status || 'active', emailVerified: p.verified !== false, preferences: {product: true, learning: p.learning !== false, marketing: false}}));
-    for (const a of p.acts) await db.query(`INSERT INTO learning_activities (id, user_id, kind, ref, title, skill, day, created_at) VALUES ($1,$2,$3,'cafe','T','Functional English',$4,$5)`, ['a' + ++seq + p.id, p.id, a.kind || 'simulation', learnerDay(ago(a.d)), new Date(ago(a.d)).toISOString()]);
+    await db.tx(q => repo.users.create(q, {id: p.id, email: p.id + '@example.com', name: 'Learner ' + p.id, password: 'x', status: p.status || 'active', emailVerified: p.verified !== false,
+      preferences: {product: true, learning: p.learning !== false, ...(p.marketing === 'missing' ? {} : {marketing: p.marketing !== false})}}));
+    for (const a of p.acts) await db.query(`INSERT INTO learning_activities (id, user_id, kind, ref, title, skill, day, created_at) VALUES ($1,$2,$3,'cafe','T','Functional English',$4,$5)`, ['a' + ++seq + p.id, p.id, a.kind || 'simulation', learnerDay(at(a.d)), new Date(at(a.d)).toISOString()]);
   }
 }
 {
@@ -53,14 +59,18 @@ async function seed(db, people) {
     {id: 'sameday', acts: [{d: 70}, {d: 70}]},              // two activities on one day: not confirmed
     {id: 'legacy', acts: [{d: 120, kind: 'legacy'}, {d: 70, kind: 'legacy'}]}, // legacy imports only
     {id: 'optout', learning: false, acts: [{d: 120}, {d: 70}]},
+    {id: 'nomkt', marketing: false, acts: [{d: 120}, {d: 70}]},        // reminders on, but offers and news is off
+    {id: 'mktmissing', marketing: 'missing', acts: [{d: 120}, {d: 70}]}, // never chose: not a yes
+    {id: 'bothoff', learning: false, marketing: false, acts: [{d: 120}, {d: 70}]},
     {id: 'susp', status: 'suspended', acts: [{d: 120}, {d: 70}]},
     {id: 'unverified', verified: false, acts: [{d: 120}, {d: 70}]}, // email not verified
     {id: 'deleted', acts: [{d: 120}, {d: 70}]}]);
   await db.tx(q => repo.users.remove(q, 'deleted'));
   const r = await winbackReport({db: async () => db, repo, now});
-  ok(JSON.stringify(r.items.map(x => x.id).sort()) === JSON.stringify(good.map(g => g.id).sort()), `only the six idle 60-90 days, verified, with 2+ active days in total are listed (${r.items.map(x => x.id).join(', ')}); not recent, old, one day, same day, legacy, opted out, suspended, unverified or deleted`);
-  ok(/at least 2 different days in total \(the last active day counts as one\)/.test(r.rule) && /email verified/.test(r.rule), 'the rule text says exactly what the SQL checks (2 days in total, the last one counts; email verified)');
-  ok(r.counts.eligible.value === 6 && r.counts.optedOut.suppressed && r.window.from === learnerDay(ago(90)) && r.window.to === learnerDay(ago(60)), 'counts: 6 eligible; 1 opted out is hidden as <5; the window is 90 to 60 days ago');
+  ok(JSON.stringify(r.items.map(x => x.id).sort()) === JSON.stringify(good.map(g => g.id).sort()), `only the six idle 60-90 days, verified, consenting, with 2+ active days in total are listed (${r.items.map(x => x.id).join(', ')}); not recent, old, one day, same day, legacy, reminders off, offers off or missing, suspended, unverified or deleted`);
+  ok(!r.items.some(x => ['nomkt', 'mktmissing', 'bothoff', 'optout'].includes(x.id)), 'a learner with reminders on but offers and news off (or never chosen) is left out');
+  ok(/at least 2 different days in total \(the last active day counts as one\)/.test(r.rule) && /email verified/.test(r.rule) && /explicit yes to offers and news/.test(r.rule) && /off by default/.test(r.rule), 'the rule text says exactly what the SQL checks (2 days in total, the last one counts; email verified; reminders on; an explicit yes to offers and news)');
+  ok(r.counts.eligible.value === 6 && r.counts.optedOut.suppressed && r.window.from === learnerDay(ago(90)) && r.window.to === learnerDay(ago(60)), 'counts: 6 eligible; the 4 left out by choice are hidden as <5; the window is 90 to 60 days ago');
   ok(r.items.every(x => x.lastDay && x.activities === 2 && Object.keys(x).sort().join() === 'activities,holdout,id,lastDay'), 'each row: opaque id, last active day, activity count and the holdout flag only (no name, email or phone)');
   const text = JSON.stringify(r);
   ok(!text.includes('@example.com') && !text.includes('Learner '), 'no email or name in the report');
@@ -94,11 +104,32 @@ async function seed(db, people) {
   await db.close();
 }
 
+{
+  // offers-and-news consent: counts and list come from one condition, so they always agree
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  const yes = Array.from({length: 100}, (_, i) => ({id: 'y' + String(i).padStart(2, '0'), acts: [{d: 130}, {d: 61 + (i % 29)}]}));
+  const noMkt = Array.from({length: 7}, (_, i) => ({id: 'n' + i, marketing: false, acts: [{d: 130}, {d: 70}]}));
+  const noKey = Array.from({length: 5}, (_, i) => ({id: 'k' + i, marketing: 'missing', acts: [{d: 130}, {d: 70}]}));
+  const noRem = Array.from({length: 6}, (_, i) => ({id: 'r' + i, learning: false, acts: [{d: 130}, {d: 70}]}));
+  await seed(db, [...yes, ...noMkt, ...noKey, ...noRem]);
+  const r = await winbackReport({db: async () => db, repo, now}), nh = yes.filter(m => inHoldout(m.id)).length;
+  ok(r.counts.eligible.value === 100 && r.items.length === 100 && r.items.every(x => x.id.startsWith('y')), 'learners with reminders on and offers off (7), offers never chosen (5) or reminders off (6) are left out of the 100');
+  ok(r.counts.optedOut.value === 18 && r.counts.optedOut.suppressed === false, 'the left-out count is 18 (7 + 5 + 6), from SQL');
+  ok(nh >= 5 && r.counts.holdout.value === nh && r.counts.contactable.value === 100 - nh && r.counts.holdout.value + r.counts.contactable.value === r.counts.eligible.value && r.items.length === r.counts.eligible.value, `counts match the list: eligible 100 = holdout ${nh} + contactable ${100 - nh} = rows listed`);
+  await db.close();
+}
+
 console.log('-- draft and approval (live server)');
 const dir = await mkdtemp(join(tmpdir(), 'usam-winback-'));
 const port = await freePort(), o = `http://127.0.0.1:${port}`, PW = rnd(), RUN = 'wb' + Date.now();
-const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd()};
+const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd(), PGLITE_DATA_DIR: join(dir, 'pglite')};
 for (const k of PROVIDER_SECRETS) delete env[k];
+{
+  // six consenting candidates (and two that said no) in the server's own database, dated from the real clock
+  const sdb = await createDb({databaseUrl: '', dataDir: join(dir, 'pglite')});
+  await seed(sdb, [...Array.from({length: 6}, (_, i) => ({id: 'live' + i, acts: [{d: 120}, {d: 75 - i}]})), {id: 'livenomkt', marketing: false, acts: [{d: 120}, {d: 70}]}, {id: 'liveoff', learning: false, acts: [{d: 120}, {d: 70}]}], Date.now());
+  await sdb.close();
+}
 let child;
 const call = async (path, {method = 'GET', body, cookie} = {}) => { const r = await fetch(o + '/api' + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined}); let data = {}; try { data = await r.json(); } catch {} return {status: r.status, data, cookie: (r.headers.get('set-cookie') || '').split(';')[0]}; };
 const cli = (args, extra) => new Promise(r => { const p = spawn(process.execPath, args, {env: {...env, ...extra}, stdio: 'ignore'}); p.on('exit', r); });
@@ -115,7 +146,16 @@ try {
     s[role] = await login(`${role}-${RUN}@example.com`);
   }
   const view = await call('/admin/winback', {cookie: s.viewer});
-  ok(view.status === 200 && view.data.sendingEnabled === false && view.data.counts.eligible.value === 0, 'viewer (users.read) sees the list; sending is off');
+  ok(view.status === 200 && view.data.sendingEnabled === false && view.data.counts.eligible.value === 6 && view.data.items.length === 6 && !view.data.items.some(x => x.id === 'livenomkt' || x.id === 'liveoff'), 'viewer (users.read) sees the list of the 6 consenting learners; sending is off');
+  // every read of the list is audited: who, role, eligible count, list length, cut flag, and no learner id
+  const auditRows = async () => (await call('/admin/audit?pageSize=100', {cookie: owner})).data.items.filter(e => e.event === 'winback_list_viewed');
+  const a1 = await auditRows();
+  await call('/admin/winback', {cookie: s.admin});
+  const a2 = await auditRows();
+  const first = a1.find(e => e.actor?.role === 'viewer'), second = a2.find(e => e.actor?.role === 'admin');
+  ok(a1.length === 1 && a2.length === 2 && first.actor.id && first.meta.eligible === 6 && first.meta.eligibleHidden === false && first.meta.listLength === 6 && first.meta.truncated === false && second?.actor.id !== first.actor.id, 'each GET writes one audit row: admin id, role, eligible 6, list length 6, not cut (the second read by another admin is a second row)');
+  ok(!/live\d|livenomkt|liveoff|Learner /.test(JSON.stringify(a2)) && !/@example\.com/.test(JSON.stringify(a2.map(e => ({actor: e.actor, target: e.target, meta: e.meta})))) && Object.keys(first.meta).sort().join() === 'eligible,eligibleHidden,listLength,truncated', 'the audit rows hold no learner id, name or email (meta is only the four counts and flags)');
+  ok((await call('/admin/winback', {cookie: owner})).status === 200 && (await auditRows()).length === 3, 'the owner read is the third row');
   const DRAFT = 'اشتقنا لك في USAM Language! مواقفك المحفوظة تنتظرك، ارجع لدرس قصير اليوم.';
   ok((await call('/admin/winback/draft', {method: 'PUT', cookie: s.viewer, body: {text: DRAFT, reason: 'viewer try'}})).data.error === DENIED_MESSAGE, 'viewer cannot edit the draft (users.write)');
   const noReason = await call('/admin/winback/draft', {method: 'PUT', cookie: owner, body: {text: DRAFT}});
@@ -151,12 +191,14 @@ finally {
 
 console.log('-- screen');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8'), wb = await readFile(new URL('../client/src/AdminWinback.jsx', import.meta.url), 'utf8');
-ok(/\{id: 'winback', label: 'استعادة المتعلمين', icon: WinbackIcon, perm: 'users\.read'\}/.test(jsx) && /current === 'winback' \? <WinbackScreen/.test(jsx), 'the console has a win-back section (users.read)');
+ok(ADMIN_TABS.some(t => t.id === 'winback' && t.label === 'استعادة المتعلمين' && t.perm === 'users.read') && /current === 'winback' \? <WinbackScreen/.test(jsx), 'the console has a win-back section (users.read)');
 ok(/الإرسال متوقف/.test(wb) && !/إرسال الآن|أرسل الآن|winback\/send/.test(wb) && /<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(wb) && /'<5'/.test(wb), 'the screen says sending is off, has no send button, shows an error on failure and "<5" for small counts');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Win-back list and draft \(ADM-19\)/.test(doc), 'docs/ADMIN_OPERATIONS.md documents it');
 ok(/2 different days in total \(the last active day counts as one/.test(doc) && /يومين مختلفين على الأقل إجمالًا \(يوم آخر نشاط يُحسب منهما\)/.test(wb) && /email verified/.test(doc) && /والبريد مؤكد/.test(wb), 'one meaning everywhere: the docs and the screen say 2 days in total (the last counts) and email verified');
-ok(/A future send PR must re-check every rule at send time/.test(doc), 'the docs say a future send must re-check every rule at send time');
+ok(/A future send PR must re-check every rule at send time/.test(doc) && /offers-and-news choice still a yes/.test(doc), 'the docs say a future send must re-check every rule at send time, including the offers-and-news choice');
+ok(/explicit\s+yes to the account choice «العروض والأخبار»/.test(doc) && /`winback_list_viewed` row per `GET \/api\/admin\/winback`/.test(doc), 'the docs say who is in (an explicit yes to offers and news) and that each read of the list is audited');
+ok(/وموافقة صريحة من المتعلم على «العروض والأخبار» \(الخيار مغلق افتراضيًا\)/.test(wb) && /مستبعدون: أوقفوا التذكيرات أو لم يوافقوا على العروض والأخبار/.test(wb), 'the screen text says reminders on and an explicit yes to offers and news, and what "left out" means');
 ok((jsx.match(/^export \{adminApi, useAction, Table, Notice, Badge, fmtDate\};$/gm) || []).length === 1, 'Admin.jsx has exactly one shared export line (the same text as the inbox branch, so a merge keeps one)');
 
 if (failures) { console.error(`\nWin-back tests FAILED (${failures}).`); process.exit(1); }
