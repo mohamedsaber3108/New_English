@@ -6,33 +6,34 @@
 export const WAIT_HOURS = 48, BACKUP_MAX_AGE_HOURS = 26;
 
 // perm: who sees the notification (the permission of the section it links to); a list means any of them.
+// actPerm: who may acknowledge or snooze it, the write permission of the thing it is about.
 export const ALERT_RULES = [
-  {id: 'backup', severity: 'high', perm: 'dashboard.read', link: 'overview',
+  {id: 'backup', severity: 'high', perm: 'dashboard.read', actPerm: 'admins.write', link: 'overview',
     title: 'النسخ الاحتياطي يحتاج متابعة',
     what: 'حالة النسخ الاحتياطي التي يكتبها scripts/backup.sh.',
     when: `لا يوجد تقرير نسخ، أو فشلت آخر محاولة، أو مرت أكثر من ${BACKUP_MAX_AGE_HOURS} ساعة على آخر نسخة ناجحة.`,
     impact: 'إذا تعطل الخادم قد تضيع بيانات المتعلمين والطلبات منذ آخر نسخة.'},
-  {id: 'config', severity: 'medium', perm: 'dashboard.read', link: 'overview',
+  {id: 'config', severity: 'medium', perm: 'dashboard.read', actPerm: 'admins.write', link: 'overview',
     title: 'إعدادات الخادم تحتاج مراجعة',
     what: 'تنبيهات إعداد بيئة التشغيل (بدون أي قيمة سرية).',
     when: 'يوجد تنبيه إعداد واحد أو أكثر.',
     impact: 'قد تعمل خاصية بشكل غير آمن أو لا تعمل قبل الإطلاق.'},
-  {id: 'ai_off', severity: 'medium', perm: 'dashboard.read', link: 'ai',
+  {id: 'ai_off', severity: 'medium', perm: 'dashboard.read', actPerm: 'ai.write', link: 'ai',
     title: 'الذكاء الاصطناعي المباشر موقوف',
     what: 'مفتاح إيقاف الذكاء الاصطناعي المباشر.',
     when: 'المفتاح على وضع الإيقاف.',
     impact: 'المدرب يرد برسالة توقف مؤقت والمشاهد تعمل بالوضع الموجّه لكل المتعلمين.'},
-  {id: 'approvals', severity: 'medium', perm: ['orders.write', 'admins.write'], link: 'approvals',
+  {id: 'approvals', severity: 'medium', perm: ['orders.write', 'admins.write'], actPerm: ['orders.write', 'admins.write'], link: 'approvals',
     title: 'طلبات موافقة تنتظر مشرفًا ثانيًا',
     what: 'طلبات الاسترداد وتغييرات المشرفين التي تحتاج موافقة ثانية.',
     when: 'يوجد طلب موافقة معلق لم تنته مدته (٢٤ ساعة).',
     impact: 'الطلب لا يُنفذ حتى يوافق عليه مشرف آخر، وينتهي إن لم يُقرر خلال ٢٤ ساعة.'},
-  {id: 'orders_waiting', severity: 'medium', perm: 'orders.read', link: 'orders',
+  {id: 'orders_waiting', severity: 'medium', perm: 'orders.read', actPerm: 'orders.write', link: 'orders',
     title: 'طلبات اشتراك تنتظر التواصل',
     what: 'طلبات الاشتراك بحالة «بانتظار تأكيد الدفع».',
     when: `طلب واحد أو أكثر ينتظر منذ أكثر من ${WAIT_HOURS} ساعة.`,
     impact: 'متعلم طلب الاشتراك ولم يُفعّل بعد، وقد يترك المنصة.'},
-  {id: 'tickets_waiting', severity: 'low', perm: 'support.read', link: 'support',
+  {id: 'tickets_waiting', severity: 'low', perm: 'support.read', actPerm: 'support.write', link: 'support',
     title: 'تذاكر دعم مفتوحة منذ مدة',
     what: 'تذاكر الدعم المفتوحة أو قيد المتابعة.',
     when: `تذكرة واحدة أو أكثر مفتوحة منذ أكثر من ${WAIT_HOURS} ساعة.`,
@@ -40,6 +41,9 @@ export const ALERT_RULES = [
 ];
 export const RULE_IDS = ALERT_RULES.map(r => r.id);
 export const canSeeRule = (rule, can) => [].concat(rule.perm).some(p => can(p));
+export const canActOnRule = (rule, can) => [].concat(rule.actPerm).some(p => can(p));
+// Approval kinds and the permission that decides each (as the approvals screen: server/admin.js APPROVAL_PERM).
+export const APPROVAL_KIND_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
 
 // The count each rule finds now (0 = condition clear). Reads only numbers and states, never personal data.
 export async function evaluateRules({q, repo, readBackupStatus, configFindings, aiSwitch, now = Date.now()}) {
@@ -47,9 +51,10 @@ export async function evaluateRules({q, repo, readBackupStatus, configFindings, 
   const b = await readBackupStatus();
   const lastOk = b.lastBackup?.result !== 'failed' && b.lastBackup?.at ? Date.parse(b.lastBackup.at) : 0;
   const backupBad = !b.configured || !!b.problem || b.lastAttempt?.result === 'failed' || now - lastOk > BACKUP_MAX_AGE_HOURS * 3600000;
-  const live = aiSwitch ? await aiSwitch.state() : {off: false};
+  const live = aiSwitch ? await aiSwitch.state(q) : {off: false}; // through q: inside the inbox transaction, a second handle would wait on it
+  const approvals = Object.values(counts.approvalsByKind).reduce((a, n) => a + n, 0);
   return {backup: backupBad ? 1 : 0, config: (configFindings() || []).length, ai_off: live.off ? 1 : 0,
-    approvals: counts.approvals, orders_waiting: counts.ordersWaiting, tickets_waiting: counts.ticketsWaiting};
+    approvals, orders_waiting: counts.ordersWaiting, tickets_waiting: counts.ticketsWaiting, approvalsByKind: counts.approvalsByKind};
 }
 
 // Snooze lengths the console offers; the server refuses anything else.

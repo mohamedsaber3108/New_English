@@ -23,13 +23,17 @@ ok(RULE_IDS.join() === 'backup,config,ai_off,approvals,orders_waiting,tickets_wa
 ok(ALERT_RULES.every(r => r.title && r.what && r.when && r.impact && ['high', 'medium', 'low'].includes(r.severity) && ADMIN_MODULES.some(m => m.id === r.link)), 'every rule has what, when, impact, a severity and a link to a console section');
 ok(ALERT_RULES.every(r => [].concat(r.perm).every(p => [].concat(ADMIN_MODULES.find(m => m.id === r.link).perm).includes(p))), 'a rule is shown to the roles that may open its linked section');
 ok(ALERT_RULES.every(r => !/[@{}$]|\d{5,}/.test(r.title)), 'titles are fixed text: no placeholder, email or long number');
+const ACT = {backup: 'admins.write', config: 'admins.write', ai_off: 'ai.write', approvals: 'orders.write,admins.write', orders_waiting: 'orders.write', tickets_waiting: 'support.write'};
+ok(ALERT_RULES.every(r => [].concat(r.actPerm).join() === ACT[r.id]), 'acting needs the write permission of each rule (admins.write, ai.write, orders.write, support.write; approvals as its screen)');
+const adminSrc = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
+ok(/pg_advisory_xact_lock\(\$1\)', \[INBOX_LOCK\]/.test(adminSrc) && /\.tx\(async q => \{\s*await q\.query\('SELECT pg_advisory_xact_lock/.test(adminSrc), 'rule evaluation runs in one transaction behind an advisory lock');
 ok(canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('support', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('finance', p)) && canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('finance', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('viewer', p)), 'who sees what: support sees tickets, finance does not; finance sees approvals, viewer does not');
 const alerts = await readFile(new URL('../server/alerts.js', import.meta.url), 'utf8'), inbox = await readFile(new URL('../client/src/AdminInbox.jsx', import.meta.url), 'utf8');
 ok(!/fetch\(|resend|sendMail|whatsapp|twilio|smtp/i.test(alerts.replace(/^\/\/.*$/gm, '')) && !/whatsapp|mailto:/i.test(inbox.replace(/^\/\/.*$/gm, '')), 'in-app only: the rules and the screen send nothing outside (no email, WhatsApp or HTTP call)');
 
 console.log('-- evaluation');
 {
-  const fakeRepo = {alertCounts: async () => ({approvals: 2, ordersWaiting: 0, ticketsWaiting: 3})};
+  const fakeRepo = {alertCounts: async () => ({approvalsByKind: {refund: 1, admin_update: 1}, ordersWaiting: 0, ticketsWaiting: 3})};
   const now = Date.parse('2026-12-01T10:00:00Z'), fresh = {configured: true, lastBackup: {at: '2026-12-01T03:00:00Z', result: 'ok'}, lastAttempt: {at: '2026-12-01T03:00:00Z', result: 'ok'}};
   const ev = (b, extra = {}) => evaluateRules({q: {}, repo: fakeRepo, readBackupStatus: async () => b, configFindings: () => [], aiSwitch: null, now, ...extra});
   const good = await ev(fresh);
@@ -73,6 +77,9 @@ const LEARNER = {name: 'Private Learner Name', email: `private-${RUN}@example.co
   await db.tx(q => repo.users.create(q, {id: 'lu1', email: LEARNER.email, name: LEARNER.name, password: 'x'}));
   await repo.orders.create(db, {reference: LEARNER.ref, userId: 'lu1', language: 'English', plan: 'plus', term: 'monthly', amount: 450, status: 'pending_contact', createdAt: old});
   await repo.tickets.create(db, {reference: 'T-PRIVATE', userId: 'lu1', category: 'payment', subject: LEARNER.subject, message: 'please help me', status: 'open', createdAt: old, updatedAt: old});
+  // one pending approval of each kind: a refund (orders.write decides) and an admin change (admins.write decides)
+  await repo.approvals.create(db, {id: 'ap-refund', kind: 'refund', target: LEARNER.ref, payload: {}, reason: 'refund test', requestedBy: 'someone', requestedAt: Date.now()});
+  await repo.approvals.create(db, {id: 'ap-admin', kind: 'admin_update', target: 'some-admin', payload: {role: 'viewer'}, reason: 'role test', requestedBy: 'someone', requestedAt: Date.now()});
   await db.close();
 }
 let child;
@@ -92,12 +99,23 @@ try {
   }
   const inboxOf = async cookie => (await call('/admin/notifications', {cookie})).data;
   const ob = await inboxOf(owner), item = (d, rule) => d.items?.find(n => n.rule === rule);
-  ok(item(ob, 'backup')?.state === 'open' && item(ob, 'orders_waiting')?.count === 1 && item(ob, 'tickets_waiting')?.count === 1 && !item(ob, 'approvals'), 'owner: backup (no report), 1 waiting order and 1 old ticket are raised; nothing for approvals');
+  ok(item(ob, 'backup')?.state === 'open' && item(ob, 'orders_waiting')?.count === 1 && item(ob, 'tickets_waiting')?.count === 1, 'owner: backup (no report), 1 waiting order and 1 old ticket are raised');
+  ok(item(ob, 'approvals')?.count === 2, `owner (decides both kinds): approvals counts 2 (got ${item(ob, 'approvals')?.count})`);
   ok(ob.items.every(n => n.title && n.impact && n.link && n.firstSeenAt) && ob.rules.length === ALERT_RULES.length && ob.rules.every(r => r.what && r.when), 'each notification has what, since when, impact and a link; the rule view lists every rule for the owner');
   const text = JSON.stringify(ob);
   ok(![LEARNER.name, LEARNER.email, LEARNER.ref, LEARNER.subject, 'T-PRIVATE', 'please help me'].some(x => text.includes(x)), 'no personal data in the inbox (no learner name, email, order reference or ticket text)');
   const fin = await inboxOf(s.finance), sup = await inboxOf(s.support);
   ok(!item(fin, 'tickets_waiting') && !!item(fin, 'orders_waiting') && !!item(sup, 'tickets_waiting') && !fin.rules.some(r => r.id === 'tickets_waiting') && !sup.rules.some(r => r.id === 'approvals'), 'each role sees only the rules of sections it may open (finance: no tickets; support: no approvals)');
+  ok(item(fin, 'approvals')?.count === 1 && !item(sup, 'approvals'), 'approvals follow the kinds a role can decide: finance (refunds only) counts 1, support sees none');
+  ok(item(sup, 'tickets_waiting').canAct === true && item(sup, 'orders_waiting')?.canAct === false && item(sup, 'backup').canAct === false && item(ob, 'backup').canAct === true, 'canAct: support may act on tickets (support.write), not on orders (no orders.write) or backup (no admins.write)');
+  const supOrder = await call(`/admin/notifications/${item(sup, 'orders_waiting').id}/ack`, {method: 'POST', cookie: s.support, body: {reason: 'only reading'}});
+  const supBackup = await call(`/admin/notifications/${item(sup, 'backup').id}/snooze`, {method: 'POST', cookie: s.support, body: {hours: 1, reason: 'only reading'}});
+  ok(supOrder.status === 403 && supBackup.status === 403 && supOrder.data.error === DENIED_MESSAGE, 'seeing is not acting: support gets 403 on the orders and backup alerts');
+
+  // several consoles open the inbox at once: one transaction each, serialized by an advisory lock
+  const parallel = await Promise.all([owner, owner, s.support, s.finance, owner, s.support].map(c => call('/admin/notifications', {cookie: c})));
+  const ownerAfter = await inboxOf(owner);
+  ok(parallel.every(r => r.status === 200) && RULE_IDS.every(id => ownerAfter.items.filter(n => n.rule === id).length <= 1) && ownerAfter.items.find(n => n.rule === 'backup').id === item(ob, 'backup').id, 'six inboxes opened at once: all 200, still one notification per rule (same id)');
 
   // acknowledge and snooze: reason, audit, role
   const ticket = item(ob, 'tickets_waiting'), backup = item(ob, 'backup');

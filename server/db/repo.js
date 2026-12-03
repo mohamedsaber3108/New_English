@@ -429,10 +429,11 @@ export const notifications = {
 // Counts the alert rules read (numbers only). olderThan: ISO time; approvalsSince: epoch ms (pending requests expire).
 export async function alertCounts(q, {olderThan, approvalsSince}) {
   const r = (await q.query(`SELECT
-    (SELECT count(*) FROM admin_approvals WHERE status = 'pending' AND requested_at >= $2) AS approvals,
     (SELECT count(*) FROM orders WHERE status = 'pending_contact' AND created_at < $1) AS orders_waiting,
-    (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'in_progress') AND created_at < $1) AS tickets_waiting`, [olderThan, approvalsSince])).rows[0];
-  return {approvals: Number(r.approvals), ordersWaiting: Number(r.orders_waiting), ticketsWaiting: Number(r.tickets_waiting)};
+    (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'in_progress') AND created_at < $1) AS tickets_waiting`, [olderThan])).rows[0];
+  // pending approvals per kind, so each role is shown only the kinds it can decide
+  const kinds = (await q.query("SELECT kind, count(*) AS n FROM admin_approvals WHERE status = 'pending' AND requested_at >= $1 GROUP BY kind", [approvalsSince])).rows;
+  return {approvalsByKind: Object.fromEntries(kinds.map(k => [k.kind, Number(k.n)])), ordersWaiting: Number(r.orders_waiting), ticketsWaiting: Number(r.tickets_waiting)};
 }
 
 // ---------------------------------------------------------------- analytics + meta + aggregates

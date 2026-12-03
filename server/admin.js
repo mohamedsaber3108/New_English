@@ -23,7 +23,8 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
-import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, evaluateRules} from './alerts.js';
+import {ALERT_RULES, SNOOZE_HOURS, APPROVAL_KIND_PERM, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
+const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -427,14 +428,23 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   const stateOf = (n, now) => n.resolvedAt ? 'resolved' : n.snoozedUntil && Date.parse(n.snoozedUntil) > now ? 'snoozed' : n.ackedAt ? 'acknowledged' : 'open';
   router.get('/admin/notifications', requireAdmin('dashboard.read'), async (req, res) => {
     try {
-      const d = await db(), now = Date.now(), at = new Date(now).toISOString();
-      const counts = await evaluateRules({q: d, repo, readBackupStatus, configFindings, aiSwitch, now});
-      for (const r of ALERT_RULES) {
-        if (counts[r.id] > 0) await repo.notifications.raise(d, {id: randomUUID(), rule: r.id, severity: r.severity, count: counts[r.id], at});
-        else await repo.notifications.resolve(d, r.id, at);
-      }
-      const rules = visibleRules(req.admin.role), byId = Object.fromEntries(rules.map(r => [r.id, r]));
-      const items = (await repo.notifications.list(d, {rules: rules.map(r => r.id)})).map(n => ({...n, state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link}));
+      const now = Date.now(), at = new Date(now).toISOString(), role = req.admin.role;
+      // One transaction, serialized by an advisory lock, so two consoles opening the inbox at once (one or several
+      // instances) never interleave a raise with a resolve.
+      const {counts, rows} = await (await db()).tx(async q => {
+        await q.query('SELECT pg_advisory_xact_lock($1)', [INBOX_LOCK]);
+        const c = await evaluateRules({q, repo, readBackupStatus, configFindings, aiSwitch, now});
+        for (const r of ALERT_RULES) {
+          if (c[r.id] > 0) await repo.notifications.raise(q, {id: randomUUID(), rule: r.id, severity: r.severity, count: c[r.id], at});
+          else await repo.notifications.resolve(q, r.id, at);
+        }
+        return {counts: c, rows: await repo.notifications.list(q, {rules: visibleRules(role).map(r => r.id)})};
+      });
+      const rules = visibleRules(role), byId = Object.fromEntries(rules.map(r => [r.id, r]));
+      // approvals: only the kinds this role can decide are counted (as the approvals screen shows them)
+      const myApprovals = Object.entries(counts.approvalsByKind || {}).filter(([k]) => Object.hasOwn(APPROVAL_KIND_PERM, k) && can(role, APPROVAL_KIND_PERM[k])).reduce((a, [, n]) => a + n, 0);
+      const items = rows.map(n => ({...n, ...(n.rule === 'approvals' && !n.resolvedAt && {count: myApprovals}), state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link, canAct: canActOnRule(byId[n.rule], p => can(role, p))}))
+        .filter(n => !(n.rule === 'approvals' && !n.resolvedAt && n.count === 0));
       res.json({items, open: items.filter(n => n.state === 'open').length, rules, snoozeHours: SNOOZE_HOURS});
     } catch (e) { fail(res, e); }
   });
@@ -444,7 +454,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         const n = await repo.notifications.byId(q, String(req.params.id).slice(0, 64), {lock: true});
         const rule = n && ALERT_RULES.find(r => r.id === n.rule);
         if (!rule) throw httpError(404, 'Notification not found.');
-        if (!canSeeRule(rule, p => can(req.admin.role, p))) throw httpError(403, DENIED_MESSAGE);
+        // acting needs the write permission of what the alert is about (actPerm), not only seeing it
+        if (!canSeeRule(rule, p => can(req.admin.role, p)) || !canActOnRule(rule, p => can(req.admin.role, p))) throw httpError(403, DENIED_MESSAGE);
         const reason = reasonOf(req), meta = await apply(q, n, req, reason);
         await audit(q, {event, actor: actorOf(req), target: {type: 'notification', id: n.id}, meta: {rule: n.rule, reason, ...meta}});
         return repo.notifications.byId(q, n.id);

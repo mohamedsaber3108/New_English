@@ -38,8 +38,8 @@ export function InboxScreen({onAuthLost, openTab}) {
         {key: 'state', label: 'الحالة', render: n => <><Badge tone={STATE[n.state][0]}>{STATE[n.state][1]}</Badge>{n.state === 'snoozed' && <><br/><small>حتى {fmtDate(n.snoozedUntil)}</small></>}{(n.ackReason || n.snoozeReason) && <><br/><small><bdi>{n.state === 'snoozed' ? n.snoozeReason : n.ackReason}</bdi></small></>}</>},
         {key: 'act', label: 'إجراء', render: n => <div className="ad-row">
           <button type="button" className="ad-btn" onClick={() => openTab(n.link)}>افتح {SECTION[n.link] || n.link}</button>
-          {n.state !== 'resolved' && n.state !== 'acknowledged' && <button type="button" className="ad-btn" disabled={act.busy} onClick={() => run(n, 'ack')}>تمت المتابعة</button>}
-          {n.state !== 'resolved' && <button type="button" className="ad-btn" disabled={act.busy} onClick={() => run(n, 'snooze')}>أجّل</button>}
+          {n.canAct && n.state !== 'resolved' && n.state !== 'acknowledged' && <button type="button" className="ad-btn" disabled={act.busy} onClick={() => run(n, 'ack')}>تمت المتابعة</button>}
+          {n.canAct && n.state !== 'resolved' && <button type="button" className="ad-btn" disabled={act.busy} onClick={() => run(n, 'snooze')}>أجّل</button>}
         </div>}]}/>
     </div>
     <div className="x-card"><h2>قواعد التنبيه</h2>

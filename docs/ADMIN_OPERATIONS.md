@@ -155,8 +155,16 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 
 - Titles and details are fixed text plus a count: never a name, email, phone, order reference or message.
 - **تمت المتابعة** (acknowledge, `POST .../:id/ack`) and **أجّل** (snooze 1, 4, 24 or 72 h, `POST .../:id/snooze`)
-  need a reason and are audited (`notification_acknowledged`, `notification_snoozed`). Only a role that may open the
-  linked section can act on a notification (others get 403).
+  need a reason and are audited (`notification_acknowledged`, `notification_snoozed`). Seeing an alert is not enough
+  to act on it: acting needs the write permission of what it is about (`actPerm`): `admins.write` for backup and
+  config, `ai.write` for ai_off, `orders.write` for waiting orders, `support.write` for old tickets, and for approvals
+  the same as the approvals screen (`orders.write` or `admins.write`). Others get 403 and see no buttons.
+- The approvals count follows the kinds a role can decide (refunds: `orders.write`; administrator changes:
+  `admins.write`), as the approvals screen does; a role with none of them pending sees no approvals alert.
+- Opening the inbox evaluates every rule in one transaction behind an advisory lock (`pg_advisory_xact_lock`), so two
+  consoles or instances opening it at once never interleave a raise with a resolve.
+- The migration runner records migrations by file name, not by the highest number, so `008_price_book.sql` still
+  applies if `009_admin_notifications.sql` is already live.
 - Table `admin_notifications` (migration `009_admin_notifications.sql`, rollback in `migrations-down/`: roll the app
   back first; the audit log keeps every acknowledge and snooze).
 
