@@ -1,0 +1,109 @@
+// ADM-11: event catalog and metric dictionary on /api/events. Covers: only catalog meta keys in fixed shapes are kept
+// (no password or message text is stored), the path loses its query string, live / test / demo traffic, analytics
+// consent (none -> nothing stored), the consent event has no user id, migration 007 and its down file, GET catalog,
+// and the browser helper sends nothing without consent.
+import {spawn} from 'node:child_process';
+import {mkdtemp, rm, readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {freePort, stopServer} from './helpers.mjs';
+import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from '../server/events.js';
+import {hasAnalyticsConsent, track, CONSENT_KEY} from '../client/src/analytics.js';
+import {createDb} from '../server/db/index.js';
+
+let failures = 0;
+const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = () => randomBytes(32).toString('hex'); // generated per run, never a literal (secret scan)
+const noRetry = {recursive: true, force: true, maxRetries: 5, retryDelay: 200};
+
+// ---------------------------------------------------------------- catalog, meta, path, traffic
+console.log('-- catalog and cleaning');
+ok(METRIC_DICTIONARY.every(m => Object.hasOwn(EVENT_CATALOG, m.event)), 'every metric reads a catalog event');
+ok(Object.values(EVENT_CATALOG).every(e => e.description && Object.values(e.meta).every(f => typeof f === 'function')), 'every catalog event has a description and fixed-shape meta checks');
+const SECRET = 'P@ss word 123!';
+ok(JSON.stringify(cleanMeta('cta', {id: 'start-trial', password: SECRET, message: 'hello coach'})) === '{"id":"start-trial"}', 'cleanMeta keeps only catalog keys (password and message dropped)');
+ok(JSON.stringify(cleanMeta('cta', {id: SECRET})) === '{}', 'free text does not fit the id shape, so it is dropped');
+ok(JSON.stringify(cleanMeta('lesson_complete', {activity: 'a1', xp: 30})) === '{"activity":"a1","xp":30}' && JSON.stringify(cleanMeta('lesson_complete', {xp: '30'})) === '{}' && JSON.stringify(cleanMeta('lesson_complete', {xp: -1})) === '{}', 'numbers must be small whole numbers');
+ok(JSON.stringify(cleanMeta('checkout_start', {plan: 'plus', term: 'forever'})) === '{"plan":"plus"}', 'list values outside the list are dropped');
+ok(JSON.stringify(cleanMeta('page_view', {any: 'x'})) === '{}' && JSON.stringify(cleanMeta('cta', ['x'])) === '{}' && JSON.stringify(cleanMeta('constructor', {id: 'x'})) === '{}', 'page_view keeps no meta; arrays and non-catalog names keep nothing');
+ok(cleanPath('/home?token=abc') === '/home' && cleanPath('/#reset-password/abc?x=1') === '/#reset-password' && cleanPath('') === '/' && cleanPath(undefined) === '/', 'cleanPath drops the query string and everything after the first hash segment');
+ok(cleanPath('/a b<script>') === null && cleanPath('/' + 'x'.repeat(200)) === null, 'cleanPath refuses odd characters and long paths (stored as null)');
+const req = (h = {}, body = {}) => ({get: k => h[k.toLowerCase()], body});
+ok(trafficOf(req(), {NODE_ENV: 'test'}) === 'test' && trafficOf(req({'x-usam-traffic': 'demo'}), {}) === 'test', 'any server that is not production marks traffic test');
+ok(trafficOf(req({'x-usam-traffic': 'demo'}), {NODE_ENV: 'production'}) === 'demo' && trafficOf(req({}, {traffic: 'demo'}), {NODE_ENV: 'production'}) === 'demo', 'production: header X-Usam-Traffic: demo or body.traffic demo marks demo');
+ok(trafficOf(req(), {NODE_ENV: 'production'}) === 'live' && trafficOf(req({'x-usam-traffic': 'other'}), {NODE_ENV: 'production'}) === 'live', 'production: everything else is live');
+
+// ---------------------------------------------------------------- browser helper
+console.log('-- browser helper');
+const store = v => ({getItem: k => (k === CONSENT_KEY ? v : null)});
+const sent = [];
+const fetchFn = (url, init) => { sent.push({url, body: JSON.parse(init.body)}); return Promise.resolve({}); };
+ok(!hasAnalyticsConsent(store(null)) && !hasAnalyticsConsent(store('necessary')) && !hasAnalyticsConsent(store('{"necessary":true,"analytics":false}')) && hasAnalyticsConsent(store('analytics')), 'consent is only the banner choice "analytics"');
+ok(track('cta', {id: 'x'}, {storage: store('necessary'), fetchFn, path: '/'}) === null && sent.length === 0, 'track() sends nothing without analytics consent');
+await track('cta', {id: 'x'}, {storage: store('analytics'), fetchFn, path: '/home'});
+ok(sent.length === 1 && sent[0].url === '/api/events' && sent[0].body.consent === 'analytics' && sent[0].body.name === 'cta', "track() with consent posts to /api/events with consent: 'analytics'");
+
+// ---------------------------------------------------------------- migration 007 and its down file
+console.log('-- migration 007');
+{
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  ok(db.applied.includes('007_event_traffic.sql'), 'migration 007 is applied');
+  await db.query("INSERT INTO analytics_events (id, name, path, meta, at) VALUES ('e1', 'page_view', '/', '{}'::jsonb, now())");
+  ok((await db.query("SELECT traffic FROM analytics_events WHERE id = 'e1'")).rows[0]?.traffic === 'live', 'existing rows (no traffic given) are live');
+  let refused = false;
+  try { await db.query("INSERT INTO analytics_events (id, name, path, meta, at, traffic) VALUES ('e2', 'page_view', '/', '{}'::jsonb, now(), 'other')"); } catch { refused = true; }
+  ok(refused, 'traffic outside live / test / demo is refused');
+  await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/007_event_traffic.down.sql', import.meta.url), 'utf8')));
+  ok((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'analytics_events' AND column_name = 'traffic'")).rows.length === 0 && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '007_event_traffic.sql'")).rows.length === 0, 'the down file drops the column and the migration record');
+  ok((await db.query("SELECT 1 FROM analytics_events WHERE id = 'e1'")).rows.length === 1, 'the down file keeps the events');
+  await db.close();
+}
+
+// ---------------------------------------------------------------- live server
+console.log('-- POST /api/events');
+const dir = await mkdtemp(join(tmpdir(), 'usam-events-'));
+const port = await freePort(), o = `http://127.0.0.1:${port}`;
+const RUN = 'ev' + Date.now(), PW = rnd(), DATA = join(dir, 'pglite');
+const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', PGLITE_DATA_DIR: DATA, CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd()};
+let child;
+const call = async (path, {method = 'GET', body, cookie} = {}) => { const r = await fetch(o + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined}); let data = {}; try { data = await r.json(); } catch {} return {status: r.status, data, cookie: (r.headers.get('set-cookie') || '').split(';')[0]}; };
+try {
+  child = spawn(process.execPath, ['server/index.js'], {env, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
+  for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
+  const reg = await call('/api/customer/register', {method: 'POST', body: {name: 'Event Tester', email: `events-${RUN}@example.com`, phone: '01000000000', password: PW}});
+  ok(reg.status < 300 && !!reg.cookie, 'a learner is signed in');
+  const cat = await call('/api/events/catalog');
+  ok(cat.status === 200 && JSON.stringify(Object.keys(cat.data.events)) === JSON.stringify(Object.keys(EVENT_CATALOG)) && cat.data.metrics.length === METRIC_DICTIONARY.length && JSON.stringify(cat.data.traffic) === '["live","test","demo"]', 'GET /api/events/catalog lists the events, the metric dictionary and the traffic kinds');
+  ok((await call('/api/events', {method: 'POST', body: {name: 'constructor', consent: 'analytics'}})).status === 400 && (await call('/api/events', {method: 'POST', body: {name: 'login', consent: 'analytics'}})).status === 400, 'a name outside the catalog is 400');
+  const none = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'cta', meta: {id: 'no-consent'}, path: '/'}});
+  ok(none.status === 202 && none.data.stored === false, 'without consent: 202 {stored:false}');
+  const yes = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'cta', consent: 'analytics', meta: {id: 'start', password: SECRET, message: 'my coach message'}, path: '/home?email=a@b.c'}});
+  ok(yes.status === 202 && yes.data.stored === true, 'with consent: 202 {stored:true}');
+  const choice = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'consent', meta: {choice: 'necessary'}, path: '/'}});
+  ok(choice.data.stored === true, 'the consent event is stored without analytics consent');
+  await stopServer(child); child = null;
+  const db = await createDb({databaseUrl: '', dataDir: DATA});
+  const rows = (await db.query('SELECT name, user_id, path, meta, traffic FROM analytics_events ORDER BY at')).rows;
+  await db.close();
+  const text = JSON.stringify(rows);
+  ok(rows.length === 2 && !rows.some(r => r.meta?.id === 'no-consent'), 'only the 2 allowed events are stored (none without consent)');
+  const cta = rows.find(r => r.name === 'cta'), con = rows.find(r => r.name === 'consent');
+  ok(cta?.user_id === reg.data.user.id && cta.path === '/home' && JSON.stringify(cta.meta) === '{"id":"start"}', 'the cta row has the user id, the path without query and only meta.id');
+  ok(!text.includes(SECRET) && !text.includes('coach message') && !text.includes('@'), 'no password, message text or email is stored');
+  ok(con?.user_id === null && con.meta?.choice === 'necessary', 'the consent row has no user id');
+  ok(rows.every(r => r.traffic === 'test'), 'a non-production server stores test traffic');
+} catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
+finally {
+  if (child) await stopServer(child);
+  await rm(dir, noRetry);
+}
+
+// ---------------------------------------------------------------- docs
+const doc = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
+ok(/ADM-11/.test(doc) && /\/api\/events\/catalog/.test(doc) && /007_event_traffic/.test(doc), 'docs/PRIVACY_RETENTION.md documents the event catalog, the catalog route and migration 007');
+
+if (failures) { console.error(`\nEvent catalog tests FAILED (${failures}).`); process.exit(1); }
+console.log('\nEvent catalog tests passed.');
+process.exit(0);
