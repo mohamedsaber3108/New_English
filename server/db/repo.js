@@ -443,8 +443,9 @@ export async function learningQuality(q, {sinceDay, idleBeforeDay, knownRefs}) {
     WHERE ${CAIRO_DAY('a.created_at')} >= $1 GROUP BY 1`, [sinceDay]);
   // last_reviewed is epoch ms: the period starts at Cairo midnight of sinceDay, with Cairo's own offset that day
   // (summer time included), computed by the database.
-  const errors = await rows(`SELECT word, count(*)::bigint AS learners, sum(lapses)::bigint AS lapses FROM review_cards
-    WHERE lapses >= 2 AND last_reviewed >= (extract(epoch from ($1::date::timestamp AT TIME ZONE 'Africa/Cairo')) * 1000)::bigint GROUP BY word`, [sinceDay]);
+  // grouped by lower(word): 'Luggage' and 'luggage' are one word with one learner count
+  const errors = await rows(`SELECT lower(word) AS word, count(DISTINCT user_id)::bigint AS learners, sum(lapses)::bigint AS lapses FROM review_cards
+    WHERE lapses >= 2 AND last_reviewed >= (extract(epoch from ($1::date::timestamp AT TIME ZONE 'Africa/Cairo')) * 1000)::bigint GROUP BY lower(word)`, [sinceDay]);
   const N = v => Number(v || 0);
   return {
     activeLearners: N(active[0]?.n),

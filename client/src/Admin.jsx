@@ -482,7 +482,7 @@ function LearningQualityScreen({onAuthLost}) {
         {key: 'ref', label: 'الدرس', ltr: true, render: r => r.ref === 'other' ? 'other (أخرى)' : r.ref}, {key: 'learners', label: 'أكملوه', render: r => count(r.learners)},
         {key: 'completionShare', label: 'نسبة الإكمال', render: r => pct(r.completionShare)}, {key: 'stopped', label: 'توقفوا بعده', render: r => r.stopped == null ? '--' : count(r.stopped)},
         {key: 'dropOffShare', label: 'نسبة التوقف', render: r => !d.dropOffAvailable ? '--' : pct(r.dropOffShare)}]}/>
-      {!d.dropOffAvailable && <p><small>التوقف يحتاج فترة {d.idleDays} يومًا أو أكثر، لذلك يظهر «--» في هذه الفترة. اختر ٣٠ أو ٩٠ يومًا.</small></p>}
+      {!d.dropOffAvailable && <p><small>التوقف يحتاج فترة {d.minDropOffDays} يومًا أو أكثر (يوم واحد على الأقل مضى عليه {d.idleDays} يومًا)، لذلك يظهر «--» في هذه الفترة. اختر ٣٠ أو ٩٠ يومًا.</small></p>}
     </div>
     <div className="x-card"><h2>صعوبة أسئلة تقييم البداية</h2>
       <p><small>نسبة الإجابات الصحيحة لكل سؤال في الفترة. كلما قلت النسبة كان السؤال أصعب.</small></p>

@@ -151,7 +151,8 @@ hidden too. A failed query shows an error with a retry, never zeros. Legacy impo
 | repeated errors | review words forgotten 2+ times: learners and lapses per word; a word held by fewer than 5 learners is not named, only counted | `review_cards.lapses` |
 
 A lesson id the app does not know is counted as `other`, never by name. Every known lesson is listed, also one nobody
-finished (0). Drop-off needs 14 idle days inside the period, so for a 7-day period it is `null` and the screen shows
+finished (0). Drop-off needs a day 14 or more days ago inside the period, so it is available for periods of 15 days or
+more; for 7 or 14 days it is `null` and the screen shows
 "--" with a note. A question's correct share is hidden when the right or the wrong answers are 1-4. Repeated errors
 name only words of the app's own vocabulary (the scenario words in `client/src/data.js`); any other word is only
 counted. The review period starts at Cairo midnight with Cairo's offset that day (summer time included), computed in
