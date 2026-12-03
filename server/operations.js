@@ -2,6 +2,8 @@
 // first-party analytics. Admin APIs live in server/admin.js.
 import express from 'express';
 import {randomBytes, randomUUID} from 'node:crypto';
+import {LANDING_KEY, publicView} from './landing.js';
+import {log} from './observability.js';
 
 const token = () => randomBytes(32).toString('hex');
 const html = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -124,6 +126,12 @@ export function operationsRouter(customer) {
     res.json({receipt: {reference: o.reference, status: o.status, language: o.language, plan: o.plan, term: o.term, amount: o.amount, currency: 'EGP', paidAt: o.paidAt, expiresAt: o.expiresAt, customer: {name: req.customer.name, email: req.customer.email}}});
   });
 
+  // ADM-23: the published landing text (server/landing.js). Public, no personal data. {content: null} means "use the built-in text".
+  router.get('/landing-content', async (_req, res) => {
+    // no-store: a restore or a switch back to the built-in text must show at the next visit, not after a browser cache expires
+    try { res.set('Cache-Control', 'no-store').json(publicView(await repo.meta.get(await customer.db(), LANDING_KEY))); }
+    catch (e) { log('error', 'landing content read failed', {code: String(e?.code || e?.name || 'unknown').slice(0, 40)}); res.set('Cache-Control', 'no-store').json({version: null, content: null}); } // never blank the page; log the error code only, no text
+  });
   router.post('/events', async (req, res) => {
     const name = customer.clean(req.body?.name, 60), allowed = ['page_view', 'cta', 'lesson_start', 'lesson_complete', 'checkout_start', 'support_open', 'consent'];
     if (!allowed.includes(name)) return res.status(400).json({error: 'Invalid event'});
