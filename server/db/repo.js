@@ -412,6 +412,23 @@ export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
 };
+// ADM-19 win-back candidates (server/winback.js): active accounts whose last learning activity (legacy imports left
+// out) falls between fromDay and toDay, with activity on at least minDays different days before that, and who did not
+// turn learning reminders off. Deleted accounts have no row, so they never appear. Ids, days and counts only.
+export async function winbackCandidates(q, {fromDay, toDay, minDays, limit = 500}) {
+  return (await q.query(`SELECT u.id, a.last_day, a.activities FROM users u JOIN (
+      SELECT user_id, max(day) AS last_day, count(*) AS activities, count(DISTINCT day) AS days FROM learning_activities WHERE kind <> 'legacy' GROUP BY user_id
+    ) a ON a.user_id = u.id
+    WHERE u.status = 'active' AND (u.preferences->>'learning') IS DISTINCT FROM 'false' AND a.last_day >= $1 AND a.last_day <= $2 AND a.days >= $3
+    ORDER BY a.last_day DESC, u.id LIMIT $4`, [fromDay, toDay, minDays, limit])).rows.map(r => ({id: r.id, lastDay: r.last_day, activities: Number(r.activities)}));
+}
+// Learners who turned learning reminders off and would otherwise be candidates (a count only).
+export async function winbackOptedOut(q, {fromDay, toDay, minDays}) {
+  return Number((await q.query(`SELECT count(*) AS n FROM users u JOIN (
+      SELECT user_id, max(day) AS last_day, count(DISTINCT day) AS days FROM learning_activities WHERE kind <> 'legacy' GROUP BY user_id
+    ) a ON a.user_id = u.id
+    WHERE u.status = 'active' AND (u.preferences->>'learning') = 'false' AND a.last_day >= $1 AND a.last_day <= $2 AND a.days >= $3`, [fromDay, toDay, minDays])).rows[0].n);
+}
 // ADM-10: daily KPI series by Cairo day (the learner day used for streaks and AI caps), from `sinceDay` (YYYY-MM-DD).
 // Returns only days that have rows; the route fills the other days of the period with 0.
 const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;

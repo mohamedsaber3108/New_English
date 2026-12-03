@@ -136,6 +136,23 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Win-back list and draft (ADM-19)
+
+- The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is
+  OFF**: there is no send route and the screen has no send button. Nothing here contacts anyone.
+- Who (`server/winback.js`, `repo.winbackCandidates`): last learning activity 60-90 Cairo days ago (legacy imports left
+  out), active on at least 2 different days before (confirmed activity), learning reminders not turned off by the
+  learner (`preferences.learning`), account active. Deleted accounts have no row, so they never appear. Default taken,
+  owner may change: the 60-90 day window, 2 active days, and using the learning-reminder choice as the opt-out.
+- Holdout: a stable 10% by a hash of the learner id is marked as a comparison group that would get no message.
+- Learners are shown by opaque id, last active day and activity count only. Counts of 1-4 show "<5"; a group under 5
+  shows no list, and when the holdout or the contactable group is 1-4 both are hidden with the per-row flag.
+- Draft: one plain text of 20-1000 characters. Saving needs `users.write` and a reason. Approving needs
+  `users.write`, a recent password re-entry, a reason, the version that was read (else 409), and a different
+  administrator from the one who last edited it. Editing clears the approval. Both are audited
+  (`winback_draft_saved`, `winback_draft_approved`) with the version, length and a hash, not the text. The draft lives in
+  the `meta` table (`winback_draft`), so there is no migration.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,

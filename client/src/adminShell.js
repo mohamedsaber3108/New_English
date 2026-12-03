@@ -4,7 +4,7 @@
 // Sections by job. A section id that is not listed (a screen added later) goes to the last group, so it is never lost.
 export const NAV_GROUPS = [
   {id: 'ops', label: 'التشغيل', ids: ['overview', 'ai']},
-  {id: 'learners', label: 'المتعلمون والمبيعات', ids: ['users', 'orders', 'approvals']},
+  {id: 'learners', label: 'المتعلمون والمبيعات', ids: ['users', 'winback', 'orders', 'approvals']},
   {id: 'contact', label: 'التواصل', ids: ['support', 'leads']},
   {id: 'admin', label: 'الإدارة والأمان', ids: ['audit', 'admins', 'settings']},
 ];

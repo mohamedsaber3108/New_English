@@ -23,6 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -371,6 +372,42 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-19 win-back list and draft (server/winback.js). Sending is OFF and there is no send route. Viewing needs
+  // users.read; saving the draft needs users.write and a reason; approving needs users.write, a step-up, a reason,
+  // the version that was read, and must be a different administrator from the one who last edited it.
+  router.get('/admin/winback', requireAdmin('users.read'), async (_req, res) => {
+    try { res.json(await winbackReport({db, repo})); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/winback/draft', requireAdmin('users.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), text = parseDraft(req.body);
+      const draft = await (await db()).tx(async q => {
+        const before = await repo.meta.get(q, WINBACK_DRAFT_KEY);
+        const next = {text, version: (before?.version || 0) + 1, editedBy: req.admin.id, editedByName: req.admin.name, editedAt: nowIso(), approvedBy: null, approvedByName: null, approvedAt: null};
+        await repo.meta.set(q, WINBACK_DRAFT_KEY, next);
+        await audit(q, {event: 'winback_draft_saved', actor: actorOf(req), target: {type: 'setting', id: WINBACK_DRAFT_KEY}, meta: {reason, version: next.version, length: text.length, hash: draftHash(text), approvalCleared: !!before?.approvedAt}});
+        return next;
+      });
+      res.json({draft: {...draft, approved: false}});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/winback/draft/approve', requireAdmin('users.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const draft = await (await db()).tx(async q => {
+        const cur = await repo.meta.get(q, WINBACK_DRAFT_KEY);
+        if (!cur) throw httpError(404, 'There is no draft to approve.');
+        if (Number(req.body?.version) !== cur.version) throw httpError(409, 'The draft changed since you read it. Read it again before approving.');
+        if (cur.editedBy === req.admin.id) throw httpError(403, 'A second administrator must approve the draft (not the one who last edited it).');
+        const next = {...cur, approvedBy: req.admin.id, approvedByName: req.admin.name, approvedAt: nowIso()};
+        await repo.meta.set(q, WINBACK_DRAFT_KEY, next);
+        await audit(q, {event: 'winback_draft_approved', actor: actorOf(req), target: {type: 'setting', id: WINBACK_DRAFT_KEY}, meta: {reason, version: cur.version, hash: draftHash(cur.text), editedBy: cur.editedBy}});
+        return next;
+      });
+      res.json({draft: {...draft, approved: true}, sendingEnabled: false});
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
