@@ -424,6 +424,38 @@ export async function kpiDaily(q, {sinceDay}) {
   return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), activeLearners: map(active)};
 }
 
+// ADM-12: raw counts for the learning-quality report (server/quality.js hides small counts). Aggregates only: no
+// learner id, name or typed text leaves this function. Legacy imports are left out, as in the KPIs.
+// knownRefs: lesson ids of the app; any other ref is counted as 'other', so a made-up ref is never named.
+export async function learningQuality(q, {sinceDay, idleBeforeDay, knownRefs}) {
+  const rows = async (sql, params) => (await q.query(sql, params)).rows;
+  const REF = `CASE WHEN ref = ANY($2::text[]) THEN ref ELSE 'other' END`;
+  const active = await rows(`SELECT count(DISTINCT user_id)::bigint AS n FROM learning_activities WHERE kind <> 'legacy' AND day >= $1`, [sinceDay]);
+  const lessons = await rows(`SELECT ${REF} AS ref, count(DISTINCT user_id)::bigint AS learners, count(*)::bigint AS completions
+    FROM learning_activities WHERE kind <> 'legacy' AND day >= $1 GROUP BY 1`, [sinceDay, knownRefs]);
+  // drop-off: a learner whose most recent activity (ever) is this lesson, done in the period but before idleBeforeDay
+  const stopped = await rows(`SELECT ${REF} AS ref, count(*)::bigint AS n FROM (
+      SELECT DISTINCT ON (user_id) user_id, ref, day FROM learning_activities WHERE kind <> 'legacy' ORDER BY user_id, created_at DESC, id DESC
+    ) last WHERE day >= $1 AND day < $3 GROUP BY 1`, [sinceDay, knownRefs, idleBeforeDay]);
+  const questions = await rows(`SELECT d->>'id' AS id, count(*)::bigint AS attempts, count(DISTINCT a.user_id)::bigint AS learners,
+      count(*) FILTER (WHERE d->>'correct' = 'true')::bigint AS correct
+    FROM assessments a CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.result->'detail') = 'array' THEN a.result->'detail' ELSE '[]'::jsonb END) d
+    WHERE ${CAIRO_DAY('a.created_at')} >= $1 GROUP BY 1`, [sinceDay]);
+  // last_reviewed is epoch ms: the period starts at Cairo midnight of sinceDay, with Cairo's own offset that day
+  // (summer time included), computed by the database.
+  // grouped by lower(word): 'Luggage' and 'luggage' are one word with one learner count
+  const errors = await rows(`SELECT lower(word) AS word, count(DISTINCT user_id)::bigint AS learners, sum(lapses)::bigint AS lapses FROM review_cards
+    WHERE lapses >= 2 AND last_reviewed >= (extract(epoch from ($1::date::timestamp AT TIME ZONE 'Africa/Cairo')) * 1000)::bigint GROUP BY lower(word)`, [sinceDay]);
+  const N = v => Number(v || 0);
+  return {
+    activeLearners: N(active[0]?.n),
+    lessons: lessons.map(r => ({ref: r.ref, learners: N(r.learners), completions: N(r.completions)})),
+    stopped: Object.fromEntries(stopped.map(r => [r.ref, N(r.n)])),
+    questions: questions.map(r => ({id: r.id, attempts: N(r.attempts), learners: N(r.learners), correct: N(r.correct)})),
+    errors: errors.map(r => ({word: r.word, learners: N(r.learners), lapses: N(r.lapses)})),
+  };
+}
+
 export async function overview(q, now = Date.now()) {
   const r = (await q.query(`SELECT
     (SELECT count(*) FROM users) AS users,

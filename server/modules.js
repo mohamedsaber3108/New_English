@@ -14,6 +14,7 @@ export const SHARED_ROUTES = [
 export const ADMIN_MODULES = [
   {id: 'overview', perm: 'dashboard.read', routes: ['GET /admin/overview', 'GET /admin/engines', 'GET /admin/backup-status', 'GET /admin/kpis']},
   {id: 'users', perm: 'users.read', routes: ['GET /admin/users', 'GET /admin/users/:id', 'PATCH /admin/users/:id/status', 'POST /admin/users/:id/revoke-sessions', 'POST /admin/users/:id/verify-email', 'POST /admin/users/:id/entitlements', 'DELETE /admin/users/:id/entitlements/English']},
+  {id: 'learning', perm: 'users.read', routes: ['GET /admin/learning-quality']},
   {id: 'orders', perm: 'orders.read', routes: ['GET /admin/orders', 'POST /admin/orders/:reference/activate', 'POST /admin/orders/:reference/refund']},
   {id: 'support', perm: 'support.read', routes: ['GET /admin/support', 'PATCH /admin/support/:reference']},
   {id: 'leads', perm: 'leads.read', routes: ['GET /admin/leads', 'PATCH /admin/leads/:reference']},

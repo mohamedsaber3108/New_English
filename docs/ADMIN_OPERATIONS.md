@@ -136,6 +136,32 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Learning quality (ADM-12)
+
+The section **جودة التعلّم** (`GET /api/admin/learning-quality?days=7|30|90`, `users.read`) shows aggregates only,
+from real records (`repo.learningQuality`, `server/quality.js`). No learner id, name or typed text is sent. A count of
+1-4 learners is sent as `{value: null, suppressed: true}` and shown as "<5"; a share built on a hidden count is
+hidden too. A failed query shows an error with a retry, never zeros. Legacy imports are left out, as in the KPIs.
+
+| Measure | Definition | Source |
+|---|---|---|
+| completion per lesson | learners who finished the lesson in the period, out of all active learners. Only finished activities are recorded, so unfinished starts are not seen | `learning_activities` |
+| drop-off per lesson | learners whose most recent activity (ever) is this lesson, done in the period and 14+ days ago, out of those who finished it | `learning_activities` |
+| question difficulty | share of placement attempts answered correctly, per question | `assessments.result.detail` |
+| repeated errors | review words forgotten 2+ times: learners and lapses per word; a word held by fewer than 5 learners is not named, only counted | `review_cards.lapses` |
+
+A lesson id the app does not know is counted as `other`, never by name. Every known lesson is listed, also one nobody
+finished (0). Drop-off needs a day 14 or more days ago inside the period, so it is available for periods of 15 days or
+more; for 7 or 14 days it is `null` and the screen shows
+"--" with a note. A question's correct share is hidden when the right or the wrong answers are 1-4. Repeated errors
+name only words of the app's own vocabulary (the scenario words in `client/src/data.js`); any other word is only
+counted. The review period starts at Cairo midnight with Cairo's offset that day (summer time included), computed in
+SQL.
+
+Suppression is display level: each report hides its own small counts, so subtracting two reports (say 30 days minus 7
+days) can expose a small difference. That is accepted here because the report shows aggregates of learning activity
+only (no identity, no typed text) to staff who already hold `users.read`, which opens each learner's own page.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,

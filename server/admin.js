@@ -22,6 +22,7 @@ import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
+import {qualityReport} from './quality.js';
 import {settingsView} from './settings.js';
 
 export const PERMISSIONS = {
@@ -371,6 +372,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-12: learning-quality report, aggregates only, small counts hidden (server/quality.js).
+  router.get('/admin/learning-quality', requireAdmin('users.read'), async (req, res) => {
+    try { res.json(await qualityReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.

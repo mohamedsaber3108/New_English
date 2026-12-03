@@ -68,7 +68,12 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 10, `owner sees all 10 sections (${tabs.length})`);
+  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+
+  // ---- ADM-12 learning quality: the report loads from real (here empty) data, no error ----
+  await page.getByRole('button', {name: /جودة التعلّم/}).click();
+  await page.getByRole('heading', {name: 'صعوبة أسئلة تقييم البداية'}).waitFor({timeout: 10000});
+  ok(await page.locator('.ad-table tbody tr').count() >= 6 && !(await page.locator('[role=alert]').count()), 'learning quality: the report loads (6 placement questions) with no error');
 
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();

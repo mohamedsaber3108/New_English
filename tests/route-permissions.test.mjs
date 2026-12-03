@@ -41,6 +41,7 @@ const TABLE = {
   'POST /admin/ai/live': 'ai.write',
   'GET /admin/users': 'users.read',
   'GET /admin/users/:id': 'users.read',
+  'GET /admin/learning-quality': 'users.read',
   'PATCH /admin/users/:id/status': 'users.write',
   'POST /admin/users/:id/revoke-sessions': 'users.write',
   'POST /admin/users/:id/verify-email': 'users.write',
