@@ -457,24 +457,28 @@ export const meta = {
 };
 // ADM-19 win-back candidates (server/winback.js): active accounts with a verified email, whose last learning activity
 // (legacy imports left out) falls between fromDay and toDay, with learning activity on at least minDays different days
-// in total (the last active day counts as one), and who did not turn learning reminders off. Deleted accounts have no
-// row, so they never appear. One WHERE for the list and the counts, so they always agree. Ids, days and counts only.
+// in total (the last active day counts as one), who have learning reminders on AND said yes to the account choice
+// «العروض والأخبار» (preferences.marketing is true; it is off by default and a missing value is not a yes). Deleted
+// accounts have no row, so they never appear. One WHERE (WINBACK_FROM) and one consent condition (CONTACT_OK) for the
+// list and the counts, so they always agree. Ids, days and counts only.
 const WINBACK_FROM = `FROM users u JOIN (
     SELECT user_id, max(day) AS last_day, count(*) AS activities, count(DISTINCT day) AS days FROM learning_activities WHERE kind <> 'legacy' GROUP BY user_id
   ) a ON a.user_id = u.id
   WHERE u.status = 'active' AND u.email_verified AND a.last_day >= $1 AND a.last_day <= $2 AND a.days >= $3`;
-const OPTED_OUT = `(u.preferences->>'learning') = 'false'`;
+// Consent: reminders not turned off (on by default) AND an explicit yes to offers and news (off by default). Never NULL.
+const CONTACT_OK = `((u.preferences->>'learning') IS DISTINCT FROM 'false' AND COALESCE((u.preferences->>'marketing') = 'true', false))`;
 // Holdout in SQL, the same rule as winback.js inHoldout: the first 16 bits of sha256('winback-holdout-v1:' || id), mod 100.
 const HOLDOUT_SQL = `(('x' || substr(encode(sha256(convert_to('winback-holdout-v1:' || u.id, 'UTF8')), 'hex'), 1, 4))::bit(16)::int % 100) < $4`;
 export async function winbackCandidates(q, {fromDay, toDay, minDays, limit = 500}) {
-  return (await q.query(`SELECT u.id, a.last_day, a.activities ${WINBACK_FROM} AND ${OPTED_OUT} IS NOT TRUE
+  return (await q.query(`SELECT u.id, a.last_day, a.activities ${WINBACK_FROM} AND ${CONTACT_OK}
     ORDER BY a.last_day DESC, u.id LIMIT $4`, [fromDay, toDay, minDays, limit])).rows.map(r => ({id: r.id, lastDay: r.last_day, activities: Number(r.activities)}));
 }
-// All counts with SQL COUNT over every candidate (not over the capped list): eligible, held out, and opted out.
+// All counts with SQL COUNT over every candidate (not over the capped list): eligible, held out, and left out because
+// the learner turned reminders off or has not said yes to offers and news (optedOut, one number).
 export async function winbackCounts(q, {fromDay, toDay, minDays, holdoutPercent}) {
-  const r = (await q.query(`SELECT count(*) FILTER (WHERE ${OPTED_OUT} IS NOT TRUE) AS eligible,
-      count(*) FILTER (WHERE ${OPTED_OUT} IS NOT TRUE AND ${HOLDOUT_SQL}) AS holdout,
-      count(*) FILTER (WHERE ${OPTED_OUT}) AS opted_out ${WINBACK_FROM}`, [fromDay, toDay, minDays, holdoutPercent])).rows[0];
+  const r = (await q.query(`SELECT count(*) FILTER (WHERE ${CONTACT_OK}) AS eligible,
+      count(*) FILTER (WHERE ${CONTACT_OK} AND ${HOLDOUT_SQL}) AS holdout,
+      count(*) FILTER (WHERE NOT ${CONTACT_OK}) AS opted_out ${WINBACK_FROM}`, [fromDay, toDay, minDays, holdoutPercent])).rows[0];
   return {eligible: Number(r.eligible), holdout: Number(r.holdout), optedOut: Number(r.opted_out)};
 }
 // ADM-19 draft row lock: makes sure the row exists, then locks it, so two saves or a save and an approve never interleave.

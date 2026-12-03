@@ -9,6 +9,7 @@ import {engineState} from './engineState.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {ADMIN_TABS} from './adminTabs.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
 import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
@@ -44,21 +45,9 @@ const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualifie
 const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'التعلم', technical: 'تقني', other: 'أخرى'};
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
-const TABS = [
-  {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
-  {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
-  {id: 'winback', label: 'استعادة المتعلمين', icon: WinbackIcon, perm: 'users.read'},
-  {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
-  {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
-  {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
-  {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
-  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
-  {id: 'inbox', label: 'التنبيهات', icon: InboxIcon, perm: 'dashboard.read'},
-  {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
-  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
-  {id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data.export'},
-  {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
-];
+// id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, approvals: BadgeCheck};
+const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
 
