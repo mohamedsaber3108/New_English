@@ -136,6 +136,22 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Learning quality (ADM-12)
+
+The section **جودة التعلّم** (`GET /api/admin/learning-quality?days=7|30|90`, `users.read`) shows aggregates only,
+from real records (`repo.learningQuality`, `server/quality.js`). No learner id, name or typed text is sent. A count of
+1-4 learners is sent as `{value: null, suppressed: true}` and shown as "<5"; a share built on a hidden count is
+hidden too. A failed query shows an error with a retry, never zeros. Legacy imports are left out, as in the KPIs.
+
+| Measure | Definition | Source |
+|---|---|---|
+| completion per lesson | learners who finished the lesson in the period, out of all active learners. Only finished activities are recorded, so unfinished starts are not seen | `learning_activities` |
+| drop-off per lesson | learners whose most recent activity (ever) is this lesson, done in the period and 14+ days ago, out of those who finished it | `learning_activities` |
+| question difficulty | share of placement attempts answered correctly, per question | `assessments.result.detail` |
+| repeated errors | review words forgotten 2+ times: learners and lapses per word; a word held by fewer than 5 learners is not named, only counted | `review_cards.lapses` |
+
+A lesson id the app does not know is counted as `other`, never by name.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
