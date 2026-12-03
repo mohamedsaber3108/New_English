@@ -155,6 +155,42 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
   the file after use. Deleting a learner's account does not change a file already exported.
 
+## Landing page text (ADM-23)
+
+- The section **نصوص الصفحة الرئيسية** (`/api/admin/landing`, `server/landing.js`) edits the home page text: hero title
+  (two lines), subtitle, main button and up to 12 FAQ items. It needs `content.write` (owner and administrator by
+  default; finance, support and viewer do not have it).
+- **Draft, then publish.** Saving makes the next version number (a new draft replaces the old unpublished one) and
+  visitors do not see it. Publishing needs the password again (step-up), a reason, and the version number that was read,
+  so a save made in between gives 409 instead of publishing text nobody read. Two saves at once get two version numbers.
+- **Plain text only.** The server refuses anything that looks like an HTML tag, removes control characters, limits each
+  block (title 80, subtitle 300, button 40, question 150, answer 600 characters) and refuses unknown block names. The page
+  prints the text as text (React escapes it); nothing is inserted as HTML. It also removes the bidi embedding, override
+  and isolate controls (U+202A to U+202E and U+2066 to U+2069), which can make text read differently from what was
+  checked. The plain direction marks U+200E and U+200F stay.
+- **No prices.** An amount next to جنيه, EGP or ج.م (Latin or Arabic-Indic digits, either order) is refused with the
+  message "Prices are not allowed in landing text: they live on the pricing page." Only digits next to a currency are
+  caught; an amount written in words is not.
+- **FAQ.** Each question may appear once: a repeat (same text after trimming, spaces and letter case) is refused. The page
+  uses the position in the list as the item key. The Pricing page FAQ and the Home FAQ read the same published list.
+- **Visitors** get the published version from `GET /api/landing-content` (public, `Cache-Control: no-store`, so a restore
+  shows at the next visit; the page shows its built-in text first and swaps when the answer arrives). A block that is
+  empty or missing keeps the built-in text, and so does the whole page when nothing is published or the read fails. A
+  failed read is logged as `landing content read failed` with the error code only.
+- **Way back.** Publishing keeps the previous published text in full. Two buttons, each needing the password again, a
+  reason and the version that was shown (409 if it changed), and each audited:
+  - **استرجاع النص المنشور السابق** (`POST /api/admin/landing/restore`): the previous text goes live under a new version
+    number; the text it replaces becomes the previous one, so a second click undoes the first.
+  - **العودة إلى النص الأصلي للصفحة** (`POST /api/admin/landing/builtin`): nothing is published, visitors see the page's
+    own text, and the text that was live is kept as the previous one (restore brings it back).
+  Neither touches an unpublished draft. The **نشر المسودة** button stays disabled while the form differs from the saved
+  draft (save first, then publish).
+- **Audit:** `landing_draft_saved`, `landing_published`, `landing_restored` and `landing_reverted_to_builtin` (who, versions,
+  blocks, reason, a hash of the text; not the text). The meta row `landing_content` keeps the draft, the published version,
+  the previous published version with its text, and the last 30 history lines (not their text).
+- The section sits in the "الإدارة والأمان" navigation group.
+- Not included: no second approver, no HTML or images, only one previous version is kept (not a full text history).
+
 ## Win-back list and draft (ADM-19)
 
 - The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is

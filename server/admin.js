@@ -25,6 +25,7 @@ import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
 import {DATASETS, isDataset, buildExport} from './exports.js';
 import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
+import {LANDING_KEY, parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, contentHash, adminView as landingAdminView} from './landing.js';
 import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
@@ -42,6 +43,7 @@ export const PERMISSIONS = {
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
+  'content.write': 'Edit landing page text as a draft and publish it (reason and audit; publishing needs a step-up)',
   'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
 };
 const ALL = Object.keys(PERMISSIONS);
@@ -456,6 +458,66 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         return next;
       });
       res.json({draft: {...draft, approved: true}, sendingEnabled: false});
+    } catch (e) { fail(res, e); }
+  });
+
+  // ADM-23 landing page text (server/landing.js): content.write, a reason, an audit row in the same transaction.
+  // Publishing also needs a recent step-up and the version that was read. Visitors read GET /api/landing-content.
+  router.get('/admin/landing', requireAdmin('content.write'), async (_req, res) => {
+    try { res.json(landingAdminView(await repo.meta.get(await db(), LANDING_KEY))); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/landing/draft', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), content = parseContent(req.body?.content);
+      const view = await (await db()).tx(async q => {
+        const next = saveDraft(await repo.lockMeta(q, LANDING_KEY), content, req.admin, nowIso()); // row lock: two saves get two version numbers
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_draft_saved', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.draft.version, hash: contentHash(content), blocks: Object.keys(content)}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/landing/publish', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY); // row lock: no save can slip in between the version check and the publish
+        const next = publishDraft(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_published', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.published.version, hash: contentHash(next.published.content), blocks: Object.keys(next.published.content), replaced: landingAdminView(before).published?.version ?? null}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+
+  // Way back (server/landing.js): bring the previous published text back, or go back to the built-in text. Both need a step-up,
+  // a reason and the version the administrator saw, and both write an audit row in the same transaction.
+  router.post('/admin/landing/restore', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY);
+        const next = restorePrevious(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_restored', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.published.version, restoredFrom: next.published.restoredFrom, hash: contentHash(next.published.content), replaced: landingAdminView(before).published?.version ?? null}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/landing/builtin', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY);
+        const next = clearPublished(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_reverted_to_builtin', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, replaced: next.previous.version, hash: contentHash(next.previous.content)}});
+        return landingAdminView(next);
+      });
+      res.json(view);
     } catch (e) { fail(res, e); }
   });
 
