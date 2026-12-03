@@ -59,6 +59,12 @@ try {
   // ---- buy a plan (no payment provider configured -> recorded for manual confirmation) ----
   await page.goto(o + '/#account');
   await page.locator('.c-plans .m-action').first().click();
+  // price book: the confirm step shows the amount the server will charge (from the catalog) before the order is made
+  const confirmBtn = page.locator('.c-confirm .m-action');
+  await confirmBtn.waitFor({timeout: 10000});
+  ok(/300 جنيه/.test(await page.locator('.c-confirm').innerText()) && /تأكيد بمبلغ 300 جنيه/.test(await confirmBtn.innerText()), 'the confirm step shows the amount to be charged (300, from the price book)');
+  ok(await confirmBtn.evaluate(el => el === document.activeElement), 'focus moves to the confirm button when the step opens');
+  await confirmBtn.click();
   await page.locator('.c-message').filter({hasText: 'USL-'}).waitFor({timeout: 10000});
   const orderRef = (await page.locator('.c-message').innerText()).match(/USL-[A-F0-9-]{12}/)?.[0];
   ok(!!orderRef, `ordering a plan creates an order (${orderRef}) awaiting payment confirmation`);

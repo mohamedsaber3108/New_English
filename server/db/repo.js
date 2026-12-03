@@ -401,6 +401,21 @@ export const learning = {
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
 };
 
+// ---------------------------------------------------------------- price book (migration 008)
+const priceRow = r => ({id: r.id, plan: r.plan, term: r.term, currency: r.currency, amountMinor: Number(r.amount_minor), effectiveFrom: new Date(r.effective_from).toISOString(), createdAt: new Date(r.created_at).toISOString(), createdBy: r.created_by || null, reason: r.reason});
+export const priceBook = {
+  // The price in force at `at` for each plan, term and currency: the latest row whose effective_from has passed.
+  async current(q, at = new Date().toISOString()) {
+    return (await q.query(`SELECT DISTINCT ON (plan, term, currency) * FROM price_book WHERE effective_from <= $1
+      ORDER BY plan, term, currency, effective_from DESC`, [at])).rows.map(priceRow);
+  },
+  async history(q, {limit = 200} = {}) { return (await q.query('SELECT * FROM price_book ORDER BY effective_from DESC, created_at DESC LIMIT $1', [limit])).rows.map(priceRow); },
+  async add(q, p) {
+    await q.query('INSERT INTO price_book (id, plan, term, currency, amount_minor, effective_from, created_by, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [p.id, p.plan, p.term, p.currency, p.amountMinor, p.effectiveFrom, p.createdBy, p.reason]);
+  },
+};
+
 // ---------------------------------------------------------------- analytics + meta + aggregates
 export const analytics = {
   async add(q, e) { await q.query('INSERT INTO analytics_events (id, name, user_id, path, meta, at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [e.id, e.name, e.userId, e.path, J(e.meta || {}), e.at]); },

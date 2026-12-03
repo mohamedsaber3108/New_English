@@ -68,7 +68,12 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 10, `owner sees all 10 sections (${tabs.length})`);
+  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+
+  // ---- ADM-14 price book: the owner sees the prices in force (from the book) and the change form ----
+  await page.getByRole('button', {name: /الأسعار والباقات/}).click();
+  await page.getByRole('heading', {name: 'سجل الأسعار'}).waitFor({timeout: 10000});
+  ok((await page.getByText('300 EGP').count()) >= 1 && (await page.getByText('4,500 EGP').count()) >= 1 && await page.getByRole('button', {name: 'حفظ السعر'}).isVisible(), 'price book: prices from the book and the owner change form are shown');
 
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();
