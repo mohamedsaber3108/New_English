@@ -23,6 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {currentPrices, parsePriceChange} from './prices.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -38,11 +39,12 @@ export const PERMISSIONS = {
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
+  'prices.write': 'Change the price book (new prices with an effective date); owner only by default',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
-  owner: {label: 'Owner', description: 'Full control, including administrator accounts', permissions: ALL},
-  admin: {label: 'Administrator', description: 'All operations except managing administrator accounts', permissions: ALL.filter(p => p !== 'admins.write')},
+  owner: {label: 'Owner', description: 'Full control, including administrator accounts and prices', permissions: ALL},
+  admin: {label: 'Administrator', description: 'All operations except managing administrator accounts and changing prices', permissions: ALL.filter(p => p !== 'admins.write' && p !== 'prices.write')},
   finance: {label: 'Finance', description: 'Orders, payments, refunds and entitlements', permissions: ['dashboard.read', 'users.read', 'orders.read', 'orders.write', 'audit.read']},
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
@@ -369,6 +371,29 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-14 price book (server/prices.js): the prices in force and the history. A change is a new row with an
+  // effective date; it needs prices.write (owner only by default), a recent step-up, a reason, and is audited.
+  router.get('/admin/prices', requireAdmin('orders.read'), async (_req, res) => {
+    try {
+      const d = await db(), {rows} = await currentPrices(d, repo);
+      res.json({currency: 'EGP', unit: 'minor (piastres): 30000 = EGP 300', current: rows, history: await repo.priceBook.history(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/prices', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), p = parsePriceChange(req.body);
+      const out = await (await db()).tx(async q => {
+        const before = (await currentPrices(q, repo)).rows.find(r => r.plan === p.plan && r.term === p.term && r.currency === p.currency) || null;
+        const row = {id: randomUUID(), ...p, createdBy: req.admin.id, reason};
+        await repo.priceBook.add(q, row);
+        await audit(q, {event: 'price_changed', actor: actorOf(req), target: {type: 'price', id: `${p.plan}/${p.term}/${p.currency}`},
+          meta: {reason, before: before && {amountMinor: before.amountMinor, effectiveFrom: before.effectiveFrom}, after: {amountMinor: p.amountMinor, effectiveFrom: p.effectiveFrom}}});
+        return row;
+      });
+      res.status(201).json({price: out});
+    } catch (e) { if (isUniqueViolation(e)) return res.status(409).json({error: 'A price for this plan and term already starts at that time.'}); fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.

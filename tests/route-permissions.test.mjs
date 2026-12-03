@@ -47,6 +47,8 @@ const TABLE = {
   'POST /admin/users/:id/entitlements': 'orders.write',
   'DELETE /admin/users/:id/entitlements/English': 'orders.write',
   'GET /admin/orders': 'orders.read',
+  'GET /admin/prices': 'orders.read',
+  'POST /admin/prices': 'prices.write',
   'POST /admin/orders/:reference/activate': 'orders.write',
   'POST /admin/orders/:reference/refund': 'orders.write',
   'GET /admin/support': 'support.read',

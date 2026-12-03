@@ -136,6 +136,25 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Price book (ADM-14, FEA-21, O19-10.3)
+
+- Prices are data: table `price_book` (migration `008_price_book.sql`, rollback in `migrations-down/`), one row per
+  plan, term and currency, in minor units (piastres: `30000` = EGP 300), with `effective_from`. The seed is the old code
+  prices: Essential EGP 300 monthly / 3000 yearly, Plus EGP 450 / 4500.
+- Checkout (`POST /api/customer/orders`) and `GET /api/customer/catalog` read the price in force now. The learner and
+  marketing screens show `catalog.prices` and hold no price numbers. If the book cannot be read, the catalog and
+  checkout answer 503; no made-up price is used.
+- An order copies its amount when it is created, so a price change never alters an existing order (or its payment
+  check).
+- The section **الأسعار والباقات** (`GET /api/admin/prices`, `orders.read`) shows the prices in force and the
+  history. A change (`POST /api/admin/prices`) is a new row, never an edit. It needs `prices.write` (owner only by
+  default; the administrator role does not get it), a recent password re-entry, a reason, and it is audited as
+  `price_changed` with before and after. It may start now or later; it cannot start in the past. Whole pounds only for
+  now, because `orders.amount` is whole EGP.
+- Online payment stays off: the price book does not change `checkoutAvailable` (Paymob keys and an https
+  `SITE_ORIGIN` are still needed).
+- Rollback: roll the app back first, then run the down file by hand. Price changes made after 008 go with the table.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
