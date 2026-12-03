@@ -9,7 +9,7 @@ export const CURRENCY = 'EGP';
 export async function currentPrices(q, repo, at) {
   const rows = (await repo.priceBook.current(q, at)).filter(r => r.currency === CURRENCY);
   const prices = {};
-  for (const r of rows) (prices[r.plan] ||= {})[r.term] = r.amountMinor / 100;
+  for (const r of rows) if (PLANS.includes(r.plan) && TERMS.includes(r.term)) (prices[r.plan] ||= {})[r.term] = r.amountMinor / 100;
   return {prices, rows};
 }
 

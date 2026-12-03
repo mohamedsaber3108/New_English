@@ -12,7 +12,7 @@ import * as repo from './db/repo.js';
 import {log} from './observability.js';
 import {arCount} from './aiusage.js';
 import {createLearning} from './learning.js';
-import {currentPrices} from './prices.js';
+import {currentPrices, PLANS, TERMS} from './prices.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,14 +109,16 @@ export function customerRouter() {
   // SEC-7 retention: usage events older than ANALYTICS_RETENTION_DAYS (default 180; default taken, owner may change) are deleted.
   setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); await purgeOldAnalytics(); } catch {} }, 15 * 60 * 1000).unref();
 
-  // Prices come from the price book (migration 008, server/prices.js). If it cannot be read, the catalog fails
-  // instead of showing made-up prices.
+  // Prices come from the price book (migration 008, server/prices.js). If the book cannot be read, the catalog still
+  // answers 200 with prices: null and pricesAvailable: false, so access rules and sign-in keep working; no made-up
+  // price is shown. Only order creation answers 503 then.
   router.get('/customer/catalog', async (_req, res) => {
-    try {
-      const {prices, rows} = await currentPrices(await getDb(), repo);
-      res.json({language: 'English', prices, currency: 'EGP', priceBook: rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})),
-        checkoutAvailable: paymentEnabled(), accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'});
-    } catch { res.status(503).json({error: 'تعذر تحميل الأسعار الآن. جرّب مرة أخرى بعد قليل.'}); }
+    res.setHeader('Cache-Control', 'no-store');
+    let book = null;
+    try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
+    res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
+      priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
+      checkoutAvailable: paymentEnabled(), accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'});
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
@@ -255,11 +257,17 @@ export function customerRouter() {
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
+    // plan and term come from the request: they are checked against the lists before any lookup, and the price is read
+    // as an own key, so 'constructor', 'length' or '__proto__' can never select a value from the object prototype.
+    if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
     const db = await getDb();
     // The amount is the price in force now, copied onto the order: a later price change never alters this order.
     let prices; try { ({prices} = await currentPrices(db, repo)); } catch { return res.status(503).json({error: 'تعذر تحميل الأسعار الآن. لم يُنشأ أي طلب؛ جرّب لاحقًا.'}); }
-    if (language !== 'English' || !prices[plan]?.[term]) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
-    const amount = prices[plan][term], order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
+    const amount = Object.hasOwn(prices, plan) && Object.hasOwn(prices[plan], term) ? prices[plan][term] : null;
+    if (!amount) return res.status(503).json({error: 'سعر هذه الباقة غير متاح الآن. لم يُنشأ أي طلب؛ تواصل معنا أو جرّب لاحقًا.'});
+    // The learner confirms the price shown; if it changed in between, nothing is created and the current price is sent.
+    if (req.body?.expectedAmount !== undefined && Number(req.body.expectedAmount) !== amount) return res.status(409).json({error: `تغيّر السعر إلى ${amount} جنيه. راجع السعر الجديد ثم أكّد الطلب.`, amount, plan, term, currency: 'EGP'});
+    const order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
     if (!paymentEnabled()) return res.status(201).json({reference: order.reference, status: order.status, message: 'طلب الاشتراك اتسجل. لا يوجد تحصيل إلكتروني مفعل؛ تواصل معنا لتأكيد الدفع والتفعيل.'});
     try {
