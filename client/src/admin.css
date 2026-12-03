@@ -16,7 +16,7 @@
 .ad-envbar-origin{font-size:13px;color:#cfe8dd}
 .ad-state{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .ad-empty.ad-state{justify-content:center}
-.ad-tabs button:focus-visible,.ad-btn:focus-visible,.ad-table tr:focus-visible{outline:2px solid var(--usam-color-focus);outline-offset:2px}
+.ad-tabs button:focus-visible,.ad-btn:focus-visible,.ad-table tr:focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 .ad-stack{display:grid;gap:14px;align-content:start;min-width:0}
 .ad-split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
 .ad-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
@@ -122,7 +122,7 @@
 .ad-kpi-chart{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid #46736a;direction:ltr}
 .ad-kpi-chart i{flex:1;min-height:2px;background:#4f8a72;border-radius:3px 3px 0 0}
 .ad-kpi-scroll{max-height:200px;overflow:auto;border-radius:8px}
-.ad-kpi-scroll:focus-visible{outline:2px solid var(--usam-color-focus);outline-offset:2px}
+.ad-kpi-scroll:focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 .ad-kpi-table{border-collapse:collapse;font-size:13px;width:100%}
 .ad-kpi-table th,.ad-kpi-table td{padding:2px 8px;text-align:start;border-bottom:1px solid #2c5a4f}
 @media(max-width:560px){.ad-kpi-body{grid-template-columns:1fr}}
@@ -136,13 +136,13 @@
 .ad-pal-back{position:fixed;inset:0;background:rgba(4,18,14,.72);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:60}
 .ad-pal{width:min(560px,100%);background:#102e26;border:1px solid #4f8a72;border-radius:14px;padding:12px;color:#e6f6ec;box-shadow:0 18px 50px rgba(0,0,0,.45)}
 .ad-pal-input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #4f8a72;background:#0a221c;color:#e6f6ec}
-.ad-pal-input:focus{outline:3px solid var(--usam-color-focus);outline-offset:2px}
+.ad-pal-input:focus{outline:3px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 .ad-pal-input::placeholder{color:#b9d2c9;opacity:1}
 .ad-pal-hint kbd{font:inherit;border:1px solid #4f8a72;border-radius:5px;padding:0 4px}
 .ad-pal-list{list-style:none;margin:10px 0 0;padding:0;max-height:50vh;overflow:auto}
 .ad-pal-list li{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;cursor:pointer}
 .ad-pal-list li small{color:#b9d2c9}
-.ad-pal-list li.active{background:#1f5444;outline:2px solid var(--usam-color-focus)}
+.ad-pal-list li.active{background:#1f5444;outline:2px solid var(--usam-color-focus, #8de5b9)}
 .ad-pal-empty{margin:10px 4px;color:#dcebe2}
 .ad-pal-hint{margin:8px 4px 0;color:#b9d2c9}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */

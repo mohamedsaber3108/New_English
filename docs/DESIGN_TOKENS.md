@@ -34,7 +34,8 @@ sizes above that (26px to 88px) are one-off and keep their own values.
 The values were taken from what the screens already used. In `styles.css` only an exact match was swapped: a
 `font-size` that equals a step, and, inside rules that apply to one theme only, a colour that equals that theme's role
 value. A hard-coded colour in a rule that applies to both themes was left alone, because a role has a different value in
-light. In `admin.css` only the four `outline: ... solid #8de5b9` focus rings now use the focus role.
+light. In `admin.css` only the four `outline: ... solid #8de5b9` focus rings now use the focus role, written
+`var(--usam-color-focus, #8de5b9)` so the old colour is the fallback if the tokens file is ever missing.
 
 `tests/design-tokens.test.mjs` proves it: it resolves every rule of `styles.css` and `admin.css` for the dark and the
 light theme and compares it with the copy saved before the change (`tests/fixtures/*-before-tokens.css`). Delete those

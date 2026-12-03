@@ -30,7 +30,10 @@ function parseCss(text) {
 }
 const splitSel = sel => { const out = []; let d = 0, cur = ''; for (const ch of sel) { if (ch === '(' || ch === '[') d++; if (ch === ')' || ch === ']') d--; if (ch === ',' && d === 0) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
 const LIGHT = /^\s*:root\[data-theme=light\]/, DARK = /^\s*:root:not\(\[data-theme=light\]\)/;
-// the plain :root rule is the dark default; the light override rule replaces every value it holds (the legacy-variable check below proves the light result)
+// The plain :root rule is the dark default, so it is compared in the dark theme only. Its LIGHT values are not compared rule
+// by rule: the light override rule (:root[data-theme=light]) replaces every value the dark rule sets, and those light values
+// are covered by the "legacy variables ... same value in both themes" check below, which resolves each legacy variable
+// (--surface, --text, --muted, --mint ...) in the light theme before and after and fails on any difference.
 const themesOf = sel => { if (sel.trim() === ':root') return ['dark']; const s = splitSel(sel); return s.every(x => LIGHT.test(x)) ? ['light'] : s.every(x => DARK.test(x)) ? ['dark'] : ['dark', 'light']; };
 // custom properties from the :root rules (dark) and the light override
 function varsOf(cssTexts) {
@@ -98,8 +101,9 @@ console.log('-- the roles are used');
   ok(roleUses >= 15, `styles.css uses the colour roles (${roleUses} places, including the legacy variables that now point at them)`);
   ok(textUses >= 100, `styles.css uses the type scale for ${textUses} font sizes (only exact matches of a step were changed)`);
   ok(/--surface:var\(--usam-color-surface\)/.test(styles) && /--text:var\(--usam-color-text\)/.test(styles) && /--muted:var\(--usam-color-muted\)/.test(styles) && /--mint:var\(--usam-color-accent\)/.test(styles) && /--coral:var\(--usam-color-danger\)/.test(styles) && /--teal:var\(--usam-color-success\)/.test(styles) && /--gold:var\(--usam-color-warning\)/.test(styles), 'the legacy names are aliases of the roles (surface, text, muted, mint=accent, coral=danger, teal=success, gold=warning)');
-  const ringBefore = (oldAdmin.match(/outline:\d+px solid #8de5b9/g) || []).length, ringAfter = (admin.match(/outline:\d+px solid var\(--usam-color-focus\)/g) || []).length;
-  ok(ringBefore >= 3 && ringAfter === ringBefore && (admin.match(/#8de5b9/g) || []).length === (oldAdmin.match(/#8de5b9/g) || []).length - ringBefore, `admin.css: its ${ringBefore} focus rings use the focus role; every other colour in admin.css is still the value it was`);
+  const ringBefore = (oldAdmin.match(/outline:\d+px solid #8de5b9/g) || []).length, ringAfter = (admin.match(/outline:\d+px solid var\(--usam-color-focus, #8de5b9\)/g) || []).length;
+  // each ring keeps the old value as the var() fallback, so a missing tokens file still gives the same ring
+  ok(ringBefore >= 3 && ringAfter === ringBefore && (admin.match(/#8de5b9/g) || []).length - ringAfter === (oldAdmin.match(/#8de5b9/g) || []).length - ringBefore, `admin.css: its ${ringBefore} focus rings use the focus role (with the old colour as the fallback); every other colour in admin.css is still the value it was`);
   const adminDiff = admin.split('\n').filter((l, i) => l !== oldAdmin.split('\n')[i]).length, ringLines = oldAdmin.split('\n').filter(l => /outline:\d+px solid #8de5b9/.test(l)).length;
   ok(adminDiff === ringLines, `admin.css differs from before only on the lines that hold a focus ring (${adminDiff} of ${ringLines})`);
 }
