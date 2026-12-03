@@ -25,10 +25,31 @@ ok(isDataset('learners') && isDataset('orders') && !isDataset('constructor') && 
 ok(DATASETS.learners.perm === 'users.read' && DATASETS.orders.perm === 'orders.read' && MAX_ROWS === 10000, 'each dataset also needs its read permission; one file holds up to 10,000 rows');
 ok(!DATASETS.learners.columns.some(([h]) => /password|hash|phone|token|secret|mfa/i.test(h)) && !/password|mfa|token/.test(DATASETS.learners.sql), 'no password, phone, token or MFA column');
 
+{
+  // roles built from the whole permission list gain every new permission: only these two may do so, and both are meant to have it
+  const adminSrc = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
+  const derived = [...adminSrc.matchAll(/^\s+(\w+): \{label: [^\n]*permissions: ALL[^\n]*$/gm)].map(m => m[1]);
+  ok(derived.join() === 'owner,admin' && derived.every(r => can(r, 'data.export')) && Object.keys(ROLES).filter(r => !derived.includes(r)).every(r => !can(r, 'data.export')), 'only roles built from ALL (owner, admin) hold data.export; every role with a listed permission set does not');
+}
+
+console.log('-- newest first and the row limit');
+{
+  const {createDb} = await import('../server/db/index.js'), repo = await import('../server/db/repo.js'), {buildExport} = await import('../server/exports.js');
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  for (let i = 1; i <= 5; i++) await db.tx(q => repo.users.create(q, {id: 'u' + i, email: `u${i}@example.com`, name: 'Learner ' + i, password: 'x', createdAt: new Date(Date.UTC(2026, 0, i)).toISOString()}));
+  const full = await buildExport(db, 'learners'), rowsOf = f => f.csv.split('\r\n').slice(1, -1).map(l => l.split(',')[0]);
+  ok(rowsOf(full).join() === 'u5,u4,u3,u2,u1' && !full.truncated, 'learners are written newest first');
+  const cut = await buildExport(db, 'learners', Date.now(), 3);
+  ok(cut.truncated === true && cut.rows === 3 && rowsOf(cut).join() === 'u5,u4,u3', 'a limit of 3 keeps the 3 newest and drops the oldest, and says truncated (the limit is injectable)');
+  const exact = await buildExport(db, 'learners', Date.now(), 5);
+  ok(exact.truncated === false && exact.rows === 5, 'exactly at the limit is not truncated');
+  await db.close();
+}
+
 console.log('-- live server');
 const dir = await mkdtemp(join(tmpdir(), 'usam-export-'));
 const port = await freePort(), o = `http://127.0.0.1:${port}`, PW = rnd(), RUN = 'ex' + Date.now();
-const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd()};
+const env = {...process.env, NODE_ENV: 'test', EXPORT_LIMIT_PER_HOUR: '3', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd()};
 for (const k of PROVIDER_SECRETS) delete env[k];
 let child;
 const call = async (path, {method = 'GET', body, cookie} = {}) => { const r = await fetch(o + '/api' + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {})}, body: body ? JSON.stringify(body) : undefined}); let data = {}; try { data = await r.json(); } catch {} return {status: r.status, data, headers: r.headers, cookie: (r.headers.get('set-cookie') || '').split(';')[0]}; };
@@ -78,6 +99,28 @@ try {
   const lAud = aud.find(e => e.target?.id === 'learners'), oAud = aud.find(e => e.target?.id === 'orders');
   ok(aud.length === auditBefore + 2 && lAud?.meta.reason === 'monthly reconciliation' && lAud.meta.rows === 1 && lAud.meta.sha256 === L.data.sha256 && oAud?.actor?.role === 'admin', 'each download writes one audit row: who, dataset, rows, reason and the sha256 of the file');
   ok(auditBefore === 0, 'refused tries (403, 400, 404) wrote no export audit row');
+
+  // one download per password re-entry: the step-up is used up by each export
+  const second = await exp(owner, 'learners');
+  ok(second.status === 403 && second.data.stepUp === true && /re-enter your password/.test(second.data.error), 'two exports in a row: the second, without a new step-up, gets the step-up error');
+  ok((await call('/admin/audit?pageSize=100', {cookie: owner})).data.items.filter(e => e.event === 'data_exported').length === 2, 'the refused second export wrote no audit row');
+  await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
+  ok((await exp(owner, 'learners')).status === 200, 'after a new password re-entry the next export works (export 2 of 3 for the owner)');
+  // two requests that share one step-up: one wins, the other is refused (the step-up is taken under a row lock)
+  await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
+  const twin = await Promise.all([exp(owner, 'learners'), exp(owner, 'orders')]);
+  ok(twin.map(t => t.status).sort().join() === '200,403' && twin.find(t => t.status === 403).data.stepUp === true, 'two parallel exports on one step-up: one 200, one step-up error (3 of 3 used)');
+
+  // per-administrator cap (EXPORT_LIMIT_PER_HOUR=3 in this test; the default is 10)
+  await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
+  const capped = await exp(owner, 'learners');
+  ok(capped.status === 429 && /at most 3 downloads per hour/.test(capped.data.error), 'the 4th export in an hour -> 429 (counted from the audit log)');
+  const again = await exp(owner, 'orders');
+  ok(again.status === 429, 'a refused export does not use up the step-up (the next try is 429 again, not a step-up error)');
+  await call('/admin/auth/step-up', {method: 'POST', cookie: s.admin, body: {password: PW}});
+  ok((await exp(s.admin, 'learners')).status === 200, 'the cap is per administrator: another administrator can still export (2 of 3)');
+  const total = (await call('/admin/audit?pageSize=100', {cookie: owner})).data.items.filter(e => e.event === 'data_exported' && e.actor?.id).length;
+  ok(total === 5, `the audit log holds exactly the successful downloads (owner 3, administrator 2; the 429s and the step-up refusals wrote nothing; got ${total})`);
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally {
   if (child) await stopServer(child);

@@ -117,6 +117,7 @@ const httpError = (status, error) => Object.assign(Error(error), {status});
 // Refunds and administrator role/status changes also need a second administrator to approve the stored request.
 const stepUpMs = () => Number(process.env.ADMIN_STEP_UP_MS || 5 * 60 * 1000); // env only so tests can make it expire fast
 const STEP_UP_ATTEMPTS = 5, APPROVAL_TTL_MS = 24 * 3600 * 1000;
+const exportLimit = () => Number(process.env.EXPORT_LIMIT_PER_HOUR) > 0 ? Number(process.env.EXPORT_LIMIT_PER_HOUR) : 10; // env only so tests can use a small number
 export const STEP_UP_MESSAGE = 'Please re-enter your password to continue with this sensitive action.';
 // The permission that decides each approval kind; the approvals screen and the inbox approvals count both use it.
 export const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
@@ -131,7 +132,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   const db = () => customer.db();
   const audit = (q, input) => repo.audit.append(q, input);
   const actorOf = req => req.admin.legacy ? {type: 'legacy-token'} : {type: 'admin', id: req.admin.id, role: req.admin.role};
-  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true})});
+  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true}), ...(e.stepUp && {stepUp: true})});
 
   function readCookie(req) {
     const raw = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
@@ -388,6 +389,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (!can(req.admin.role, DATASETS[id].perm)) throw httpError(403, DENIED_MESSAGE);
       const reason = reasonOf(req);
       const out = await (await db()).tx(async q => {
+        // One download per password re-entry: the step-up is used up here, in the same transaction as the read and the
+        // audit row (an error below rolls it back, so a refused try does not cost the step-up). Two requests sharing one
+        // step-up take turns on the session row; the second finds it cleared and gets the step-up error.
+        if (!await repo.adminSessions.consumeStepUp(q, req.adminSession.id, Date.now() - stepUpMs())) throw Object.assign(httpError(403, STEP_UP_MESSAGE), {stepUp: true});
+        // at most EXPORT_LIMIT downloads per administrator per hour (counted from the audit log), then 429
+        if (await repo.exportsSince(q, req.admin.id, new Date(Date.now() - 3600000).toISOString()) >= exportLimit()) throw httpError(429, `Export limit reached: at most ${exportLimit()} downloads per hour. Try again later.`);
         const file = await buildExport(q, id);
         await audit(q, {event: 'data_exported', actor: actorOf(req), target: {type: 'export', id}, meta: {reason, rows: file.rows, truncated: file.truncated, sha256: file.sha256, filename: file.filename}});
         return file;

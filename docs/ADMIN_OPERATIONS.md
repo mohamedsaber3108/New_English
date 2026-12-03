@@ -148,7 +148,12 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   data. Orders: reference, dates, learner id, plan, term, amount, currency, status, paid, expiry, refunded.
 - The file is UTF-8 with a BOM (Excel shows Arabic). A cell starting with `=`, `+`, `-`, `@`, tab or carriage return
   gets a leading apostrophe, so a learner-typed value can never run as a spreadsheet formula.
-- One file holds up to 10,000 rows (the response says `truncated` when there were more).
+- One file holds up to 10,000 rows, newest first, so a larger dataset drops the oldest rows (the response says
+  `truncated`).
+- Every download uses up the password re-entry: the next download asks for the password again. At most 10 downloads per
+  administrator per hour (counted from the audit log), then 429 (`EXPORT_LIMIT_PER_HOUR` changes it).
+- **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
+  the file after use. Deleting a learner's account does not change a file already exported.
 
 ## Inbox and alert rules (ADM-16)
 
