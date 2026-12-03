@@ -12,6 +12,7 @@ import {encodeQr, qrSvgPath} from './qr.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
 import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
+import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
@@ -57,6 +58,7 @@ const TABS = [
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
   {id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data.export'},
+  {id: 'landing', label: 'نصوص الصفحة الرئيسية', icon: LandingIcon, perm: 'content.write'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
@@ -791,6 +793,7 @@ export default function AdminConsole() {
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
       : current === 'exports' ? <ExportScreen {...props}/>
+      : current === 'landing' ? <LandingScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>

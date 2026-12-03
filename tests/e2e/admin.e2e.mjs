@@ -68,7 +68,7 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 13, `owner sees all 13 sections (${tabs.length})`);
+  ok(tabs.length === 14, `owner sees all 14 sections (${tabs.length})`);
 
   // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
   await page.getByRole('button', {name: /تصدير البيانات/}).click();

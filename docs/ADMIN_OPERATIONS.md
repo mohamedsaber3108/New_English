@@ -155,6 +155,24 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
   the file after use. Deleting a learner's account does not change a file already exported.
 
+## Landing page text (ADM-23)
+
+- The section **نصوص الصفحة الرئيسية** (`/api/admin/landing`, `server/landing.js`) edits the home page text: hero title
+  (two lines), subtitle, main button and up to 12 FAQ items. It needs `content.write` (owner and administrator by
+  default; finance, support and viewer do not have it).
+- **Draft, then publish.** Saving makes the next version number (a new draft replaces the old unpublished one) and
+  visitors do not see it. Publishing needs the password again (step-up), a reason, and the version number that was read,
+  so a save made in between gives 409 instead of publishing text nobody read. Two saves at once get two version numbers.
+- **Plain text only.** The server refuses anything that looks like an HTML tag, removes control characters, limits each
+  block (title 80, subtitle 300, button 40, question 150, answer 600 characters) and refuses unknown block names. The page
+  prints the text as text (React escapes it); nothing is inserted as HTML.
+- **Visitors** get the published version from `GET /api/landing-content` (public, cached 30 seconds). A block that is
+  empty or missing keeps the built-in text, and so does the whole page when nothing is published or the read fails.
+  To go back to the built-in text for one block, publish a version where that block is empty.
+- **Audit:** `landing_draft_saved` and `landing_published` (who, version, blocks, reason, a hash of the text; not the text).
+  The meta row `landing_content` keeps the draft, the published version and the last 30 history lines (not their text).
+- Not included: no rollback button (publish the old text again), no second approver, no HTML or images.
+
 ## Win-back list and draft (ADM-19)
 
 - The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is
