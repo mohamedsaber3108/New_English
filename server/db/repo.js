@@ -401,6 +401,41 @@ export const learning = {
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
 };
 
+// ---------------------------------------------------------------- admin inbox (migration 009, server/alerts.js)
+const isoOr = v => v ? new Date(v).toISOString() : null;
+const toNotification = r => r && ({id: r.id, rule: r.rule, severity: r.severity, count: Number(r.count), firstSeenAt: isoOr(r.first_seen_at), lastSeenAt: isoOr(r.last_seen_at), resolvedAt: isoOr(r.resolved_at),
+  ackedAt: isoOr(r.acked_at), ackedBy: r.acked_by || null, ackReason: r.ack_reason || null, snoozedUntil: isoOr(r.snoozed_until), snoozedBy: r.snoozed_by || null, snoozeReason: r.snooze_reason || null});
+export const notifications = {
+  // Raises (or refreshes) the alert of a rule. A rule that clears and comes back is a new occurrence: its earlier
+  // acknowledgement and snooze no longer apply.
+  async raise(q, {id, rule, severity, count, at}) {
+    await q.query(`INSERT INTO admin_notifications (id, rule, dedupe_key, severity, count, first_seen_at, last_seen_at) VALUES ($1,$2,$2,$3,$4,$5,$5)
+      ON CONFLICT (dedupe_key) DO UPDATE SET severity = EXCLUDED.severity, count = EXCLUDED.count, last_seen_at = EXCLUDED.last_seen_at,
+        first_seen_at = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.first_seen_at ELSE EXCLUDED.first_seen_at END,
+        acked_at = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.acked_at END,
+        acked_by = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.acked_by END,
+        ack_reason = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.ack_reason END,
+        snoozed_until = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snoozed_until END,
+        snoozed_by = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snoozed_by END,
+        snooze_reason = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snooze_reason END,
+        resolved_at = NULL`, [id, rule, severity, count, at]);
+  },
+  async resolve(q, rule, at) { await q.query('UPDATE admin_notifications SET resolved_at = $2 WHERE dedupe_key = $1 AND resolved_at IS NULL', [rule, at]); },
+  async list(q, {rules, limit = 100}) { return (await q.query('SELECT * FROM admin_notifications WHERE rule = ANY($1) ORDER BY resolved_at IS NOT NULL, last_seen_at DESC LIMIT $2', [rules, limit])).rows.map(toNotification); },
+  async byId(q, id, {lock = false} = {}) { return toNotification((await q.query(`SELECT * FROM admin_notifications WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])).rows[0]); },
+  async ack(q, id, {by, reason, at}) { await q.query('UPDATE admin_notifications SET acked_at = $2, acked_by = $3, ack_reason = $4 WHERE id = $1', [id, at, by, reason]); },
+  async snooze(q, id, {by, reason, until}) { await q.query('UPDATE admin_notifications SET snoozed_until = $2, snoozed_by = $3, snooze_reason = $4 WHERE id = $1', [id, until, by, reason]); },
+};
+// Counts the alert rules read (numbers only). olderThan: ISO time; approvalsSince: epoch ms (pending requests expire).
+export async function alertCounts(q, {olderThan, approvalsSince}) {
+  const r = (await q.query(`SELECT
+    (SELECT count(*) FROM orders WHERE status = 'pending_contact' AND created_at < $1) AS orders_waiting,
+    (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'in_progress') AND created_at < $1) AS tickets_waiting`, [olderThan])).rows[0];
+  // pending approvals per kind, so each role is shown only the kinds it can decide
+  const kinds = (await q.query("SELECT kind, count(*) AS n FROM admin_approvals WHERE status = 'pending' AND requested_at >= $1 GROUP BY kind", [approvalsSince])).rows;
+  return {approvalsByKind: Object.fromEntries(kinds.map(k => [k.kind, Number(k.n)])), ordersWaiting: Number(r.orders_waiting), ticketsWaiting: Number(r.tickets_waiting)};
+}
+
 // ---------------------------------------------------------------- analytics + meta + aggregates
 export const analytics = {
   async add(q, e) { await q.query('INSERT INTO analytics_events (id, name, user_id, path, meta, at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [e.id, e.name, e.userId, e.path, J(e.meta || {}), e.at]); },

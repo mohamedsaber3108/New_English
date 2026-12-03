@@ -68,7 +68,12 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 10, `owner sees all 10 sections (${tabs.length})`);
+  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+
+  // ---- ADM-16 inbox: alerts load with the rule view, no error ----
+  await page.getByRole('button', {name: /التنبيهات/}).click();
+  await page.getByRole('heading', {name: 'قواعد التنبيه'}).waitFor({timeout: 10000});
+  ok(await page.getByText('النسخ الاحتياطي يحتاج متابعة').first().isVisible() && await page.getByRole('button', {name: 'تمت المتابعة'}).first().isVisible(), 'inbox: the backup alert (no report in the test) shows with an acknowledge button');
 
   // ---- ADM-18 quick search: Ctrl+K opens it, Esc closes it and focus returns; Arabic search opens a section ----
   const opener = page.getByRole('button', {name: /بحث سريع/});
