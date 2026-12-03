@@ -2,6 +2,7 @@
 // Each function takes `q` = a db or a transaction handle (anything with .query(sql, params)).
 // Objects keep the shapes routes used with the old document store (camelCase, epoch-ms numbers for session and
 // entitlement times, ISO strings for timestamps) so route logic is unchanged.
+import {randomUUID} from 'node:crypto';
 import {makeEntry, createVerifier} from '../audit.js';
 
 const J = v => (v === undefined || v === null ? null : JSON.stringify(v)); // always pass jsonb as text: pg turns JS arrays into PG arrays
@@ -474,3 +475,85 @@ export async function overview(q, now = Date.now()) {
   return {users: +r.users, suspended: +r.suspended, verified: +r.verified, activeEntitlements: +r.active_entitlements, paidOrders: +r.paid_orders, pendingOrders: +r.pending_orders,
     refundedOrders: +r.refunded_orders, revenuePaidEGP: +r.revenue, openTickets: +r.open_tickets, newLeads: +r.new_leads};
 }
+
+// ---------------------------------------------------------------- curriculum (migration 010, FEA-1)
+// Units hold lessons, lessons hold exercises; each row is a draft or published. LEARNER READS (published*) return a row
+// only when it AND every parent above it is published, and never an exercise's answer key. ADMIN functions (list*,
+// get*, create*, update*, setStatus, remove*) see every row; no route uses them yet (the admin screen comes later).
+// Order: `position`, then `id`, so equal positions still come out the same way every time.
+// Nothing reads these tables in the app yet: learners still use client/src/data.js (see docs/CURRICULUM.md).
+export const CURRICULUM_STATUSES = ['draft', 'published'];
+// Keys removed from an exercise's content before a learner sees it: the answers are checked on the server.
+export const ANSWER_KEYS = ['answer', 'answers', 'solution'];
+const publicContent = c => Object.fromEntries(Object.entries(c && typeof c === 'object' && !Array.isArray(c) ? c : {}).filter(([k]) => !ANSWER_KEYS.includes(k)));
+// a missing row maps to null (not undefined), so callers can test === null
+const cRow = r => ({id: r.id, slug: r.slug, title: r.title, summary: r.summary, level: r.level, position: r.position, status: r.status, publishedAt: iso(r.published_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at)});
+const toUnit = r => r ? cRow(r) : null;
+const toLesson = r => r ? {...cRow(r), unitId: r.unit_id, ...(r.unit_slug !== undefined && {unitSlug: r.unit_slug})} : null;
+const toExercise = (r, learner = false) => !r ? null : {id: r.id, lessonId: r.lesson_id, kind: r.kind, position: r.position, content: learner ? publicContent(r.content) : (r.content ?? {}), status: r.status, publishedAt: iso(r.published_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+  ...(r.lesson_slug !== undefined && {lessonSlug: r.lesson_slug})};
+// table -> the columns a caller may set (camelCase key -> column)
+const CUR_TABLES = {
+  units: {slug: 'slug', title: 'title', summary: 'summary', level: 'level', position: 'position'},
+  lessons: {unitId: 'unit_id', slug: 'slug', title: 'title', summary: 'summary', level: 'level', position: 'position'},
+  exercises: {lessonId: 'lesson_id', kind: 'kind', position: 'position', content: 'content'},
+};
+const curCreate = async (q, table, v) => {
+  const map = CUR_TABLES[table], keys = Object.keys(map).filter(k => v[k] !== undefined), cols = keys.map(k => map[k]);
+  const vals = keys.map(k => table === 'exercises' && k === 'content' ? J(v[k] ?? {}) : v[k]), id = v.id || randomUUID();
+  // new rows are always drafts; publishing is a separate step (setStatus)
+  await q.query(`INSERT INTO ${table} (id, ${cols.join(', ')}) VALUES ($1, ${cols.map((c, i) => `$${i + 2}${c === 'content' ? '::jsonb' : ''}`).join(', ')})`, [id, ...vals]);
+  return id;
+};
+const curUpdate = async (q, table, id, patch) => {
+  const map = CUR_TABLES[table], keys = Object.keys(patch).filter(k => k in map);
+  if (Object.keys(patch).some(k => !(k in map))) throw Error(`unknown ${table} field ${Object.keys(patch).find(k => !(k in map))}`);
+  if (!keys.length) return false;
+  const sets = keys.map((k, i) => `${map[k]} = $${i + 2}${map[k] === 'content' ? '::jsonb' : ''}`), vals = keys.map(k => map[k] === 'content' ? J(patch[k] ?? {}) : patch[k]);
+  return (await q.query(`UPDATE ${table} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals])).rowCount === 1;
+};
+const curStatus = async (q, table, id, status) => {
+  if (!CURRICULUM_STATUSES.includes(status)) throw Error('status must be draft or published');
+  return (await q.query(`UPDATE ${table} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN now() ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
+};
+const curRemove = async (q, table, id) => (await q.query(`DELETE FROM ${table} WHERE id = $1`, [id])).rowCount === 1; // a unit or lesson that still has children is refused by the foreign key
+export const curriculum = {
+  // ---- learner reads: published only, inside published parents
+  async publishedUnits(q) { return (await q.query("SELECT * FROM units WHERE status = 'published' ORDER BY position, id")).rows.map(toUnit); },
+  async publishedLessons(q, unitSlug) {
+    return (await q.query(`SELECT l.*, u.slug AS unit_slug FROM lessons l JOIN units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND u.slug = $1 ORDER BY l.position, l.id`, [unitSlug])).rows.map(toLesson);
+  },
+  async publishedLesson(q, slug) {
+    return toLesson((await q.query(`SELECT l.*, u.slug AS unit_slug FROM lessons l JOIN units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND l.slug = $1`, [slug])).rows[0]);
+  },
+  async publishedExercises(q, lessonSlug) {
+    return (await q.query(`SELECT e.*, l.slug AS lesson_slug FROM exercises e JOIN lessons l ON l.id = e.lesson_id JOIN units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND e.status = 'published' AND l.slug = $1 ORDER BY e.position, e.id`, [lessonSlug])).rows.map(r => toExercise(r, true));
+  },
+  // units with their lessons (no exercises), in order: one query for the learner's path screen
+  async publishedTree(q) {
+    const rows = (await q.query(`SELECT u.id AS u_id, u.slug AS u_slug, u.title AS u_title, u.summary AS u_summary, u.level AS u_level, u.position AS u_position,
+        l.id AS l_id, l.slug AS l_slug, l.title AS l_title, l.summary AS l_summary, l.level AS l_level, l.position AS l_position
+      FROM units u LEFT JOIN lessons l ON l.unit_id = u.id AND l.status = 'published' WHERE u.status = 'published'
+      ORDER BY u.position, u.id, l.position, l.id`)).rows;
+    const units = [], byId = new Map();
+    for (const r of rows) {
+      if (!byId.has(r.u_id)) { const u = {id: r.u_id, slug: r.u_slug, title: r.u_title, summary: r.u_summary, level: r.u_level, position: r.u_position, lessons: []}; byId.set(r.u_id, u); units.push(u); }
+      if (r.l_id) byId.get(r.u_id).lessons.push({id: r.l_id, slug: r.l_slug, title: r.l_title, summary: r.l_summary, level: r.l_level, position: r.l_position});
+    }
+    return units;
+  },
+  // ---- admin reads: every row, drafts included
+  async listUnits(q) { return (await q.query('SELECT * FROM units ORDER BY position, id')).rows.map(toUnit); },
+  async listLessons(q, unitId) { return (await q.query('SELECT * FROM lessons WHERE unit_id = $1 ORDER BY position, id', [unitId])).rows.map(toLesson); },
+  async listExercises(q, lessonId) { return (await q.query('SELECT * FROM exercises WHERE lesson_id = $1 ORDER BY position, id', [lessonId])).rows.map(r => toExercise(r)); },
+  async getUnit(q, id) { return toUnit((await q.query('SELECT * FROM units WHERE id = $1', [id])).rows[0]); },
+  async getLesson(q, id) { return toLesson((await q.query('SELECT * FROM lessons WHERE id = $1', [id])).rows[0]); },
+  async getExercise(q, id) { return toExercise((await q.query('SELECT * FROM exercises WHERE id = $1', [id])).rows[0]); },
+  // ---- admin writes (all take the caller's transaction handle; creating always makes a draft)
+  createUnit: (q, v) => curCreate(q, 'units', v), updateUnit: (q, id, patch) => curUpdate(q, 'units', id, patch), setUnitStatus: (q, id, s) => curStatus(q, 'units', id, s), removeUnit: (q, id) => curRemove(q, 'units', id),
+  createLesson: (q, v) => curCreate(q, 'lessons', v), updateLesson: (q, id, patch) => curUpdate(q, 'lessons', id, patch), setLessonStatus: (q, id, s) => curStatus(q, 'lessons', id, s), removeLesson: (q, id) => curRemove(q, 'lessons', id),
+  createExercise: (q, v) => curCreate(q, 'exercises', v), updateExercise: (q, id, patch) => curUpdate(q, 'exercises', id, patch), setExerciseStatus: (q, id, s) => curStatus(q, 'exercises', id, s), removeExercise: (q, id) => curRemove(q, 'exercises', id),
+};
