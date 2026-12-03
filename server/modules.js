@@ -23,6 +23,7 @@ export const ADMIN_MODULES = [
   {id: 'inbox', perm: 'dashboard.read', routes: ['GET /admin/notifications', 'POST /admin/notifications/:id/ack', 'POST /admin/notifications/:id/snooze']},
   {id: 'admins', perm: 'admins.read', routes: ['GET /admin/roles', 'GET /admin/admins', 'POST /admin/admins', 'POST /admin/admins/:id/mfa/reset', 'PATCH /admin/admins/:id']},
   {id: 'settings', perm: 'admins.read', routes: ['GET /admin/settings']},
+  {id: 'exports', perm: 'data.export', routes: ['POST /admin/export/:dataset']},
   {id: 'approvals', perm: ['orders.write', 'admins.write'], routes: ['GET /admin/approvals', 'POST /admin/approvals/:id/approve', 'POST /admin/approvals/:id/reject']},
 ];
 

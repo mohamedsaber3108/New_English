@@ -11,6 +11,7 @@ import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './
 import {encodeQr, qrSvgPath} from './qr.js';
 import {ADMIN_TABS} from './adminTabs.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 
@@ -45,7 +46,7 @@ const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'ا�
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
 // id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
-const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, approvals: BadgeCheck};
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, approvals: BadgeCheck};
 const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
@@ -778,6 +779,7 @@ export default function AdminConsole() {
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>

@@ -19,6 +19,9 @@ Keep the two in step.
 Not removed by deletion:
 - contact-form leads (matched by nothing but the email the person typed); removed on request through support.
 - backups, until they age out (below).
+- CSV files an administrator exported (ADM-20, docs/ADMIN_OPERATIONS.md "CSV export"): once downloaded they are outside the
+  deletion promise and the retention periods. The administrator must delete them after use; the audit log records
+  who exported what, when and why.
 - the legacy JSON file (`CUSTOMER_DB_FILE`) if it is still on disk after the one-time import. Remove it after the import is checked.
 
 ## Retention

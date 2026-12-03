@@ -23,6 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {DATASETS, isDataset, buildExport} from './exports.js';
 import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
 import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
@@ -41,6 +42,7 @@ export const PERMISSIONS = {
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
+  'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
@@ -116,6 +118,7 @@ const httpError = (status, error) => Object.assign(Error(error), {status});
 // Refunds and administrator role/status changes also need a second administrator to approve the stored request.
 const stepUpMs = () => Number(process.env.ADMIN_STEP_UP_MS || 5 * 60 * 1000); // env only so tests can make it expire fast
 const STEP_UP_ATTEMPTS = 5, APPROVAL_TTL_MS = 24 * 3600 * 1000;
+const exportLimit = () => Number(process.env.EXPORT_LIMIT_PER_HOUR) > 0 ? Number(process.env.EXPORT_LIMIT_PER_HOUR) : 10; // env only so tests can use a small number
 export const STEP_UP_MESSAGE = 'Please re-enter your password to continue with this sensitive action.';
 // The permission that decides each approval kind; the approvals screen and the inbox approvals count both use it.
 export const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
@@ -130,7 +133,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   const db = () => customer.db();
   const audit = (q, input) => repo.audit.append(q, input);
   const actorOf = req => req.admin.legacy ? {type: 'legacy-token'} : {type: 'admin', id: req.admin.id, role: req.admin.role};
-  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true})});
+  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true}), ...(e.stepUp && {stepUp: true})});
 
   function readCookie(req) {
     const raw = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
@@ -375,6 +378,38 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-20 CSV export (server/exports.js): data.export plus the dataset's own read permission, a recent step-up and
+  // a reason. The audit row is written in the same transaction as the read, so no file leaves without its record.
+  // The CSV comes back inside JSON so the console's password and reason dialog works as for every other action.
+  router.post('/admin/export/:dataset', requireAdmin('data.export'), stepUp, async (req, res) => {
+    try {
+      const id = String(req.params.dataset || '');
+      if (!isDataset(id)) throw httpError(404, 'Unknown export.');
+      if (!can(req.admin.role, DATASETS[id].perm)) throw httpError(403, DENIED_MESSAGE);
+      const reason = reasonOf(req);
+      // A real administrator session is needed to use up a step-up. The legacy read-only token has none (and requireAdmin
+      // already answered 403 for it before this point); this keeps that true if the order of checks ever changes.
+      if (!req.adminSession?.id || req.admin.legacy) throw httpError(403, DENIED_MESSAGE);
+      const out = await (await db()).tx(async q => {
+        // FIRST statement: one lock per administrator (as INBOX_LOCK for the inbox), so the count, the export and the audit
+        // row of one administrator are serialised even when they use two sessions, each with its own step-up. The lock
+        // is released when the transaction ends.
+        await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['export:' + req.admin.id]);
+        // One download per password re-entry: the step-up is used up here, in the same transaction as the read and the
+        // audit row (an error below rolls it back, so a refused try does not cost the step-up). Two requests sharing one
+        // step-up take turns on the session row; the second finds it cleared and gets the step-up error.
+        if (!await repo.adminSessions.consumeStepUp(q, req.adminSession.id, Date.now() - stepUpMs())) throw Object.assign(httpError(403, STEP_UP_MESSAGE), {stepUp: true});
+        // at most EXPORT_LIMIT downloads per administrator per hour (counted from the audit log), then 429
+        if (await repo.exportsSince(q, req.admin.id, new Date(Date.now() - 3600000).toISOString()) >= exportLimit()) throw httpError(429, `Export limit reached: at most ${exportLimit()} downloads per hour. Try again later.`);
+        const file = await buildExport(q, id);
+        await audit(q, {event: 'data_exported', actor: actorOf(req), target: {type: 'export', id}, meta: {reason, rows: file.rows, truncated: file.truncated, sha256: file.sha256, filename: file.filename}});
+        return file;
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(out);
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-19 win-back list and draft (server/winback.js). Sending is OFF and there is no send route. Viewing needs

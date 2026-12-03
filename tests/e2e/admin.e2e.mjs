@@ -68,8 +68,12 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 12, `owner sees all 12 sections (${tabs.length})`);
+  ok(tabs.length === 13, `owner sees all 13 sections (${tabs.length})`);
 
+  // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
+  await page.getByRole('button', {name: /تصدير البيانات/}).click();
+  await page.getByRole('heading', {name: 'تصدير البيانات (CSV)'}).waitFor({timeout: 10000});
+  ok(await page.getByRole('button', {name: 'تنزيل المتعلمون (CSV)'}).isVisible() && await page.getByRole('button', {name: 'تنزيل الطلبات (CSV)'}).isVisible(), 'export: the owner sees both CSV downloads');
   // ---- ADM-19 win-back: the list loads, says sending is off, and has no send button ----
   await page.getByRole('button', {name: /استعادة المتعلمين/}).click();
   await page.getByRole('heading', {name: 'نص الرسالة (مسودة)'}).waitFor({timeout: 10000});
