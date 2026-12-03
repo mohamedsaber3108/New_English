@@ -11,6 +11,8 @@ import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './
 import {encodeQr, qrSvgPath} from './qr.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
 import {ExportScreen, ExportIcon} from './AdminExport.jsx';
+import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
+import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -45,6 +47,7 @@ const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: '
 const TABS = [
   {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
   {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
+  {id: 'winback', label: 'استعادة المتعلمين', icon: WinbackIcon, perm: 'users.read'},
   {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
   {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
   {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
@@ -773,6 +776,7 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
+    <CommandPalette tabs={tabs} perms={perms} onGo={setTab}/>
     <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
       <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
       {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
@@ -780,6 +784,7 @@ export default function AdminConsole() {
     {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>

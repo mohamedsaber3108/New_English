@@ -33,8 +33,8 @@ ok(ADMIN_MODULES.every(m => m.routes.every(r => { const p = TABLE[r]; return p =
 // what the console shows
 const roleMods = role => workingModules(live, p => can(role, p));
 ok(roleMods('owner').length === ADMIN_MODULES.length, `owner: all ${ADMIN_MODULES.length} modules work and are shown`);
-ok(same(roleMods('viewer'), ['overview', 'users', 'orders', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
-ok(same(roleMods('finance'), ['overview', 'users', 'orders', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
+ok(same(roleMods('viewer'), ['overview', 'users', 'winback', 'orders', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
+ok(same(roleMods('finance'), ['overview', 'users', 'winback', 'orders', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
 ok(!workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true).includes('overview') && workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true).length === ADMIN_MODULES.length - 1, 'a module with a missing route does not work and is not shown; the others stay');
 ok(workingModules([], () => true).length === 0, 'no routes: no module');
 

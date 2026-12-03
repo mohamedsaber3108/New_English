@@ -154,6 +154,45 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   administrator per hour (counted from the audit log), then 429 (`EXPORT_LIMIT_PER_HOUR` changes it).
 - **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
   the file after use. Deleting a learner's account does not change a file already exported.
+## Win-back list and draft (ADM-19)
+
+- The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is
+  OFF**: there is no send route and the screen has no send button. Nothing here contacts anyone.
+- Who (`server/winback.js`, `repo.winbackCandidates`): last learning activity 60-90 Cairo days ago (legacy imports left
+  out), learning activity on at least 2 different days in total (the last active day counts as one; this is the
+  "confirmed activity"), email verified, learning reminders not turned off by the learner (`preferences.learning`),
+  account active. Deleted accounts have no row, so they never appear. Default taken, owner may change: the 60-90 day
+  window, 2 active days, and using the learning-reminder choice as the opt-out.
+- All counts (eligible, holdout, contactable, opted out) come from SQL `COUNT` over every candidate; the list on the
+  screen shows the first 500 and says so when there are more.
+- Holdout: a stable 10% by a hash of the learner id is marked as a comparison group that would get no message. The
+  database counts it with the same hash (`sha256`, first 16 bits, mod 100) as `winback.js`.
+- **A future send PR must re-check every rule at send time** for each learner (still idle, email still verified,
+  reminders still on, account still active and not deleted, not in the holdout) and send only the approved draft whose
+  hash it re-reads under the draft row lock. This list is a planning snapshot, not a send list.
+- Learners are shown by opaque id, last active day and activity count only. Counts of 1-4 show "<5"; a group under 5
+  shows no list, and when the holdout or the contactable group is 1-4 both are hidden with the per-row flag.
+- Draft: one plain text of 20-1000 characters. Saving needs `users.write` and a reason. Approving needs
+  `users.write`, a recent password re-entry, a reason, the version and the text hash that were read (else 409), and a
+  different administrator from the one who last edited it. Saving and approving both lock the draft row
+  (`SELECT ... FOR UPDATE`), so two saves or a save and an approval never interleave. Editing clears the approval. Both are audited
+  (`winback_draft_saved`, `winback_draft_approved`) with the version, length and a hash, not the text. The draft lives in
+  the `meta` table (`winback_draft`), so there is no migration.
+## Quick search (ADM-18)
+
+- **Ctrl+K** (Windows, Linux) or **Cmd+K** (macOS), or the button **بحث سريع**, opens a search dialog. It works on an
+  Arabic keyboard too (the physical K key).
+- It lists the sections this role can open (the same list as the navigation) and common actions that open a section:
+  find a learner, activate a manual payment, record a refund, open tickets, new leads, the live-AI switch, verify the
+  audit log, add an administrator, review approvals. An action that needs a write permission (`orders.write`,
+  `ai.write`, `admins.write`) is shown only to a role that has it. Nothing is shown for a forbidden section.
+- Search ignores diacritics and tatweel and treats أ/إ/آ/ا, ى/ي and ة/ه as the same letter; English words work too.
+- Arrow keys move, Enter opens, Esc closes and puts focus back where it was. `client/src/palette.js` (rules) and
+  `client/src/AdminPalette.jsx` (the dialog); no new package.
+
+- The console takes Ctrl+K (Cmd+K on macOS) from the browser while it is open: in some browsers that key normally
+  focuses the address or search bar. It is not taken while the password or reason dialog is open. On macOS only Cmd+K
+  opens it (Ctrl+K stays a text-editing key); elsewhere only Ctrl+K. The page behind is inert while it is open.
 
 ## Inbox and alert rules (ADM-16)
 

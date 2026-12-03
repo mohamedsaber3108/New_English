@@ -91,7 +91,14 @@ try {
   await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
   ok(await page.evaluate(() => document.documentElement.lang) === 'ar', 'admin-console: page language is ar');
   await scan('admin-console');
-  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length + 1} pages`);
+  // ADM-18: the quick-search dialog open, with a query that lists results
+  await page.locator('.ad-pal-open').click();
+  await page.locator('.ad-pal-input').fill('سجل');
+  await page.locator('.ad-pal-list [role=option]').first().waitFor({timeout: 5000});
+  ok(await page.evaluate(() => document.getElementById('root').inert === true && document.activeElement?.classList.contains('ad-pal-input')), 'admin-palette: the page behind is inert and focus is in the search box');
+  await scan('admin-palette');
+  await page.keyboard.press('Escape');
+  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length + 2} pages`);
   // the coach scan must have looked at the coach screen itself (with its send button), not at the onboarding overlay
   ok(PAGES.some(p => p[1] === 'coach') && sawSendButton, 'the coach screen was scanned with its send button present (no onboarding overlay on top)');
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
