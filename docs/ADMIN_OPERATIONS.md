@@ -154,6 +154,7 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   administrator per hour (counted from the audit log), then 429 (`EXPORT_LIMIT_PER_HOUR` changes it).
 - **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
   the file after use. Deleting a learner's account does not change a file already exported.
+
 ## Win-back list and draft (ADM-19)
 
 - The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is

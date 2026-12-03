@@ -389,7 +389,14 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (!isDataset(id)) throw httpError(404, 'Unknown export.');
       if (!can(req.admin.role, DATASETS[id].perm)) throw httpError(403, DENIED_MESSAGE);
       const reason = reasonOf(req);
+      // A real administrator session is needed to use up a step-up. The legacy read-only token has none (and requireAdmin
+      // already answered 403 for it before this point); this keeps that true if the order of checks ever changes.
+      if (!req.adminSession?.id || req.admin.legacy) throw httpError(403, DENIED_MESSAGE);
       const out = await (await db()).tx(async q => {
+        // FIRST statement: one lock per administrator (as INBOX_LOCK for the inbox), so the count, the export and the audit
+        // row of one administrator are serialised even when they use two sessions, each with its own step-up. The lock
+        // is released when the transaction ends.
+        await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['export:' + req.admin.id]);
         // One download per password re-entry: the step-up is used up here, in the same transaction as the read and the
         // audit row (an error below rolls it back, so a refused try does not cost the step-up). Two requests sharing one
         // step-up take turns on the session row; the second finds it cleared and gets the step-up error.

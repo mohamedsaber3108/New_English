@@ -14,7 +14,7 @@ const DATASETS = [
 export function ExportScreen({perms, onAuthLost}) {
   const act = useAction(onAuthLost);
   const download = async d => {
-    const r = await act.run(() => adminApi('export/' + d.id, {method: 'POST', body: {}, reasonHint: 'لماذا تحتاج هذا الملف؟ السبب يُسجل في سجل التدقيق مع عدد الصفوف.'}), r => `تم تنزيل ${r.rows} صفًا${r.truncated ? ' (أول 10000 فقط)' : ''}. سُجل التنزيل في سجل التدقيق.`);
+    const r = await act.run(() => adminApi('export/' + d.id, {method: 'POST', body: {}, reasonHint: 'لماذا تحتاج هذا الملف؟ السبب يُسجل في سجل التدقيق مع عدد الصفوف.'}), r => `تم تنزيل ${r.rows} صفًا${r.truncated ? ' (أحدث 10000 فقط)' : ''}. سُجل التنزيل في سجل التدقيق.`);
     if (!r) return;
     const url = URL.createObjectURL(new Blob([r.csv], {type: 'text/csv;charset=utf-8'}));
     const a = Object.assign(document.createElement('a'), {href: url, download: r.filename});

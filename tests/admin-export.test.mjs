@@ -121,6 +121,21 @@ try {
   ok((await exp(s.admin, 'learners')).status === 200, 'the cap is per administrator: another administrator can still export (2 of 3)');
   const total = (await call('/admin/audit?pageSize=100', {cookie: owner})).data.items.filter(e => e.event === 'data_exported' && e.actor?.id).length;
   ok(total === 5, `the audit log holds exactly the successful downloads (owner 3, administrator 2; the 429s and the step-up refusals wrote nothing; got ${total})`);
+
+  // one administrator, two logins (two sessions), each with its own step-up, at limit minus 1: the count, the export and the audit row are serialised per administrator
+  await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
+  await call('/admin/admins', {method: 'POST', cookie: owner, body: {email: `twin-${RUN}@example.com`, name: 'twin person', role: 'admin', password: PW, reason: 'export race test account'}});
+  const tA = await login(`twin-${RUN}@example.com`), tB = await login(`twin-${RUN}@example.com`);
+  for (let i = 0; i < 2; i++) {
+    await call('/admin/auth/step-up', {method: 'POST', cookie: tA, body: {password: PW}});
+    ok((await exp(tA, 'learners')).status === 200, `the twin administrator's export ${i + 1} of 3 works`);
+  }
+  await call('/admin/auth/step-up', {method: 'POST', cookie: tA, body: {password: PW}});
+  await call('/admin/auth/step-up', {method: 'POST', cookie: tB, body: {password: PW}});
+  const race = await Promise.all([exp(tA, 'learners'), exp(tB, 'orders')]);
+  ok(race.map(t => t.status).sort().join() === '200,429', `two sessions of one administrator at limit minus 1, in parallel: one 200, one 429 (got ${race.map(t => t.status)})`);
+  const total2 = (await call('/admin/audit?pageSize=100', {cookie: owner})).data.items.filter(e => e.event === 'data_exported' && e.actor?.id).length;
+  ok(total2 === total + 3, `the race wrote exactly 3 export rows for that administrator (got ${total2 - total})`);
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally {
   if (child) await stopServer(child);
