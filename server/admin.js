@@ -45,6 +45,13 @@ export const ROLES = {
   finance: {label: 'Finance', description: 'Orders, payments, refunds and entitlements', permissions: ['dashboard.read', 'users.read', 'orders.read', 'orders.write', 'audit.read']},
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
+  // ADM-9 starter roles: narrower jobs mapped onto the same permissions (no new permission, no new ladder).
+  // content_editor: the content module (A-4) is not built yet, so it opens the overview only; it never sees payments.
+  content_editor: {label: 'Content Editor', description: 'Overview only until the content module exists; no learner, payment or admin data', permissions: ['dashboard.read']},
+  support_agent: {label: 'Support Agent', description: 'Support tickets and learner lookup; no orders, leads or payments', permissions: ['dashboard.read', 'users.read', 'support.read', 'support.write']},
+  finance_viewer: {label: 'Finance Viewer', description: 'Orders, payments and the audit log, read-only; cannot activate, refund or grant', permissions: ['dashboard.read', 'orders.read', 'audit.read']},
+  security_auditor: {label: 'Security Auditor', description: 'Audit log, administrators, roles and settings, read-only', permissions: ['dashboard.read', 'audit.read', 'admins.read']},
+  ai_workflow_manager: {label: 'AI Workflow Manager', description: 'AI usage and the live-AI switch; no learner or payment data', permissions: ['dashboard.read', 'ai.write']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
 export const can = (role, perm) => !!ROLES[role]?.permissions.includes(perm);

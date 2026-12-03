@@ -147,6 +147,11 @@ try {
       }
     }
   }
+  // ADM-9 starter roles are part of the role x route loop above; the content editor is named here for payments.
+  ok(['content_editor', 'support_agent', 'finance_viewer', 'security_auditor', 'ai_workflow_manager'].every(r => sessions[r]), 'the five starter roles are signed in and checked on every route');
+  const pay = Object.keys(TABLE).filter(r => /\/admin\/orders|entitlements|\/refund|\/activate/.test(r));
+  const ce = await Promise.all(pay.map(route => call(o, route.split(' ')[0], urlOf(route), sessions.content_editor, bodyFor(route.split(' ')[0]))));
+  ok(pay.length >= 5 && ce.every(r => r.status === 403 && r.data?.error === DENIED), `content editor: 403 on all ${pay.length} payment and entitlement routes`);
   const expectedChecks = Object.values(TABLE).filter(v => v !== 'public').length * Object.keys(ROLES).length;
   ok(checks === expectedChecks, `${checks} route x role checks ran (expected ${expectedChecks} = non-public routes x ${Object.keys(ROLES).length} roles; failures are listed above)`);
 } finally {

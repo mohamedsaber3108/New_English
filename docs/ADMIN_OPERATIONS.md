@@ -128,6 +128,20 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
 
+## Starter roles (ADM-9)
+
+Narrower jobs on the same 13 permissions (no new permission, no ladder). Roles live in `server/admin.js` (`ROLES`);
+`admins.role` is plain text, so no migration. Only an owner can create an owner; the other roles are given by any
+holder of `admins.write`, as before.
+
+| Role | Arabic | Permissions | Can it touch payments? |
+|---|---|---|---|
+| `content_editor` | محرر محتوى | `dashboard.read` (the content module A-4 is not built yet) | no, 403 on every order and entitlement route |
+| `support_agent` | موظف دعم | `dashboard.read`, `users.read`, `support.read`, `support.write` | no |
+| `finance_viewer` | مالية (عرض فقط) | `dashboard.read`, `orders.read`, `audit.read` | reads orders; cannot activate, refund or grant |
+| `security_auditor` | مدقق أمني | `dashboard.read`, `audit.read`, `admins.read` | no |
+| `ai_workflow_manager` | مدير الذكاء الاصطناعي | `dashboard.read`, `ai.write` | no |
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,

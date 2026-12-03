@@ -33,7 +33,8 @@ const qs = obj => new URLSearchParams(Object.entries(obj).filter(([, v]) => v !=
 const fmtDate = v => v ? new Date(v).toLocaleString('ar-EG', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
 const fmtDay = v => v ? new Date(v).toLocaleDateString('ar-EG') : '—';
 
-const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط'};
+const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط',
+  content_editor: 'محرر محتوى', support_agent: 'موظف دعم', finance_viewer: 'مالية (عرض فقط)', security_auditor: 'مدقق أمني', ai_workflow_manager: 'مدير الذكاء الاصطناعي'};
 const ORDER_STATUS = {pending_contact: 'بانتظار تأكيد الدفع', pending_payment: 'بانتظار الدفع', paid: 'مدفوع', failed: 'فشل الدفع', checkout_error: 'خطأ في بدء الدفع', refunded: 'مسترد'};
 const TICKET_STATUS = {open: 'مفتوحة', in_progress: 'قيد المتابعة', resolved: 'محلولة', closed: 'مغلقة'};
 const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualified: 'مؤهل', converted: 'تحول لعميل', closed: 'مغلق'};
