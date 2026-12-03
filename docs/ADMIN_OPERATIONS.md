@@ -155,6 +155,15 @@ what the role may not read (it is not sent as 0), and the screen hides that card
 | `/admin/kpis` | `signups`, `activeLearners` / `paidOrders`, `revenueEGP` | `users.read` / `orders.read`; the card hides when none remain |
 | `/admin/ai-usage` | `perLearnerDay`, `nearLimit`, `topLearners` | `users.read` or `ai.write`; others get caps, totals per day and the live state |
 | `/admin/users/:id` | `orders` | `orders.read` |
+| `/admin/users`, `/admin/users/:id` | `subscription.source` (how it was paid) | `orders.read` |
+
+## Module registry (ADM-8)
+
+- `server/modules.js` lists each console section, the permission that opens it and every admin route its screen
+  uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
+  carries the list as `modules`).
+- `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
+  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
 ## Overview KPIs (ADM-10)
 
