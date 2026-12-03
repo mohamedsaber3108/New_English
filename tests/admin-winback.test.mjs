@@ -10,7 +10,7 @@ import {freePort, stopServer, PROVIDER_SECRETS} from './helpers.mjs';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 import {learnerDay} from '../server/learning.js';
-import {winbackReport, inHoldout, count, parseDraft, SENDING_ENABLED, HOLDOUT_PERCENT} from '../server/winback.js';
+import {winbackReport, inHoldout, count, parseDraft, draftHash, SENDING_ENABLED, HOLDOUT_PERCENT} from '../server/winback.js';
 import {adminRouter, DENIED_MESSAGE} from '../server/admin.js';
 import {routerRoutes} from '../server/modules.js';
 
@@ -30,13 +30,16 @@ const routes = routerRoutes(adminRouter({repo: {}, db: async () => ({}), throttl
 ok(routes.filter(r => /winback/.test(r)).join() === 'GET /admin/winback,PUT /admin/winback/draft,POST /admin/winback/draft/approve' && !routes.some(r => /send|dispatch|deliver|campaign/i.test(r)), 'no send route exists: only view, save draft and approve');
 const src = (await readFile(new URL('../server/winback.js', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
 ok(!/fetch\(|resend|sendMail|smtp|whatsapp|twilio/i.test(src), 'server/winback.js contacts nobody (no HTTP, email or WhatsApp call)');
+const fullSrc = await readFile(new URL('../server/winback.js', import.meta.url), 'utf8'), repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+ok(/A send must re-check EVERY rule/.test(fullSrc), 'the code says a future send must re-check every rule at send time');
+ok(/u\.email_verified AND/.test(repoSrc) && /a\.days >= \$3/.test(repoSrc) && /FOR UPDATE/.test(repoSrc.slice(repoSrc.indexOf('export async function lockMeta'))), 'SQL: email verified required, 2 distinct days in total, the draft row is locked FOR UPDATE');
 
 console.log('-- who is in the list');
 const DAY = 86400000, now = Date.parse('2026-12-01T10:00:00Z'), ago = n => now - n * DAY;
 async function seed(db, people) {
   let seq = 0;
   for (const p of people) {
-    await db.tx(q => repo.users.create(q, {id: p.id, email: p.id + '@example.com', name: 'Learner ' + p.id, password: 'x', status: p.status || 'active', preferences: {product: true, learning: p.learning !== false, marketing: false}}));
+    await db.tx(q => repo.users.create(q, {id: p.id, email: p.id + '@example.com', name: 'Learner ' + p.id, password: 'x', status: p.status || 'active', emailVerified: p.verified !== false, preferences: {product: true, learning: p.learning !== false, marketing: false}}));
     for (const a of p.acts) await db.query(`INSERT INTO learning_activities (id, user_id, kind, ref, title, skill, day, created_at) VALUES ($1,$2,$3,'cafe','T','Functional English',$4,$5)`, ['a' + ++seq + p.id, p.id, a.kind || 'simulation', learnerDay(ago(a.d)), new Date(ago(a.d)).toISOString()]);
   }
 }
@@ -51,10 +54,12 @@ async function seed(db, people) {
     {id: 'legacy', acts: [{d: 120, kind: 'legacy'}, {d: 70, kind: 'legacy'}]}, // legacy imports only
     {id: 'optout', learning: false, acts: [{d: 120}, {d: 70}]},
     {id: 'susp', status: 'suspended', acts: [{d: 120}, {d: 70}]},
+    {id: 'unverified', verified: false, acts: [{d: 120}, {d: 70}]}, // email not verified
     {id: 'deleted', acts: [{d: 120}, {d: 70}]}]);
   await db.tx(q => repo.users.remove(q, 'deleted'));
   const r = await winbackReport({db: async () => db, repo, now});
-  ok(JSON.stringify(r.items.map(x => x.id).sort()) === JSON.stringify(good.map(g => g.id).sort()), `only the six idle 60-90 days with 2+ active days are listed (${r.items.map(x => x.id).join(', ')})`);
+  ok(JSON.stringify(r.items.map(x => x.id).sort()) === JSON.stringify(good.map(g => g.id).sort()), `only the six idle 60-90 days, verified, with 2+ active days in total are listed (${r.items.map(x => x.id).join(', ')}); not recent, old, one day, same day, legacy, opted out, suspended, unverified or deleted`);
+  ok(/at least 2 different days in total \(the last active day counts as one\)/.test(r.rule) && /email verified/.test(r.rule), 'the rule text says exactly what the SQL checks (2 days in total, the last one counts; email verified)');
   ok(r.counts.eligible.value === 6 && r.counts.optedOut.suppressed && r.window.from === learnerDay(ago(90)) && r.window.to === learnerDay(ago(60)), 'counts: 6 eligible; 1 opted out is hidden as <5; the window is 90 to 60 days ago');
   ok(r.items.every(x => x.lastDay && x.activities === 2 && Object.keys(x).sort().join() === 'activities,holdout,id,lastDay'), 'each row: opaque id, last active day, activity count and the holdout flag only (no name, email or phone)');
   const text = JSON.stringify(r);
@@ -76,7 +81,16 @@ async function seed(db, people) {
   const many = Array.from({length: 120}, (_, i) => ({id: 'm' + i, acts: [{d: 130}, {d: 61 + (i % 29)}]}));
   await seed(db, many);
   const r = await winbackReport({db: async () => db, repo, now}), nh = many.filter(m => inHoldout(m.id)).length;
-  ok(nh >= 5 && 120 - nh >= 5 && r.counts.holdout.value === nh && r.counts.contactable.value === 120 - nh && r.items.filter(x => x.holdout).length === nh, `120 eligible: holdout ${nh} and contactable ${120 - nh} are shown, and the rows carry the same flag`);
+  ok(nh >= 5 && 120 - nh >= 5 && r.counts.holdout.value === nh && r.counts.contactable.value === 120 - nh && r.items.filter(x => x.holdout).length === nh, `120 eligible: holdout ${nh} and contactable ${120 - nh} are shown (SQL count = the JS hash), and the rows carry the same flag`);
+  await db.close();
+}
+{
+  // more candidates than the list shows: every count still comes from SQL COUNT over all of them
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  const many = Array.from({length: 530}, (_, i) => ({id: 'b' + String(i).padStart(4, '0'), acts: [{d: 130}, {d: 61 + (i % 29)}]}));
+  await seed(db, many);
+  const r = await winbackReport({db: async () => db, repo, now}), nh = many.filter(m => inHoldout(m.id)).length;
+  ok(r.counts.eligible.value === 530 && r.items.length === 500 && r.listTruncated === true && r.counts.holdout.value === nh && r.counts.contactable.value === 530 - nh, `530 candidates: counts say 530 (holdout ${nh}), the list shows the first 500 and says it is cut`);
   await db.close();
 }
 
@@ -109,19 +123,25 @@ try {
   const saved = await call('/admin/winback/draft', {method: 'PUT', cookie: owner, body: {text: DRAFT, reason: 'first draft'}});
   ok(saved.status === 200 && saved.data.draft.version === 1 && saved.data.draft.approved === false, 'owner saves the draft (version 1, not approved)');
   await call('/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
-  const self = await call('/admin/winback/draft/approve', {method: 'POST', cookie: owner, body: {version: 1, reason: 'approve my own'}});
+  const H1 = draftHash(DRAFT), read1 = (await call('/admin/winback', {cookie: s.viewer})).data.draft;
+  ok(read1.hash === H1 && read1.version === 1, 'the report gives the draft version and the hash of its text');
+  const self = await call('/admin/winback/draft/approve', {method: 'POST', cookie: owner, body: {version: 1, hash: H1, reason: 'approve my own'}});
   ok(self.status === 403 && /second administrator/.test(self.data.error), 'the editor cannot approve their own draft');
-  const noStep = await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, reason: 'looks good'}});
+  const noStep = await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, hash: H1, reason: 'looks good'}});
   ok(noStep.status === 403 && noStep.data.stepUp === true, 'approving needs a recent password re-entry');
   await call('/admin/auth/step-up', {method: 'POST', cookie: s.admin, body: {password: PW}});
-  ok((await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 7, reason: 'looks good'}})).status === 409, 'approving a version that is not the current one -> 409');
-  const approved = await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, reason: 'looks good'}});
+  ok((await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 7, hash: H1, reason: 'looks good'}})).status === 409, 'approving a version that is not the current one -> 409');
+  ok((await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, hash: draftHash('another text entirely, not the one read'), reason: 'looks good'}})).status === 409 && (await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, reason: 'looks good'}})).status === 409, 'the right version with a wrong or missing hash -> 409 (the hash is compared under the lock)');
+  const approved = await call('/admin/winback/draft/approve', {method: 'POST', cookie: s.admin, body: {version: 1, hash: H1, reason: 'looks good'}});
   ok(approved.status === 200 && approved.data.draft.approved === true && approved.data.draft.approvedByName === 'admin person' && approved.data.sendingEnabled === false, 'a second administrator approves it; sending is still off');
   const edited = await call('/admin/winback/draft', {method: 'PUT', cookie: owner, body: {text: DRAFT + ' نراك قريبًا.', reason: 'small change'}});
   const after = (await call('/admin/winback', {cookie: s.viewer})).data.draft;
   ok(edited.data.draft.version === 2 && after.approved === false && after.approvedBy === null && after.text.endsWith('نراك قريبًا.'), 'editing again clears the approval (version 2 needs a new approval)');
+  // two saves at the same moment: the row lock gives them versions 3 and 4, never two 3s
+  const both = await Promise.all(['ثالثة', 'رابعة'].map(w => call('/admin/winback/draft', {method: 'PUT', cookie: owner, body: {text: `${DRAFT} نسخة ${w}.`, reason: 'parallel save'}})));
+  ok(both.every(b => b.status === 200) && both.map(b => b.data.draft.version).sort().join() === '3,4' && (await call('/admin/winback', {cookie: s.viewer})).data.draft.version === 4, 'two saves at once get versions 3 and 4 (the draft row is locked)');
   const aud = (await call('/admin/audit?pageSize=100', {cookie: owner})).data.items;
-  ok(aud.filter(e => e.event === 'winback_draft_saved').length === 2 && aud.some(e => e.event === 'winback_draft_approved' && e.meta.version === 1 && e.meta.reason === 'looks good') && aud.find(e => e.event === 'winback_draft_saved' && e.meta.version === 2)?.meta.approvalCleared === true, 'saves and the approval are audited (with the version; the second save records that approval was cleared)');
+  ok(aud.filter(e => e.event === 'winback_draft_saved').length === 4 && aud.some(e => e.event === 'winback_draft_approved' && e.meta.version === 1 && e.meta.reason === 'looks good') && aud.find(e => e.event === 'winback_draft_saved' && e.meta.version === 2)?.meta.approvalCleared === true, 'saves and the approval are audited (with the version; the second save records that approval was cleared)');
   ok(!JSON.stringify(aud.filter(e => /winback/.test(e.event))).includes('اشتقنا'), 'the audit log stores a hash and length of the draft, not its text');
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally {
@@ -135,6 +155,9 @@ ok(/\{id: 'winback', label: 'استعادة المتعلمين', icon: WinbackIc
 ok(/الإرسال متوقف/.test(wb) && !/إرسال الآن|أرسل الآن|winback\/send/.test(wb) && /<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(wb) && /'<5'/.test(wb), 'the screen says sending is off, has no send button, shows an error on failure and "<5" for small counts');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Win-back list and draft \(ADM-19\)/.test(doc), 'docs/ADMIN_OPERATIONS.md documents it');
+ok(/2 different days in total \(the last active day counts as one/.test(doc) && /يومين مختلفين على الأقل إجمالًا \(يوم آخر نشاط يُحسب منهما\)/.test(wb) && /email verified/.test(doc) && /والبريد مؤكد/.test(wb), 'one meaning everywhere: the docs and the screen say 2 days in total (the last counts) and email verified');
+ok(/A future send PR must re-check every rule at send time/.test(doc), 'the docs say a future send must re-check every rule at send time');
+ok((jsx.match(/^export \{adminApi, useAction, Table, Notice, Badge, fmtDate\};$/gm) || []).length === 1, 'Admin.jsx has exactly one shared export line (the same text as the inbox branch, so a merge keeps one)');
 
 if (failures) { console.error(`\nWin-back tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nWin-back tests passed.');

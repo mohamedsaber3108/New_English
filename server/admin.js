@@ -384,7 +384,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       const reason = reasonOf(req), text = parseDraft(req.body);
       const draft = await (await db()).tx(async q => {
-        const before = await repo.meta.get(q, WINBACK_DRAFT_KEY);
+        const before = await repo.lockMeta(q, WINBACK_DRAFT_KEY); // row lock: concurrent saves get versions 1 and 2, never two 1s
         const next = {text, version: (before?.version || 0) + 1, editedBy: req.admin.id, editedByName: req.admin.name, editedAt: nowIso(), approvedBy: null, approvedByName: null, approvedAt: null};
         await repo.meta.set(q, WINBACK_DRAFT_KEY, next);
         await audit(q, {event: 'winback_draft_saved', actor: actorOf(req), target: {type: 'setting', id: WINBACK_DRAFT_KEY}, meta: {reason, version: next.version, length: text.length, hash: draftHash(text), approvalCleared: !!before?.approvedAt}});
@@ -397,9 +397,10 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       const reason = reasonOf(req);
       const draft = await (await db()).tx(async q => {
-        const cur = await repo.meta.get(q, WINBACK_DRAFT_KEY);
+        const cur = await repo.lockMeta(q, WINBACK_DRAFT_KEY); // row lock: no save can slip in between this check and the approval
         if (!cur) throw httpError(404, 'There is no draft to approve.');
-        if (Number(req.body?.version) !== cur.version) throw httpError(409, 'The draft changed since you read it. Read it again before approving.');
+        // the approver confirms exactly the text they read: version AND the hash of the text, compared under the lock
+        if (Number(req.body?.version) !== cur.version || String(req.body?.hash || '') !== draftHash(cur.text)) throw httpError(409, 'The draft changed since you read it. Read it again before approving.');
         if (cur.editedBy === req.admin.id) throw httpError(403, 'A second administrator must approve the draft (not the one who last edited it).');
         const next = {...cur, approvedBy: req.admin.id, approvedByName: req.admin.name, approvedAt: nowIso()};
         await repo.meta.set(q, WINBACK_DRAFT_KEY, next);

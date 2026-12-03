@@ -17,7 +17,7 @@ export function WinbackScreen({perms, me, onAuthLost}) {
   useEffect(() => { load(); }, [load]);
   const canEdit = perms.includes('users.write');
   const save = async e => { e.preventDefault(); if (await act.run(() => adminApi('winback/draft', {method: 'PUT', body: {text}, reasonHint: 'سبب التعديل يُسجل في سجل التدقيق.'}), 'تم حفظ المسودة. تحتاج موافقة مشرف آخر.')) load(); };
-  const approve = async () => { if (await act.run(() => adminApi('winback/draft/approve', {method: 'POST', body: {version: d.draft.version}, reasonHint: 'سبب الموافقة يُسجل في سجل التدقيق. الإرسال ما زال متوقفًا.'}), 'تمت الموافقة على المسودة. الإرسال ما زال متوقفًا.')) load(); };
+  const approve = async () => { if (await act.run(() => adminApi('winback/draft/approve', {method: 'POST', body: {version: d.draft.version, hash: d.draft.hash}, reasonHint: 'سبب الموافقة يُسجل في سجل التدقيق. الإرسال ما زال متوقفًا.'}), 'تمت الموافقة على المسودة. الإرسال ما زال متوقفًا.')) load(); };
   const head = <div className="ad-toolbar"><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث"><RefreshCw size={16}/></button></div>;
   if (err) return <div className="ad-stack">{head}<ErrorState message={err} onRetry={load}/></div>;
   if (!d) return <div className="ad-stack">{head}<LoadingState/></div>;
@@ -33,7 +33,7 @@ export function WinbackScreen({perms, me, onAuthLost}) {
         <div className="ad-metric"><small>يمكن مراسلتهم لاحقًا</small><strong>{n(c.contactable)}</strong></div>
         <div className="ad-metric"><small>أوقفوا تذكيرات التعلّم (مستبعدون)</small><strong>{n(c.optedOut)}</strong></div>
       </div>
-      <p><small>القاعدة: آخر نشاط تعليمي قبل ٦٠ إلى ٩٠ يومًا، ونشاط في يومين مختلفين على الأقل قبله، وتذكيرات التعلّم غير موقوفة، والحساب نشط. الحسابات المحذوفة لا تظهر. أي عدد أقل من {d.suppressBelow} يظهر «&lt;5».</small></p>
+      <p><small>القاعدة: آخر نشاط تعليمي قبل ٦٠ إلى ٩٠ يومًا، ونشاط تعليمي في يومين مختلفين على الأقل إجمالًا (يوم آخر نشاط يُحسب منهما)، والبريد مؤكد، وتذكيرات التعلّم غير موقوفة، والحساب نشط. الحسابات المحذوفة لا تظهر. أي عدد أقل من {d.suppressBelow} يظهر «&lt;5».{d.listTruncated && <> القائمة تعرض أول {d.listLimit} فقط؛ الأعداد تشمل الجميع.</>}</small></p>
       {c.eligible.suppressed ? <p>العدد قليل، لذلك لا تُعرض القائمة.</p> : <Table rowKey={r => r.id} rows={d.items} empty="لا يوجد متعلمون في هذه الفترة." columns={[
         {key: 'id', label: 'المتعلم (معرّف)', ltr: true, render: r => <span title={r.id}>{r.id.slice(0, 12)}</span>}, {key: 'lastDay', label: 'آخر نشاط', ltr: true},
         {key: 'activities', label: 'الأنشطة'}, {key: 'holdout', label: 'المجموعة', render: r => r.holdout === null ? '—' : r.holdout ? <Badge>مقارنة</Badge> : <Badge tone="good">رسالة لاحقًا</Badge>}]}/>}
