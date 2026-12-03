@@ -255,6 +255,9 @@ export const adminSessions = {
   // Atomic: parallel wrong passwords cannot both read the same counter.
   async bumpAttempts(q, id) { return Number((await q.query('UPDATE admin_sessions SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts', [id])).rows[0]?.attempts ?? 0); },
   async setStepUp(q, id, at) { await q.query('UPDATE admin_sessions SET step_up_at = $1, attempts = 0 WHERE id = $2', [at, id]); },
+  // Uses up the step-up: clears it only if it is still fresh (newer than minAt), in one UPDATE. The row lock makes two
+  // requests with the same step-up take turns: the first gets true, the second finds it cleared and gets false.
+  async consumeStepUp(q, id, minAt) { return (await q.query('UPDATE admin_sessions SET step_up_at = NULL WHERE id = $1 AND step_up_at > $2 RETURNING id', [id, minAt])).rows.length === 1; },
   async create(q, s) { await q.query('INSERT INTO admin_sessions (id, hash, admin_id, stage, attempts, created_at, last_seen, expires, device) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [s.id, s.hash, s.adminId, s.stage || 'full', s.attempts || 0, s.createdAt, s.lastSeen, s.expires, s.device || null]); },
   async byHash(q, hash, {lock = false} = {}) { return toAdminSession((await q.query(`SELECT * FROM admin_sessions WHERE hash = $1${lock ? ' FOR UPDATE' : ''}`, [hash])).rows[0]); },
   async touch(q, id, now) { await q.query('UPDATE admin_sessions SET last_seen = $1 WHERE id = $2', [now, id]); },
@@ -283,6 +286,10 @@ export const approvals = {
 // ---------------------------------------------------------------- audit chain
 const toEntry = r => ({seq: num(r.seq), id: r.id, at: r.at, event: r.event, actor: r.actor ?? null, target: r.target ?? null, meta: r.meta ?? {}, kid: r.kid, prevHash: r.prev_hash, hash: r.hash});
 const maxAudit = () => Number(process.env.AUDIT_MAX_ENTRIES || 0); // 0 = keep everything (the table scales; archiving is a follow-up)
+// ADM-20: how many exports this administrator has downloaded since `sinceIso` (audit rows of data_exported).
+export async function exportsSince(q, adminId, sinceIso) {
+  return Number((await q.query("SELECT count(*) AS n FROM audit_log WHERE event = 'data_exported' AND actor->>'id' = $1 AND at >= $2", [adminId, sinceIso])).rows[0].n);
+}
 export const audit = {
   // Must run inside the transaction of the action it records: locks the chain head so appends are strictly serial.
   async append(q, input) {

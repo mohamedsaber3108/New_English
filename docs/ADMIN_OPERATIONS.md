@@ -136,6 +136,25 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## CSV export (ADM-20)
+
+- The section **تصدير البيانات** downloads a CSV of learners or orders (`POST /api/admin/export/:dataset`,
+  `server/exports.js`). It needs its own permission `data.export` (owner and administrator by default; finance,
+  support and viewer do not have it) AND the dataset's read permission (`users.read` for learners, `orders.read` for
+  orders), a recent password re-entry and a reason. Others get 403.
+- Every download writes one audit row in the same transaction as the read: `data_exported` with the dataset, the
+  number of rows, the reason, the file name and the sha256 of the file. Refused tries write no export row.
+- Learners: id, name, email, status, email verified, created, English plan and expiry. No password, phone, token or MFA
+  data. Orders: reference, dates, learner id, plan, term, amount, currency, status, paid, expiry, refunded.
+- The file is UTF-8 with a BOM (Excel shows Arabic). A cell starting with `=`, `+`, `-`, `@`, tab or carriage return
+  gets a leading apostrophe, so a learner-typed value can never run as a spreadsheet formula.
+- One file holds up to 10,000 rows, newest first, so a larger dataset drops the oldest rows (the response says
+  `truncated`).
+- Every download uses up the password re-entry: the next download asks for the password again. At most 10 downloads per
+  administrator per hour (counted from the audit log), then 429 (`EXPORT_LIMIT_PER_HOUR` changes it).
+- **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
+  the file after use. Deleting a learner's account does not change a file already exported.
+
 ## Win-back list and draft (ADM-19)
 
 - The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is

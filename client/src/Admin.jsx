@@ -10,6 +10,7 @@ import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
 import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 
@@ -55,6 +56,7 @@ const TABS = [
   {id: 'inbox', label: 'التنبيهات', icon: InboxIcon, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
+  {id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data.export'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
@@ -788,6 +790,7 @@ export default function AdminConsole() {
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
