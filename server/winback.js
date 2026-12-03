@@ -1,7 +1,7 @@
 // ADM-19 win-back list and draft (GET /api/admin/winback, users.read). Who: learners idle 2-3 months (last learning
 // activity 60-90 Cairo days ago) with learning activity on at least MIN_ACTIVE_DAYS different days in total (the last
-// active day counts as one), a verified email, learning reminders not turned off, and an active account (deleted
-// accounts have no row). A fixed share is held out (no
+// active day counts as one), a verified email, learning reminders on, an explicit yes to offers and news (the account
+// choice «العروض والأخبار», off by default), and an active account (deleted accounts have no row). A fixed share is held out (no
 // message, to measure the effect). The admin edits one draft text; a second administrator approves it.
 // SENDING IS OFF: there is no send route and nothing here contacts anyone. Small counts are hidden as in the KPIs.
 import {createHash} from 'node:crypto';
@@ -20,12 +20,13 @@ const hidden = {value: null, suppressed: true};
 export const inHoldout = id => createHash('sha256').update('winback-holdout-v1:' + id).digest().readUInt16BE(0) % 100 < HOLDOUT_PERCENT;
 
 // The one wording of the rule, shown on the screen and in the docs; it says exactly what repo.winbackCandidates checks.
-export const RULE = `Last learning activity ${IDLE_FROM_DAYS}-${IDLE_TO_DAYS} days ago (Cairo days, legacy imports left out), learning activity on at least ${MIN_ACTIVE_DAYS} different days in total (the last active day counts as one), email verified, learning reminders not turned off, account active. ${HOLDOUT_PERCENT}% are held out by a stable hash of the id.`;
+export const RULE = `Last learning activity ${IDLE_FROM_DAYS}-${IDLE_TO_DAYS} days ago (Cairo days, legacy imports left out), learning activity on at least ${MIN_ACTIVE_DAYS} different days in total (the last active day counts as one), email verified, learning reminders on, and an explicit yes to offers and news (the account choice «العروض والأخبار», off by default), account active. ${HOLDOUT_PERCENT}% are held out by a stable hash of the id.`;
 export const LIST_LIMIT = 500;
 
 // NOTE for any future send PR: this list is a snapshot for planning. A send must re-check EVERY rule above for each
-// learner at send time (still idle, email still verified, reminders still on, account still active and not deleted,
-// not in the holdout) and send only the approved draft whose hash it re-reads under the draft lock.
+// learner at send time (still idle, email still verified, reminders still on, the offers-and-news choice still a yes,
+// account still active and not deleted, not in the holdout) and send only the approved draft whose hash it re-reads
+// under the draft lock. A learner who said no, or never said yes, to offers and news must never be sent anything.
 export async function winbackReport({db, repo, now = Date.now()}) {
   const d = await db();
   const win = {fromDay: learnerDay(now - IDLE_TO_DAYS * 86400000), toDay: learnerDay(now - IDLE_FROM_DAYS * 86400000), minDays: MIN_ACTIVE_DAYS};
