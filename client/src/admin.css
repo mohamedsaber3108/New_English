@@ -130,5 +130,18 @@
 .ad-engine-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ad-engine-detail,.ad-engine-ok{margin:0;font-size:13px;color:#b9d2c9;overflow-wrap:anywhere}
 .ad-engine-error{margin:0;font-size:13px;color:#ffc2b9;overflow-wrap:anywhere}
+/* ADM-18 command palette (AdminPalette.jsx) */
+.ad-pal-open{align-self:flex-start}
+.ad-pal-open kbd{font:inherit;font-size:12px;border:1px solid #4f8a72;border-radius:6px;padding:0 6px;color:#b9d2c9}
+.ad-pal-back{position:fixed;inset:0;background:rgba(4,18,14,.72);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:60}
+.ad-pal{width:min(560px,100%);background:#102e26;border:1px solid #4f8a72;border-radius:14px;padding:12px;color:#e6f6ec;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.ad-pal-input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #4f8a72;background:#0a221c;color:#e6f6ec}
+.ad-pal-input:focus{outline:3px solid #8de5b9;outline-offset:2px}
+.ad-pal-list{list-style:none;margin:10px 0 0;padding:0;max-height:50vh;overflow:auto}
+.ad-pal-list li{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;cursor:pointer}
+.ad-pal-list li small{color:#b9d2c9}
+.ad-pal-list li.active{background:#1f5444;outline:2px solid #8de5b9}
+.ad-pal-empty{margin:10px 4px;color:#dcebe2}
+.ad-pal-hint{margin:8px 4px 0;color:#b9d2c9}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

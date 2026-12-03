@@ -136,6 +136,18 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
   (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
 
+## Quick search (ADM-18)
+
+- **Ctrl+K** (Windows, Linux) or **Cmd+K** (macOS), or the button **بحث سريع**, opens a search dialog. It works on an
+  Arabic keyboard too (the physical K key).
+- It lists the sections this role can open (the same list as the navigation) and common actions that open a section:
+  find a learner, activate a manual payment, record a refund, open tickets, new leads, the live-AI switch, verify the
+  audit log, add an administrator, review approvals. An action that needs a write permission (`orders.write`,
+  `ai.write`, `admins.write`) is shown only to a role that has it. Nothing is shown for a forbidden section.
+- Search ignores diacritics and tatweel and treats أ/إ/آ/ا, ى/ي and ة/ه as the same letter; English words work too.
+- Arrow keys move, Enter opens, Esc closes and puts focus back where it was. `client/src/palette.js` (rules) and
+  `client/src/AdminPalette.jsx` (the dialog); no new package.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,

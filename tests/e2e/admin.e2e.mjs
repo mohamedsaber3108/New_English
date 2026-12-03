@@ -70,6 +70,21 @@ try {
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
   ok(tabs.length === 10, `owner sees all 10 sections (${tabs.length})`);
 
+  // ---- ADM-18 quick search: Ctrl+K opens it, Esc closes it and focus returns; Arabic search opens a section ----
+  const opener = page.getByRole('button', {name: /بحث سريع/});
+  await opener.focus();
+  await page.keyboard.press('Control+k');
+  const palInput = page.getByRole('combobox', {name: 'ابحث عن قسم أو إجراء'});
+  await palInput.waitFor({timeout: 5000});
+  ok(await palInput.evaluate(el => el === document.activeElement), 'quick search: Ctrl+K opens it with focus in the search box');
+  await page.keyboard.press('Escape');
+  ok(!(await palInput.count()) && await opener.evaluate(el => el === document.activeElement), 'quick search: Esc closes it and focus returns to where it was');
+  await page.keyboard.press('Control+k');
+  await palInput.fill('التدقيق');
+  await page.keyboard.press('Enter');
+  await page.locator('.ad-tabs button[aria-current="page"]', {hasText: 'سجل التدقيق'}).waitFor({timeout: 5000});
+  ok(!(await palInput.count()), 'quick search: typing "التدقيق" and Enter opens the audit section and closes the dialog');
+
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();
   await page.locator('.ad-search input').fill(learnerEmail);

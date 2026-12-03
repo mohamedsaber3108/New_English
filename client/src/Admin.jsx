@@ -9,6 +9,7 @@ import {engineState} from './engineState.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -769,6 +770,7 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
+    <CommandPalette tabs={tabs} perms={perms} onGo={setTab}/>
     <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
       <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
       {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
