@@ -615,7 +615,9 @@ export const curriculum = {
 // A RECORD of credits, refunds and payment records, in integer piastres (EGP only). It never moves money and calls no
 // provider. APPEND-ONLY: this object has insert and reads, and deliberately no update, delete or remove function (a
 // correction is a new 'adjustment' row); the table also refuses UPDATE, DELETE and TRUNCATE in the database. The balance
-// is computed from the rows, never stored. No route or screen uses it yet. A route that calls insert must check a
+// is computed from the rows, never stored (netRecorded: a record, not a spendable balance). `reason` is free text: it must not
+// hold personal data (name, email, phone, card), because ledger rows are kept after an account is deleted. No route or screen
+// uses it yet. A route that calls insert must check a
 // permission, require a step-up and a reason, and write an audit row in the same transaction (see docs/WALLET.md).
 export const WALLET_KINDS = ['credit', 'refund', 'payment_record', 'adjustment'];
 const WALLET_MAX = 100000000000; // 1,000,000,000.00 EGP in piastres: a typo guard well inside JS safe integers
@@ -631,6 +633,7 @@ export const wallet = {
     if ((kind === 'credit' || kind === 'payment_record') && amountPiastres < 0) throw wBad(`${kind} must be positive.`);
     if (kind === 'refund' && amountPiastres > 0) throw wBad('refund must be negative.');
     if (orderReference !== null && (typeof orderReference !== 'string' || !orderReference)) throw wBad('orderReference must be text or null.');
+    if (kind === 'payment_record' && orderReference === null) throw wBad('A payment record must name its order (orderReference).');
     if (!actor || !['admin', 'system'].includes(actor.type) || (actor.type === 'admin' && (typeof actor.id !== 'string' || !actor.id))) throw wBad('actor must be {type: "admin", id} or {type: "system"}.');
     const why = typeof reason === 'string' ? reason.trim() : '';
     if (why.length < 5 || why.length > 500) throw wBad('A reason of 5 to 500 characters is required.');
@@ -642,8 +645,10 @@ export const wallet = {
   // newest first; `limit` is capped at 200
   async listForUser(q, userId, {limit = 50} = {}) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE user_id = $1 ORDER BY seq DESC LIMIT $2`, [userId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).rows.map(toWallet); },
   async forOrder(q, orderReference) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE order_reference = $1 ORDER BY seq`, [orderReference])).rows.map(toWallet); },
-  // the net of every recorded row for this user, in piastres (computed each time; 0 when there are no rows)
-  async balance(q, userId) { return num((await q.query('SELECT COALESCE(sum(amount_piastres), 0) AS b FROM wallet_ledger WHERE user_id = $1', [userId])).rows[0].b); },
+  // The NET OF EVERYTHING RECORDED for this user, in piastres (computed each time; 0 when there are no rows). It is a
+  // statement of what was recorded, NOT an amount the learner may spend: never use it as a spend limit or an "available
+  // balance". That is why it is not called balance.
+  async netRecorded(q, userId) { return num((await q.query('SELECT COALESCE(sum(amount_piastres), 0) AS b FROM wallet_ledger WHERE user_id = $1', [userId])).rows[0].b); },
   // the same rows grouped by kind: {credit, refund, payment_record, adjustment} in piastres (0 for a kind with no rows)
   async totals(q, userId) {
     const out = Object.fromEntries(WALLET_KINDS.map(k => [k, 0]));

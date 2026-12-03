@@ -1,5 +1,5 @@
 // Wallet record ledger (migration 011, repo.wallet, docs/WALLET.md). Real SQL on PGlite. Covers: the table and its CHECKs,
-// the sign rule, one payment record per order, a COMPUTED balance, and that the ledger is append-only (no update or delete
+// the sign rule, one payment record per order, a COMPUTED net-recorded amount (not called balance), and that the ledger is append-only (no update or delete
 // path in the repo, the database refuses UPDATE, DELETE and TRUNCATE, the app role gets SELECT and INSERT only).
 import {readFile, readdir} from 'node:fs/promises';
 import {createDb} from '../server/db/index.js';
@@ -33,7 +33,7 @@ ok(r1.amountPiastres === -45000 && a1.amountPiastres === -500 && a2.amountPiastr
 const bad = [
   [{...base, kind: 'gift', amountPiastres: 100}, 'unknown kind'], [{...base, kind: 'credit', amountPiastres: 10.5}, 'a fraction of a piastre'], [{...base, kind: 'credit', amountPiastres: '100'}, 'an amount as text'],
   [{...base, kind: 'credit', amountPiastres: 0}, 'zero'], [{...base, kind: 'adjustment', amountPiastres: 0}, 'zero adjustment'], [{...base, kind: 'credit', amountPiastres: -100}, 'negative credit'],
-  [{...base, kind: 'payment_record', amountPiastres: -100}, 'negative payment record'], [{...base, kind: 'refund', amountPiastres: 100}, 'positive refund'],
+  [{...base, kind: 'payment_record', amountPiastres: -100, orderReference: 'USL-X'}, 'negative payment record'], [{...base, kind: 'payment_record', amountPiastres: 100}, 'payment record with no order'], [{...base, kind: 'refund', amountPiastres: 100}, 'positive refund'],
   [{...base, kind: 'credit', amountPiastres: 100000000001}, 'over the limit'], [{...base, kind: 'credit', amountPiastres: NaN}, 'NaN'], [{...base, kind: 'credit', amountPiastres: Infinity}, 'infinity'],
   [{...base, kind: 'credit', amountPiastres: 100, reason: ''}, 'no reason'], [{...base, kind: 'credit', amountPiastres: 100, reason: 'abc'}, 'short reason'], [{...base, kind: 'credit', amountPiastres: 100, reason: 'x'.repeat(501)}, 'long reason'],
   [{...base, kind: 'credit', amountPiastres: 100, userId: ''}, 'no user'], [{...base, kind: 'credit', amountPiastres: 100, actor: undefined}, 'no actor'], [{...base, kind: 'credit', amountPiastres: 100, actor: {type: 'admin'}}, 'admin without an id'],
@@ -44,11 +44,11 @@ ok(missed.length === 0, `bad input is refused before SQL (missed: ${missed.join(
 ok((await db.query('SELECT count(*) AS n FROM wallet_ledger')).rows[0].n == 5, 'refused inserts wrote nothing (5 rows so far)');
 
 console.log('-- the database refuses what the repo refuses');
-const raw = (kind, amount, extra = {}) => db.query('INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, currency, actor_type, actor_id, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-  [crypto.randomUUID(), 'u-raw', kind, amount, extra.currency ?? 'EGP', extra.actorType ?? 'admin', 'actorId' in extra ? extra.actorId : 'adm-1', extra.reason ?? 'a good reason']);
+const raw = (kind, amount, extra = {}) => db.query('INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, currency, actor_type, actor_id, reason, order_reference) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+  [crypto.randomUUID(), 'u-raw', kind, amount, extra.currency ?? 'EGP', extra.actorType ?? 'admin', 'actorId' in extra ? extra.actorId : 'adm-1', extra.reason ?? 'a good reason', extra.orderRef ?? null]);
 ok(!await refused(() => raw('credit', 100)), 'a valid raw insert (the control for the refusals below) is accepted');
 {
-  const refusals = [['negative credit', () => raw('credit', -1)], ['positive refund', () => raw('refund', 1)], ['zero', () => raw('adjustment', 0)], ['negative payment record', () => raw('payment_record', -5)],
+  const refusals = [['negative credit', () => raw('credit', -1)], ['positive refund', () => raw('refund', 1)], ['zero', () => raw('adjustment', 0)], ['negative payment record', () => raw('payment_record', -5, {orderRef: 'USL-X'})], ['payment record without an order', () => raw('payment_record', 5)],
     ['unknown kind', () => raw('gift', 5)], ['USD', () => raw('credit', 5, {currency: 'USD'})], ['admin without id', () => raw('credit', 5, {actorId: null})], ['actor type user', () => raw('credit', 5, {actorType: 'user'})],
     ['short reason', () => raw('credit', 5, {reason: '    abc  '})], ['over the limit', () => raw('credit', 100000000001)]];
   const missedDb = []; for (const [name, f] of refusals) if (!await refused(f)) missedDb.push(name);
@@ -60,22 +60,24 @@ ok(await refused(() => W.insert(db, {...base, kind: 'payment_record', amountPias
 const p2 = await W.insert(db, {...base, kind: 'payment_record', amountPiastres: 90000, orderReference: 'USL-BBBB00000002', reason: 'payment recorded for order'});
 const r2 = await W.insert(db, {...base, kind: 'refund', amountPiastres: -10000, orderReference: 'USL-BBBB00000002', reason: 'partial refund one'});
 const r3 = await W.insert(db, {...base, kind: 'refund', amountPiastres: -10000, orderReference: 'USL-BBBB00000002', reason: 'partial refund two'});
-const noOrder = await W.insert(db, {...base, userId: 'u2', kind: 'payment_record', amountPiastres: 100, reason: 'payment with no order yet'});
-const noOrder2 = await W.insert(db, {...base, userId: 'u2', kind: 'payment_record', amountPiastres: 100, reason: 'another with no order'});
-ok(p2.id && r2.id && r3.id && noOrder.id && noOrder2.id, 'other orders, repeated partial refunds, and payment records with no order are allowed');
+ok(p2.id && r2.id && r3.id, 'other orders and repeated partial refunds are allowed');
+ok(await refused(() => W.insert(db, {...base, userId: 'u2', kind: 'payment_record', amountPiastres: 100, reason: 'payment with no order'})) && await refused(() => W.insert(db, {...base, userId: 'u2', kind: 'payment_record', amountPiastres: 100, orderReference: null, reason: 'payment with a null order'})), 'a payment record with no order is refused (a payment must name its order)');
+ok(await refused(() => raw('payment_record', 100)) && !await refused(() => raw('payment_record', 100, {orderRef: 'USL-RAW000000001'})) && await refused(() => raw('payment_record', 100, {orderRef: 'USL-RAW000000001'})), 'the table CHECK refuses a payment record without an order too, and still allows only one per order');
+const credit2 = await W.insert(db, {...base, userId: 'u2', kind: 'credit', amountPiastres: 200, reason: 'small credit for u2'});
+ok(credit2.id, 'a credit for another user (no order needed)');
 ok((await W.forOrder(db, 'USL-BBBB00000002')).map(e => e.kind).join() === 'payment_record,refund,refund' && (await W.forOrder(db, 'USL-NONE')).length === 0, 'forOrder lists an order\'s rows in order');
 
-console.log('-- the balance is computed');
+console.log('-- the net recorded amount is computed');
 {
   // u1: credit 50000, payment 45000, refund -45000, adjustment -500, adjustment 1500, payment 90000, refunds -10000 x2
   const expected = 50000 + 45000 - 45000 - 500 + 1500 + 90000 - 10000 - 10000;
-  ok(await W.balance(db, 'u1') === expected && expected === 121000, `the balance is the sum of the rows, in piastres (${expected})`);
+  ok(await W.netRecorded(db, 'u1') === expected && expected === 121000, `the net recorded amount is the sum of the rows, in piastres (${expected})`);
   const t = await W.totals(db, 'u1');
   ok(t.credit === 50000 && t.payment_record === 135000 && t.refund === -65000 && t.adjustment === 1000 && Object.keys(t).join() === 'credit,refund,payment_record,adjustment', 'totals group the same rows by kind');
-  ok(await W.balance(db, 'u-nobody') === 0 && (await W.totals(db, 'u-nobody')).credit === 0 && await W.balance(db, 'u2') === 200, 'a user with no rows has 0; users do not see each other\'s rows');
-  const before = await W.balance(db, 'u1');
+  ok(await W.netRecorded(db, 'u-nobody') === 0 && (await W.totals(db, 'u-nobody')).credit === 0 && await W.netRecorded(db, 'u2') === 200, 'a user with no rows has 0; users do not see each other\'s rows');
+  const before = await W.netRecorded(db, 'u1');
   await W.insert(db, {...base, kind: 'credit', amountPiastres: 1, reason: 'one piastre more'});
-  ok(await W.balance(db, 'u1') === before + 1, 'a new row changes the balance at once (nothing stored to update)');
+  ok(await W.netRecorded(db, 'u1') === before + 1, 'a new row changes the net recorded amount at once (nothing stored to update)');
   const list = await W.listForUser(db, 'u1');
   ok(list[0].seq > list[1].seq && list.length === 9 && (await W.listForUser(db, 'u1', {limit: 3})).length === 3 && (await W.listForUser(db, 'u1', {limit: 100000})).length === 9, 'listForUser is newest first, with a limit (capped at 200)');
 }
@@ -91,7 +93,7 @@ console.log('-- append-only');
   ok(/append-only/.test(msg), 'the error says the ledger is append-only');
   ok(JSON.stringify((await db.query('SELECT * FROM wallet_ledger ORDER BY seq')).rows) === snapshot, 'after all those tries every row is exactly as it was');
   const names = Object.keys(W).sort();
-  ok(names.join() === 'balance,forOrder,insert,listForUser,totals' && !names.some(n => /update|delete|remove|set|truncate|edit|void|cancel/i.test(n)), `the repo's wallet object has only insert and reads (${names.join(', ')}): no update or delete path`);
+  ok(names.join() === 'forOrder,insert,listForUser,netRecorded,totals' && !names.some(n => /update|delete|remove|set|truncate|edit|void|cancel|balance|spend|available/i.test(n)), `the repo's wallet object has only insert and reads (${names.join(', ')}): no update or delete path`);
   // source scan: no code outside the migrations writes UPDATE / DELETE / TRUNCATE on the table
   const walk = async dir => { const out = []; for (const e of await readdir(new URL(dir, import.meta.url), {withFileTypes: true})) { const p = dir + e.name; if (e.isDirectory()) { if (!/migrations/.test(e.name)) out.push(...await walk(p + '/')); } else if (/\.(js|mjs|jsx|sh)$/.test(e.name)) out.push(p); } return out; };
   const files = [...await walk('../server/'), ...await walk('../scripts/'), ...await walk('../client/src/')];
@@ -108,10 +110,18 @@ console.log('-- no money moves, nothing uses it yet');
   const part = src.slice(src.indexOf('// ---------------------------------------------------------------- wallet record ledger'));
   ok(part.includes('export const wallet') && !/\bfetch\(|https?:\/\/|paymob|PAYMOB|process\.env|\bimport\(/i.test(part), 'the wallet code makes no network call, reads no provider setting and no environment variable');
   const users = [];
-  for (const f of files0(await readdir(new URL('../server/', import.meta.url)), '../server/').concat(files0(await readdir(new URL('../client/src/', import.meta.url)), '../client/src/'))) if (/\b(repo\.)?wallet\.(insert|balance|totals|listForUser|forOrder)\b|\bWALLET_KINDS\b/.test(await readFile(new URL(f, import.meta.url), 'utf8'))) users.push(f);
+  for (const f of files0(await readdir(new URL('../server/', import.meta.url)), '../server/').concat(files0(await readdir(new URL('../client/src/', import.meta.url)), '../client/src/'))) if (/\b(repo\.)?wallet\.(insert|netRecorded|balance|totals|listForUser|forOrder)\b|\bWALLET_KINDS\b/.test(await readFile(new URL(f, import.meta.url), 'utf8'))) users.push(f);
   ok(users.length === 0, `no route, script or screen calls the wallet yet${users.length ? ' - FOUND: ' + users.join(', ') : ''}`);
   const doc = await readFile(new URL('../docs/WALLET.md', import.meta.url), 'utf8');
-  ok(/append-only/i.test(doc) && /piastres/.test(doc) && /computed/.test(doc) && /no `PAYMENTS_ENABLED`/.test(doc) && /audit row/.test(doc) && /audit-roles\.sql/.test(doc), 'docs/WALLET.md covers append-only, piastres, the computed balance, the missing PAYMENTS_ENABLED flag, the audit rule and audit-roles.sql');
+  ok(/append-only/i.test(doc) && /piastres/.test(doc) && /computed/.test(doc) && /no `PAYMENTS_ENABLED`/.test(doc) && /audit row/.test(doc) && /audit-roles\.sql/.test(doc), 'docs/WALLET.md covers append-only, piastres, the computed net recorded amount, the missing PAYMENTS_ENABLED flag, the audit rule and audit-roles.sql');
+}
+{
+  const doc = await readFile(new URL('../docs/WALLET.md', import.meta.url), 'utf8'), priv = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8'), cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8');
+  ok(/orders\.amount \* 100/.test(doc) && /order exists/.test(doc) && /grant is the real guard/.test(doc) && /superuser can disable a trigger/.test(doc) && !/for every role/.test(doc) && /re-run `docs\/audit-roles\.sql`/.test(doc), 'docs/WALLET.md: the route rule (order exists, amount = orders.amount x 100), the grant as the real guard, triggers that an owner can disable, and the audit-roles.sql deploy note');
+  ok(/not a spendable\s+balance/.test(doc) && /never hold personal data/.test(doc) && !/for every role/.test(mig), 'the docs and the migration say the net recorded amount is not a spendable balance, that reason holds no personal data, and no longer claim the triggers hold "for every role"');
+  ok(/wallet_ledger/.test(priv) && /to be set by the owner/.test(priv) && /kept/.test(priv), 'docs/PRIVACY_RETENTION.md: ledger rows are kept after account deletion, retention period to be set by the owner');
+  ok(/السجلات المالية/.test(cust) && /مالك المنصة/.test(cust), 'the privacy page says in one sentence that financial records stay after account deletion and the owner sets the period');
+  ok(/wallet_ledger_payment_order_chk/.test(mig) && /payment_record' OR order_reference IS NOT NULL/.test(mig), 'the migration holds the CHECK: a payment record needs an order reference');
 }
 function files0(names, dir) { return names.filter(f => /\.(js|jsx|mjs)$/.test(f)).filter(f => !/^(repo)\.js$/.test(f)).map(f => dir + f); }
 

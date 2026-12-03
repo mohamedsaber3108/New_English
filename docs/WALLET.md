@@ -17,43 +17,70 @@ either way. This default (an English-only record ledger) was chosen for the owne
 | `kind` | `credit`, `refund`, `payment_record` or `adjustment` |
 | `amount_piastres` | whole number of piastres (1 EGP = 100). Never zero. Limit 1,000,000,000.00 EGP |
 | `currency` | always `EGP` (a CHECK) |
-| `order_reference` | the order (`USL-...`) when there is one, else empty |
+| `order_reference` | the order (`USL-...`). **Required for a `payment_record`** (a CHECK); optional for the other kinds |
 | `actor_type`, `actor_id` | who recorded it: an `admin` with an id, or `system` |
-| `reason` | 5 to 500 characters, required |
+| `reason` | 5 to 500 characters, required. **Free text: it must never hold personal data** (see below) |
 | `created_at` | when |
 
 - **Sign rule (a CHECK):** `credit` and `payment_record` are positive, `refund` is negative, `adjustment` is either.
 - **Orders hold whole EGP** (`orders.amount`), so an order's amount in piastres is `amount x 100`.
-- **One payment record per order** (a unique index), so a retry or a double click cannot count a payment twice.
-  Refunds and credits may repeat for an order (partial refunds).
+- **A payment record must name its order**, and there is **one payment record per order** (a unique index), so a retry or a
+  double click cannot count a payment twice. Refunds and credits may repeat for an order (partial refunds).
 - **No foreign keys on purpose** (`user_id`, `order_reference`): the ledger survives the deletion of an account or an
-  order row. It holds an opaque id only. If privacy rules later require removing it, that needs its own decision; the
-  append-only rule below is deliberate.
+  order row. It holds an opaque id only.
 
 ## Append-only
 
-- The repo's `wallet` object has `insert`, `listForUser`, `forOrder`, `balance` and `totals`. It has **no update,
-  delete or remove function**, and a test fails if one is added.
-- The table has triggers that refuse `UPDATE`, `DELETE` and `TRUNCATE` for every role.
-- `docs/audit-roles.sql` gives the app role `SELECT` and `INSERT` only on this table. **After the migration, re-run
-  `docs/audit-roles.sql`** as the database administrator (see `docs/DEPLOYMENT.md`, the migration step).
-- A mistake is corrected with a new `adjustment` row (positive or negative) and a reason, never by editing a row.
+Three guards, and they are not equal:
 
-## The balance is computed
+- **The grant is the real guard.** `docs/audit-roles.sql` gives the app role `SELECT` and `INSERT` only on this table, so
+  the app cannot update or delete a row.
+- **The repo** has no update, delete or remove function (`insert`, `listForUser`, `forOrder`, `netRecorded`, `totals`), and a
+  test fails if one is added.
+- **Triggers** on the table refuse `UPDATE`, `DELETE` and `TRUNCATE` for the app and for any normal role. A table owner or a
+  superuser can disable a trigger, so the triggers are a safety net for mistakes, not a lock against someone with those
+  rights.
 
-`wallet.balance(q, userId)` is the sum of `amount_piastres` over the user's rows, in piastres, worked out on each call
-(0 with no rows). `wallet.totals` gives the same rows grouped by kind. There is no balance column to drift. The balance
-is **the net of everything recorded** (payments and credits in, refunds out). It is not a spendable amount: nothing
-spends it in this PR. If a later PR lets learners spend credit, it must define which kinds count and add a `spend` kind
-in its own migration.
+A mistake is corrected with a new `adjustment` row (positive or negative) and a reason, never by editing a row.
+
+## Deploy note
+
+After `npm run db:migrate` (as the owner role), **re-run `docs/audit-roles.sql`** as the database administrator. Until you do,
+the app role has no rights on `wallet_ledger` at all (and after any later change to that file it keeps the rights it had).
+The grant is the real append-only guard, so a deploy without that step is not finished. See `docs/DEPLOYMENT.md`, the
+migration step.
+
+## The net recorded amount is computed
+
+`wallet.netRecorded(q, userId)` is the sum of `amount_piastres` over the user's rows, in piastres, worked out on each call
+(0 with no rows). `wallet.totals` gives the same rows grouped by kind. There is no stored column to drift. It is **the net
+of everything recorded** (payments and credits in, refunds out), a statement of the record. **It is not a spendable
+balance**, so it is not called one: never use it as a spend limit, an available amount or a check before giving access.
+Nothing spends it in this PR. If a later PR lets learners spend credit, it must define which kinds count and add a `spend`
+kind in its own migration.
 
 ## Before a route or screen uses it (not in this PR)
 
-An admin route that calls `wallet.insert` must: need its own permission (for example `wallet.write`, owner and
-administrator only), need a step-up and a written reason, check the order and the user exist, and write an audit row in
-the same transaction as the insert (like `order_refund_recorded`). A learner route may only read the learner's own rows.
-Nothing may call a payment provider from here. Recording a refund here does not refund anyone: money is returned in the
-Paymob dashboard (docs/ADMIN_OPERATIONS.md, section 4).
+An admin route that calls `wallet.insert` must:
+
+1. need its own permission (for example `wallet.write`, owner and administrator only), a step-up and a written reason;
+2. **check that the order exists, and for a `payment_record` that the amount equals `orders.amount * 100`** (the ledger does
+   not know the order, so this check is the route's job; a record that does not match the order is refused, and a
+   different amount is recorded as an `adjustment` or a `refund`, never as the payment);
+3. check that the user exists;
+4. write an audit row in the same transaction as the insert (like `order_refund_recorded`).
+
+A learner route may only read the learner's own rows. Nothing may call a payment provider from here. Recording a refund
+here does not refund anyone: money is returned in the Paymob dashboard (docs/ADMIN_OPERATIONS.md, section 4).
+
+## Personal data and retention (default taken; the owner may change it)
+
+- **`reason` must not hold personal data**: no name, email, phone, address or card details. Write what happened ("refund
+  after duplicate payment, ticket 123"), not who. An administrator sees a reminder when the screen is built; the repo cannot
+  check free text.
+- **Ledger rows are financial records.** They are kept after the learner deletes the account, for the accounting retention
+  period, and they hold only the opaque user id, amounts, the order reference, the actor and the reason. The retention
+  period is to be set by the owner. This is stated in `docs/PRIVACY_RETENTION.md` and on the privacy page.
 
 ## Rollback
 
