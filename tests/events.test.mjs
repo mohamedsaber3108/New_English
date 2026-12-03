@@ -120,8 +120,34 @@ ok(/سجل استخدام الصفحات \(يُسجَّل فقط بعد اختي
   const {readdir} = await import('node:fs/promises');
   const files = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f));
   const senders = [];
-  for (const f of files) if ((await readFile(new URL('../client/src/' + f, import.meta.url), 'utf8')).includes('/api/events')) senders.push(f);
+  // also the api helpers: api('events' and customerApi('events' (either quote)
+  const sends = src => src.includes('/api/events') || /\b(?:api|customerApi)\(\s*['"`]\/?events\b/.test(src);
+  for (const f of files) if (sends(await readFile(new URL('../client/src/' + f, import.meta.url), 'utf8'))) senders.push(f);
   ok(JSON.stringify(senders) === '["analytics.js"]', `the only client file that posts to /api/events is analytics.js (found: ${senders.join(', ')})`);
+  ok(sends("customerApi('events', 'POST', x)") && sends('api("events")') && sends("api(`/events`)") && !sends("api('eventsx')") && !sends("customerApi('orders')"), 'the sender search also matches the api helpers (and not other routes)');
+}
+{
+  // the consent event is sent for both choices, without a cookie, and the banner calls it
+  const {recordConsent} = await import('../client/src/analytics.js');
+  const got = [];
+  const fetchFn = (url, init) => { got.push({url, init, body: JSON.parse(init.body)}); return Promise.resolve({}); };
+  await recordConsent('necessary', {fetchFn}); await recordConsent('analytics', {fetchFn});
+  ok(recordConsent('other', {fetchFn}) === null && got.length === 2 && got.every(g => g.url === '/api/events' && g.body.name === 'consent' && g.init.credentials === 'omit' && !('consent' in g.body)) && got.map(g => g.body.meta.choice).join() === 'necessary,analytics', 'recordConsent sends the consent event for both choices, with no cookie');
+  const banner = await readFile(new URL('../client/src/PortalExtras.jsx', import.meta.url), 'utf8');
+  ok(/const choose=v=>\{localStorage\.setItem\('usam\.language\.consent',v\);setValue\(v\);recordConsent\(v\)\}/.test(banner), 'the privacy banner records the choice for both buttons');
+  ok(/اختيار الخصوصية نفسه \(الضروري فقط أو السماح بالقياس\) يُسجَّل بدون أي معرّف لك/.test(customerJsx), 'the privacy page says the choice itself is recorded without identifiers');
+}
+{
+  // ADM-5 bar and trafficOf share one rule (client/src/environment.js)
+  const {environmentName, isProduction} = await import('../client/src/environment.js');
+  const {envBadge} = await import('../client/src/adminShell.js');
+  const names = ['production', 'prod', 'live', 'PROD', 'eu-1', 'development', 'test', 'staging', 'local', undefined];
+  ok(names.every(n => envBadge(n).production === isProduction(n) && (trafficOf(req(), {APP_ENV: n}) === 'test') === !isProduction(n)), 'the environment bar and trafficOf agree for every name');
+  ok(['prod', 'live', 'eu-1'].every(n => trafficOf(req(), {APP_ENV: n, NODE_ENV: 'development'}) === 'live'), 'APP_ENV=prod, live or eu-1 counts live traffic');
+  ok(['development', 'test', 'staging', 'local'].every(n => trafficOf(req(), {APP_ENV: n, NODE_ENV: 'production'}) === 'test') && trafficOf(req(), {}) === 'test', 'development, test, staging and local (or nothing set) are test traffic');
+  ok(environmentName({APP_ENV: 'Staging', NODE_ENV: 'production'}) === 'staging' && environmentName({NODE_ENV: 'production'}) === 'production' && environmentName({}) === 'development', 'the name is APP_ENV, else NODE_ENV, else development');
+  const adminSrc = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8'), eventsSrc = await readFile(new URL('../server/events.js', import.meta.url), 'utf8'), shellSrc = await readFile(new URL('../client/src/adminShell.js', import.meta.url), 'utf8');
+  ok(/environmentName\(process\.env\)/.test(adminSrc) && /isProduction\(environmentName\(env\)\)/.test(eventsSrc) && /isProduction\(e\)/.test(shellSrc) && !/TEST_COPIES/.test(shellSrc), 'the bar, the session and trafficOf all use the one helper (no second list)');
 }
 
 if (failures) { console.error(`\nEvent catalog tests FAILED (${failures}).`); process.exit(1); }

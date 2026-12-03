@@ -4,6 +4,8 @@
 // can be stored. Events need analytics consent (the browser sends consent: 'analytics', set only after the visitor
 // chose "السماح بالقياس"); without it nothing is stored. Each row is marked live, test or demo; metrics count live only.
 
+import {environmentName, isProduction} from '../client/src/environment.js';
+
 const INT = v => Number.isInteger(v) && v >= 0 && v <= 100000 ? v : undefined;
 const ONE_OF = list => v => list.includes(v) ? v : undefined;
 
@@ -57,11 +59,12 @@ export function cleanPath(p) {
   return page === 'landing' ? '/' : PAGES.includes(page) ? '/#' + page : null;
 }
 
-// live, test or demo. The environment is APP_ENV when set (ADM-5: it names the copy, e.g. staging), else NODE_ENV.
-// Test: any environment that is not production. Demo: a production request marked as a demo (presentations, sales
-// walkthroughs) with header X-Usam-Traffic: demo or body.traffic 'demo'.
+// live, test or demo. The environment follows the rule shared with the console's environment bar
+// (client/src/environment.js): APP_ENV, else NODE_ENV; development, test, staging and local are test copies, any
+// other name (production, prod, live ...) is production. Demo: a production request marked as a demo (presentations,
+// sales walkthroughs) with header X-Usam-Traffic: demo or body.traffic 'demo'.
 export function trafficOf(req, env = process.env) {
-  if ((env.APP_ENV || env.NODE_ENV) !== 'production') return 'test';
+  if (!isProduction(environmentName(env))) return 'test';
   const marked = String(req.get?.('x-usam-traffic') || req.body?.traffic || '').toLowerCase();
   return marked === 'demo' ? 'demo' : marked === 'test' ? 'test' : 'live';
 }
