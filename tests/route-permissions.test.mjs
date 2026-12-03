@@ -57,6 +57,7 @@ const TABLE = {
   'GET /admin/audit/verify': 'audit.read',
   'GET /admin/roles': 'admins.read',
   'GET /admin/settings': 'admins.read',
+  'POST /admin/export/:dataset': 'data.export',
   'GET /admin/admins': 'admins.read',
   'POST /admin/admins': 'admins.write',
   'POST /admin/admins/:id/mfa/reset': 'admins.write',

@@ -21,6 +21,7 @@ export const ADMIN_MODULES = [
   {id: 'ai', perm: 'dashboard.read', routes: ['GET /admin/ai-usage', 'POST /admin/ai/live']},
   {id: 'admins', perm: 'admins.read', routes: ['GET /admin/roles', 'GET /admin/admins', 'POST /admin/admins', 'POST /admin/admins/:id/mfa/reset', 'PATCH /admin/admins/:id']},
   {id: 'settings', perm: 'admins.read', routes: ['GET /admin/settings']},
+  {id: 'exports', perm: 'data.export', routes: ['POST /admin/export/:dataset']},
   {id: 'approvals', perm: ['orders.write', 'admins.write'], routes: ['GET /admin/approvals', 'POST /admin/approvals/:id/approve', 'POST /admin/approvals/:id/reject']},
 ];
 

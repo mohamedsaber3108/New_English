@@ -9,6 +9,7 @@ import {engineState} from './engineState.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -50,6 +51,7 @@ const TABS = [
   {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
   {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
   {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
+  {id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data.export'},
   {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
 ];
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
@@ -781,6 +783,7 @@ export default function AdminConsole() {
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
@@ -788,3 +791,6 @@ export default function AdminConsole() {
     {overlay}
   </section>;
 }
+
+// Shared console pieces for screens kept in their own files (AdminInbox.jsx), so this file needs no more edits.
+export {adminApi, useAction, Table, Notice, Badge, fmtDate};

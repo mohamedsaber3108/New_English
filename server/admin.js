@@ -23,6 +23,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {DATASETS, isDataset, buildExport} from './exports.js';
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
@@ -38,6 +39,7 @@ export const PERMISSIONS = {
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
+  'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
@@ -371,6 +373,25 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+
+  // ADM-20 CSV export (server/exports.js): data.export plus the dataset's own read permission, a recent step-up and
+  // a reason. The audit row is written in the same transaction as the read, so no file leaves without its record.
+  // The CSV comes back inside JSON so the console's password and reason dialog works as for every other action.
+  router.post('/admin/export/:dataset', requireAdmin('data.export'), stepUp, async (req, res) => {
+    try {
+      const id = String(req.params.dataset || '');
+      if (!isDataset(id)) throw httpError(404, 'Unknown export.');
+      if (!can(req.admin.role, DATASETS[id].perm)) throw httpError(403, DENIED_MESSAGE);
+      const reason = reasonOf(req);
+      const out = await (await db()).tx(async q => {
+        const file = await buildExport(q, id);
+        await audit(q, {event: 'data_exported', actor: actorOf(req), target: {type: 'export', id}, meta: {reason, rows: file.rows, truncated: file.truncated, sha256: file.sha256, filename: file.filename}});
+        return file;
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(out);
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
