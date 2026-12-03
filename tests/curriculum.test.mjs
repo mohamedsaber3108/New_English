@@ -76,6 +76,20 @@ ok(pu.length === 1 && pu[0].slug === 'basics' && pu[0].publishedAt && pl?.slug =
   let all = true; for (const c of bads) all = all && await refused(() => C.createExercise(db, {lessonId: lid, kind: 'choice', content: c})) && await refused(() => C.updateExercise(db, eid, {content: c}));
   ok(all, 'content with an answer-like key (also nested in options[] or deeper) is refused on create and on update');
   ok(await C.updateExercise(db, eid, {answerKey: {correctIndex: 0}}) && (await C.getExercise(db, eid)).answerKey.correctIndex === 0 && !JSON.stringify(await C.publishedExercises(db, 'cafe')).includes('correctIndex'), 'the answer key can be changed through answerKey, and still never reaches a learner');
+  // (b) every learner read, with a marker value in the key: none of their results carry the key, under any name
+  await C.updateExercise(db, eid, {answerKey: {correctIndex: 1, marker: 'ZZ-SECRET-KEY-VALUE', options: [{correct: true}]}});
+  const reads = {units: await C.publishedUnits(db), lessons: await C.publishedLessons(db, 'basics'), lesson: await C.publishedLesson(db, 'cafe'), exercises: await C.publishedExercises(db, 'cafe'), tree: await C.publishedTree(db)};
+  const text = JSON.stringify(reads);
+  ok(reads.exercises.length === 1 && reads.units.length >= 1 && reads.lessons.length >= 1 && reads.lesson !== null && reads.tree.length >= 1, 'the five learner reads all returned rows to check');
+  ok(!/answer_?key/i.test(text) && !text.includes('ZZ-SECRET-KEY-VALUE') && !text.includes('correctIndex') && !text.includes('"correct"'), 'the answer key is absent from every learner read result (units, lessons, lesson, exercises and tree)');
+  ok([...Object.values(reads)].flat().every(r => !('answerKey' in r) && !('answer_key' in r)), 'no learner read row has an answerKey property');
+  // (a) source test: no SELECT * and no alias.* inside any learner (published*) function of repo.js
+  const src = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+  const learnerPart = src.slice(src.indexOf('  async publishedUnits('), src.indexOf('  // ---- admin reads'));
+  const names = [...learnerPart.matchAll(/^  async (published\w+)\(/gm)].map(m => m[1]);
+  ok(names.join() === 'publishedUnits,publishedLessons,publishedLesson,publishedExercises,publishedTree', `the learner functions found in the source: ${names.join()}`);
+  ok(!/SELECT\s+\*/i.test(learnerPart) && !/\b\w+\.\*/.test(learnerPart.replace(/\/\/.*$/gm, '')), 'learner (published*) functions in repo.js use no SELECT * and no alias.* (columns are named)');
+  ok(/UNIT_PUBLIC =/.test(src) && /LESSON_PUBLIC =/.test(src) && /EXERCISE_PUBLIC =/.test(src) && !/answer_key/.test(src.match(/const (UNIT|LESSON|EXERCISE)_PUBLIC = [^\n]*/g).join('\n').replace(/\/\/.*$/gm, '')), 'the public column lists exist and none of them names answer_key');
 }
 await C.setExerciseStatus(db, eid, 'draft');
 ok((await C.publishedExercises(db, 'cafe')).length === 0 && (await C.getExercise(db, eid)).publishedAt === null, 'moving an exercise back to draft hides it again and clears published_at');
