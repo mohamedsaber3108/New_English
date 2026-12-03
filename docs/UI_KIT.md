@@ -1,0 +1,51 @@
+# UI kit (SHC-2)
+
+`client/src/ui/`: Button, Dialog, Toast, Tabs and Select. **No existing screen uses them yet** (a test fails if one imports
+the kit). They are the building blocks for later screens, so each new screen does not write its own dialog or tabs.
+
+This branch is based on `english/feat-design-tokens` (SHC-1, not merged to main when this was written), because the kit
+takes every colour, font size and animation time from those tokens. Merge SHC-1 first.
+
+```js
+import {Button, Dialog, ToastProvider, useToast, Tabs, Select} from './ui/index.js';
+```
+
+`index.js` also loads `ui.css`. The kit has no outside package.
+
+## What every component promises
+
+- **Right to left works with no extra code.** The styles use logical properties only (`padding-inline`, `inset-inline-end`,
+  `border-inline-start`), so Arabic and English both lay out correctly. A test fails if `ui.css` uses `left`, `right`,
+  `margin-left` and the like.
+- **Colours are roles, not hex values** (`--usam-color-surface`, `text`, `muted`, `accent`, `danger`, `success`, `focus`),
+  so light and dark both work. Sizes are the type scale (`--usam-text-*`), timing is the motion tokens. A test fails if
+  `ui.css` has a hex colour or a font size outside the scale.
+- **A visible focus ring** from the `focus` role on every control.
+- **Reduced motion** is honoured through the motion tokens (their durations become near zero).
+
+## Components
+
+| Component | Use | Roles and keyboard |
+|---|---|---|
+| `Button` | `variant`: `primary`, `secondary` (default), `danger`, `ghost`; `size`: `md`, `sm`; `loading`; `icon` | A real `<button type="button">` (`type="submit"` on request). `loading` disables it and sets `aria-busy`. An icon is `aria-hidden`. |
+| `Dialog` | `open`, `onClose`, `title`, `description`, `actions`, `closeOnBackdrop`, `dir`, `initialFocus` | `role="dialog"`, `aria-modal`, `aria-labelledby` (title), `aria-describedby` (description). **Tab and Shift+Tab stay inside the dialog; Esc closes it.** Focus goes to `data-autofocus`, else the first control; on close it returns to what opened the dialog. The page behind does not scroll. The close button is at the inline-end (left in Arabic). |
+| `ToastProvider`, `useToast()` | `show(message, {kind: 'info'\|'success'\|'error', duration})`, `dismiss(id)`, `clear()` | A labelled region with two live regions that exist from the start: `role="status"` (polite) for info and success, `role="alert"` for errors. A toast times out (default 6 s, `0` = stay) but **not while the pointer is over it or focus is inside it**, and has a dismiss button. At most 5 at a time. |
+| `Tabs` | `tabs=[{id, label, panel}]`, `value`, `onChange`, `label`, `dir` | `tablist` / `tab` / `tabpanel`, `aria-selected`, `aria-controls`, `aria-labelledby`. Only the selected tab is in the tab order. Arrow keys move and select; **in a right-to-left list ArrowLeft is next and ArrowRight is previous**; Home and End jump. Every panel is in the page (the others are `hidden`). |
+| `Select` | `label`, `options=[{value, label, disabled}]` or `<option>` children, `placeholder`, `hint`, `error` | A native `<select>` with a visible `<label for>`. `error` sets `aria-invalid` and is announced (`role="alert"`); hint and error are in `aria-describedby`. Native on purpose: keyboard, screen reader and phone picker come for free. |
+
+The keyboard rules are in `ui/keys.js` as small pure functions (`tabKeyTarget`, `trapTabTarget`).
+
+## Tests
+
+- `tests/ui-kit.test.mjs` (part of `npm test`): the keyboard rules, the markup and aria roles of every component
+  (server-rendered), the style rules (tokens only, logical properties only) and that no screen uses the kit yet.
+- `tests/e2e/ui-kit.e2e.mjs` (part of `npm run test:e2e`, needs Chrome): the real behaviour in a browser, right to left:
+  the focus trap, Esc, focus return, arrow keys in a right-to-left tab list, toasts, the select, the focus ring colour in
+  both themes. It builds a small test page from `tests/e2e/ui-kit-harness/`; that page is test code, not a demo for users.
+
+## Not in this PR
+
+- No screen was switched over (`Admin.jsx`, the palette, the step-up dialog and the learner screens keep their own markup).
+  Switch them one at a time, each with its own check.
+- No `Menu`, `Tooltip`, `Checkbox` or `Input` yet. Add them when a screen needs one.
+- The kit sets no document language or direction. The screen (or `dir` on a component) does.
