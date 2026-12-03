@@ -415,8 +415,18 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // ADM-19 win-back list and draft (server/winback.js). Sending is OFF and there is no send route. Viewing needs
   // users.read; saving the draft needs users.write and a reason; approving needs users.write, a step-up, a reason,
   // the version that was read, and must be a different administrator from the one who last edited it.
-  router.get('/admin/winback', requireAdmin('users.read'), async (_req, res) => {
-    try { res.json(await winbackReport({db, repo})); } catch (e) { fail(res, e); }
+  // Every read of the list writes one audit row (who, role, how many were eligible, how many rows were shown, whether
+  // the list was cut): no learner id or other personal data. The eligible count is the one the viewer saw, so a hidden
+  // small count ("<5") stays hidden in the audit log too (eligible null, eligibleHidden true). The audit row is
+  // written before the answer is sent, so a failed audit means no list.
+  router.get('/admin/winback', requireAdmin('users.read'), async (req, res) => {
+    try {
+      const report = await winbackReport({db, repo}), eligible = report.counts.eligible;
+      await (await db()).tx(q => audit(q, {event: 'winback_list_viewed', actor: actorOf(req), target: {type: 'setting', id: 'winback'},
+        meta: {eligible: eligible.suppressed ? null : eligible.value, eligibleHidden: !!eligible.suppressed, listLength: report.items.length, truncated: !!report.listTruncated}}));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(report);
+    } catch (e) { fail(res, e); }
   });
   router.put('/admin/winback/draft', requireAdmin('users.write'), async (req, res) => {
     try {

@@ -2,16 +2,17 @@
 // search, the Ctrl+K / Cmd+K key, and the dialog's keyboard rules (Esc closes, focus returns). No new package.
 import {readFile} from 'node:fs/promises';
 import {ACTIONS, normalize, paletteEntries, search, isPaletteKey} from '../client/src/palette.js';
+import {ADMIN_TABS} from '../client/src/adminTabs.js';
 import {ROLES, can} from '../server/admin.js';
 import {ADMIN_MODULES, workingModules} from '../server/modules.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 
-// the console's own sections (id, label, perm), read from Admin.jsx so the test follows the real list
+// the console's own sections (id, label, perm): the real list the console is built from (client/src/adminTabs.js)
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-const TABS = [...jsx.slice(jsx.indexOf('const TABS = ['), jsx.indexOf('];', jsx.indexOf('const TABS = ['))).matchAll(/\{id: '(\w+)', label: '([^']+)'[^}]*perm: ('[\w.]+'|\[[^\]]+\])\}/g)]
-  .map(m => ({id: m[1], label: m[2], perm: m[3].startsWith('[') ? m[3].match(/'[\w.]+'/g).map(s => s.slice(1, -1)) : m[3].slice(1, -1)}));
+const TABS = ADMIN_TABS;
+ok(/const TABS = ADMIN_TABS\.map\(/.test(jsx), 'the console builds its sections from the same list');
 ok(TABS.length === ADMIN_MODULES.length, `the console sections were read (${TABS.length})`);
 const tabsFor = role => { const mods = workingModules(ADMIN_MODULES.flatMap(m => m.routes), p => can(role, p), {env: {}}); return TABS.filter(t => [].concat(t.perm).some(p => can(role, p)) && mods.includes(t.id)); };
 
@@ -50,8 +51,9 @@ ok(/role="dialog" aria-modal="true"/.test(pal) && /role="combobox"/.test(pal) &&
 ok(/e\.key === 'Escape'\) \{ e\.preventDefault\(\); close\(\); \}/.test(pal) && /back\.current = document\.activeElement/.test(pal) && /el\.focus\(\)/.test(pal), 'Esc closes and focus goes back to where it was');
 ok(/ArrowDown/.test(pal) && /ArrowUp/.test(pal) && /e\.key === 'Enter'/.test(pal) && /onGo\(e\.tab\)/.test(pal) && /\.ad-tabs button\[aria-current="page"\]'\)\?\.focus\(\)/.test(pal), 'arrow keys move; Enter opens the section and moves focus to its tab');
 ok(/role="dialog" aria-modal="true" aria-label="[^"]+" onKeyDown=\{onKeyDown\} onMouseDown=\{keepFocus\}/.test(pal) && /if \(e\.target !== input\.current\) e\.preventDefault\(\)/.test(pal) && /e\.key === 'Tab'\) \{ e\.preventDefault\(\); input\.current\?\.focus\(\); \}/.test(pal), 'keys are handled on the dialog box; a click on the panel and Tab keep focus inside');
-ok(/\[aria-modal="true"\]:not\(\.ad-pal\)/.test(pal) && /if \(!open && otherModalOpen\(\)\) return/.test(pal), 'it does nothing while another modal dialog (password re-entry, reason) is open');
+ok(/\[aria-modal="true"\]:not\(\.ad-pal\)/.test(pal) && /if \(!isOpen && otherModalOpen\(\)\) return/.test(pal), 'it does nothing while another modal dialog (password re-entry, reason) is open');
 ok(/root\.inert = true/.test(pal) && /createPortal\(/.test(pal) && /document\.body\)/.test(pal), 'the page behind is inert while it is open (the dialog is rendered outside it)');
+ok(/latest\.current = \{open, show, close\}/.test(pal) && /window\.addEventListener\('keydown', onKey\);\s*return \(\) => window\.removeEventListener\('keydown', onKey\);\s*\}, \[mac\]\);/.test(pal) && !/removeEventListener\('keydown', onKey\);\s*\}\);/.test(pal), 'the key listener has a dependency list ([mac]) and reads the newest handlers through a ref, so it is not re-added on every render');
 ok(/isComposing\) return/.test(pal) && /role="status" aria-live="polite">\{results\.length \? `\$\{results\.length\} نتيجة`/.test(pal) && /<kbd lang="en" dir="ltr">Enter<\/kbd>/.test(pal) && /<kbd lang="en" dir="ltr">Esc<\/kbd>/.test(pal), 'Enter is ignored while composing text; the result count is announced; Enter and Esc are marked as English keys');
 const css = await readFile(new URL('../client/src/admin.css', import.meta.url), 'utf8');
 ok(/\.ad-pal-input::placeholder\{color:#b9d2c9/.test(css), 'the search placeholder has readable contrast (#b9d2c9)');

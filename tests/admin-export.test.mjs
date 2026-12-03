@@ -144,7 +144,8 @@ finally {
 
 console.log('-- screen');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8'), ex = await readFile(new URL('../client/src/AdminExport.jsx', import.meta.url), 'utf8');
-ok(/\{id: 'exports', label: 'تصدير البيانات', icon: ExportIcon, perm: 'data\.export'\}/.test(jsx) && /current === 'exports' \? <ExportScreen/.test(jsx), 'the console has an export section (data.export)');
+const tabsSrc = await readFile(new URL('../client/src/adminTabs.js', import.meta.url), 'utf8');
+ok(/\{id: 'exports', label: 'تصدير البيانات', perm: 'data\.export'\}/.test(tabsSrc) && /exports: ExportIcon/.test(jsx) && /current === 'exports' \? <ExportScreen/.test(jsx), 'the console has an export section (data.export)');
 ok(/adminApi\('export\/' \+ d\.id, \{method: 'POST'/.test(ex) && /reasonHint/.test(ex) && /perms\.includes\(d\.perm\)/.test(ex), 'the screen downloads through the console dialog (password and reason) and hides a dataset without its read permission');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## CSV export \(ADM-20\)/.test(doc), 'docs/ADMIN_OPERATIONS.md documents it');
