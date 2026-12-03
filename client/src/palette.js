@@ -46,5 +46,12 @@ export function search(entries, query) {
   return scored.sort((a, b) => a.score - b.score).map(x => x.e);
 }
 
-// Ctrl+K on Windows/Linux, Cmd+K on macOS (either layout: the physical K key too).
-export const isPaletteKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && (String(e.key).toLowerCase() === 'k' || e.code === 'KeyK');
+// Cmd+K on macOS only, Ctrl+K elsewhere only (Ctrl+K on a Mac is a text-editing key, Win+K is the system's).
+// The letter is e.key; the physical key (e.code 'KeyK') is used only when e.key is not a Latin letter, so an Arabic
+// layout still works while Dvorak or Colemak users press the key labelled K, not the one in the K position.
+export const isMacPlatform = (nav = globalThis.navigator) => /mac|iphone|ipad/i.test(nav?.userAgentData?.platform || nav?.platform || '');
+export function isPaletteKey(e, mac = isMacPlatform()) {
+  if (e.altKey || e.shiftKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey)) return false;
+  const key = String(e.key || '');
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() === 'k' : e.code === 'KeyK';
+}

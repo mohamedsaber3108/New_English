@@ -148,6 +148,10 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - Arrow keys move, Enter opens, Esc closes and puts focus back where it was. `client/src/palette.js` (rules) and
   `client/src/AdminPalette.jsx` (the dialog); no new package.
 
+- The console takes Ctrl+K (Cmd+K on macOS) from the browser while it is open: in some browsers that key normally
+  focuses the address or search bar. It is not taken while the password or reason dialog is open. On macOS only Cmd+K
+  opens it (Ctrl+K stays a text-editing key); elsewhere only Ctrl+K. The page behind is inert while it is open.
+
 ## Overview KPIs (ADM-10)
 
 - The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,

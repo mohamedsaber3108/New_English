@@ -39,15 +39,26 @@ ok(pick('') .length === paletteEntries(tabsFor('owner'), ROLES.owner.permissions
 ok(!pick('استرداد', 'viewer').length && !pick('مشرف', 'support').includes('action:add-admin'), 'search never finds what the role may not use (viewer: refunds; support: add an administrator)');
 
 console.log('-- keys and dialog');
-ok(isPaletteKey({ctrlKey: true, key: 'k'}) && isPaletteKey({metaKey: true, key: 'K'}) && isPaletteKey({ctrlKey: true, key: 'ن', code: 'KeyK'}) && !isPaletteKey({key: 'k'}) && !isPaletteKey({ctrlKey: true, altKey: true, key: 'k'}), 'Ctrl+K and Cmd+K open it, also on an Arabic keyboard (the physical K key); plain K or Ctrl+Alt+K do not');
+const pc = {ctrlKey: true, key: 'k'}, mk = {metaKey: true, key: 'k'};
+ok(isPaletteKey(pc, false) && !isPaletteKey(mk, false) && !isPaletteKey({...pc, metaKey: true}, false), 'Windows / Linux: Ctrl+K only (not Win+K)');
+ok(isPaletteKey(mk, true) && isPaletteKey({metaKey: true, key: 'K'}, true) && !isPaletteKey(pc, true) && !isPaletteKey({...mk, ctrlKey: true}, true), 'macOS: Cmd+K only (Ctrl+K stays a text-editing key)');
+ok(!isPaletteKey({key: 'k'}, false) && !isPaletteKey({...pc, altKey: true}, false) && !isPaletteKey({...pc, shiftKey: true}, false), 'plain K, Ctrl+Alt+K and Ctrl+Shift+K do not open it');
+ok(isPaletteKey({ctrlKey: true, key: 'ن', code: 'KeyK'}, false) && isPaletteKey({metaKey: true, key: 'ن', code: 'KeyK'}, true), 'Arabic layout: the physical K key works (e.key is not a Latin letter)');
+ok(!isPaletteKey({ctrlKey: true, key: 't', code: 'KeyK'}, false) && isPaletteKey({ctrlKey: true, key: 'k', code: 'KeyV'}, false), 'Dvorak / Colemak: the key labelled K works, the key in the K position does not');
 const pal = await readFile(new URL('../client/src/AdminPalette.jsx', import.meta.url), 'utf8');
 ok(/role="dialog" aria-modal="true"/.test(pal) && /role="combobox"/.test(pal) && /role="listbox"/.test(pal) && /role="option" aria-selected/.test(pal) && /aria-activedescendant/.test(pal), 'the dialog is a modal with a combobox and a listbox of options (screen readers hear the active option)');
 ok(/e\.key === 'Escape'\) \{ e\.preventDefault\(\); close\(\); \}/.test(pal) && /back\.current = document\.activeElement/.test(pal) && /el\.focus\(\)/.test(pal), 'Esc closes and focus goes back to where it was');
-ok(/ArrowDown/.test(pal) && /ArrowUp/.test(pal) && /e\.key === 'Enter'/.test(pal) && /onGo\(e\.tab\)/.test(pal), 'arrow keys move, Enter opens the section');
+ok(/ArrowDown/.test(pal) && /ArrowUp/.test(pal) && /e\.key === 'Enter'/.test(pal) && /onGo\(e\.tab\)/.test(pal) && /\.ad-tabs button\[aria-current="page"\]'\)\?\.focus\(\)/.test(pal), 'arrow keys move; Enter opens the section and moves focus to its tab');
+ok(/role="dialog" aria-modal="true" aria-label="[^"]+" onKeyDown=\{onKeyDown\} onMouseDown=\{keepFocus\}/.test(pal) && /if \(e\.target !== input\.current\) e\.preventDefault\(\)/.test(pal) && /e\.key === 'Tab'\) \{ e\.preventDefault\(\); input\.current\?\.focus\(\); \}/.test(pal), 'keys are handled on the dialog box; a click on the panel and Tab keep focus inside');
+ok(/\[aria-modal="true"\]:not\(\.ad-pal\)/.test(pal) && /if \(!open && otherModalOpen\(\)\) return/.test(pal), 'it does nothing while another modal dialog (password re-entry, reason) is open');
+ok(/root\.inert = true/.test(pal) && /createPortal\(/.test(pal) && /document\.body\)/.test(pal), 'the page behind is inert while it is open (the dialog is rendered outside it)');
+ok(/isComposing\) return/.test(pal) && /role="status" aria-live="polite">\{results\.length \? `\$\{results\.length\} نتيجة`/.test(pal) && /<kbd lang="en" dir="ltr">Enter<\/kbd>/.test(pal) && /<kbd lang="en" dir="ltr">Esc<\/kbd>/.test(pal), 'Enter is ignored while composing text; the result count is announced; Enter and Esc are marked as English keys');
+const css = await readFile(new URL('../client/src/admin.css', import.meta.url), 'utf8');
+ok(/\.ad-pal-input::placeholder\{color:#b9d2c9/.test(css), 'the search placeholder has readable contrast (#b9d2c9)');
 ok(/<CommandPalette tabs=\{tabs\} perms=\{perms\} onGo=\{setTab\}\/>/.test(jsx), 'the console passes only its visible sections and the role permissions');
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const sources = [...pal.matchAll(/^import .* fr[o]m '([^']+)'/gm)].map(m => m[1]);
-ok(sources.length > 0 && sources.every(s => s.startsWith('./') || s === 'react' || s === 'lucide-react') && Object.keys(pkg.dependencies).length === 13, `no new package: only react, lucide-react and own files are imported (${sources.join(', ')})`);
+ok(sources.length > 0 && sources.every(s => s.startsWith('./') || ['react', 'react-dom', 'lucide-react'].includes(s)) && Object.keys(pkg.dependencies).length === 13, `no new package: only react, react-dom, lucide-react (already dependencies) and own files are imported (${sources.join(', ')})`);
 
 if (failures) { console.error(`\nCommand palette tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nCommand palette tests passed.');
