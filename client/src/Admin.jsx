@@ -480,17 +480,18 @@ function LearningQualityScreen({onAuthLost}) {
       <p><small>الإكمال: من أنهى الدرس مرة على الأقل في الفترة، من كل المتعلمين النشطين. التوقف: من كان هذا الدرس آخر نشاط له، وقبل {d.idleDays} يومًا أو أكثر. نسجل الأنشطة المكتملة فقط، فالبدايات التي لم تكتمل لا تظهر.</small></p>
       <Table rowKey={r => r.ref} rows={d.lessons} empty="لا توجد أنشطة في هذه الفترة." columns={[
         {key: 'ref', label: 'الدرس', ltr: true, render: r => r.ref === 'other' ? 'other (أخرى)' : r.ref}, {key: 'learners', label: 'أكملوه', render: r => count(r.learners)},
-        {key: 'completionShare', label: 'نسبة الإكمال', render: r => pct(r.completionShare)}, {key: 'stopped', label: 'توقفوا بعده', render: r => count(r.stopped)},
-        {key: 'dropOffShare', label: 'نسبة التوقف', render: r => pct(r.dropOffShare)}]}/>
+        {key: 'completionShare', label: 'نسبة الإكمال', render: r => pct(r.completionShare)}, {key: 'stopped', label: 'توقفوا بعده', render: r => r.stopped == null ? '--' : count(r.stopped)},
+        {key: 'dropOffShare', label: 'نسبة التوقف', render: r => !d.dropOffAvailable ? '--' : pct(r.dropOffShare)}]}/>
+      {!d.dropOffAvailable && <p><small>التوقف يحتاج فترة {d.idleDays} يومًا أو أكثر، لذلك يظهر «--» في هذه الفترة. اختر ٣٠ أو ٩٠ يومًا.</small></p>}
     </div>
     <div className="x-card"><h2>صعوبة أسئلة تقييم البداية</h2>
       <p><small>نسبة الإجابات الصحيحة لكل سؤال في الفترة. كلما قلت النسبة كان السؤال أصعب.</small></p>
       <Table rowKey={r => r.id} rows={d.questions} columns={[
         {key: 'id', label: 'السؤال', ltr: true, render: r => <span title={r.question}>{r.id} · {r.level} · {r.skill}</span>}, {key: 'learners', label: 'المتعلمون', render: r => count(r.learners)},
-        {key: 'attempts', label: 'المحاولات', render: r => r.attempts ?? '—'}, {key: 'correctShare', label: 'إجابات صحيحة', render: r => pct(r.correctShare)}]}/>
+        {key: 'attempts', label: 'المحاولات', render: r => r.attempts ?? '—'}, {key: 'correctShare', label: 'إجابات صحيحة', render: r => r.shareSuppressed ? 'مخفية (<5)' : pct(r.correctShare)}]}/>
     </div>
     <div className="x-card"><h2>أخطاء متكررة في المراجعة</h2>
-      <p><small>كلمات نسيها المتعلم مرتين أو أكثر. لا نذكر كلمة إلا إذا شاركها {d.suppressBelow} متعلمين على الأقل{d.repeatedErrors.hiddenWords > 0 && <> · كلمات أخرى غير معروضة: {d.repeatedErrors.hiddenWords}</>}.</small></p>
+      <p><small>كلمات نسيها المتعلم مرتين أو أكثر. لا نذكر إلا كلمات مفردات المنصة التي شاركها {d.suppressBelow} متعلمين على الأقل{d.repeatedErrors.hiddenWords > 0 && <> · كلمات أخرى غير معروضة: {d.repeatedErrors.hiddenWords}</>}.</small></p>
       <Table rowKey={r => r.word} rows={d.repeatedErrors.words} empty="لا توجد كلمات مشتركة بين 5 متعلمين أو أكثر." columns={[
         {key: 'word', label: 'الكلمة', ltr: true}, {key: 'learners', label: 'المتعلمون', render: r => count(r.learners)}, {key: 'lapses', label: 'مرات النسيان', render: r => r.lapses}]}/>
     </div>
