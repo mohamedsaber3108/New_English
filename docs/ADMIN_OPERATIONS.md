@@ -143,8 +143,9 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - The hiding is display level only. It keeps small daily counts off the KPI card; it is not access control. Anyone with
   `users.read` still sees the learner list with each account's creation date, and every role that can open the
   overview (`dashboard.read`) also has `users.read`.
-- The overview cards above the KPIs (learners, verified, suspended, active subscriptions, orders, tickets, leads) are
-  all-time totals, not per-day counts, so they are shown as numbers and the "<5" rule does not apply to them.
+- The overview cards above the KPIs are current totals, not per-day counts: learners, verified, paid and refunded
+  orders count everything so far; suspended accounts, active subscriptions, pending orders, open tickets and new leads
+  count the current state. None is a per-day number, so they are shown as numbers and the "<5" rule does not apply.
 - The queries filter on the raw timestamps from 00:00 Cairo time, so `users_created_at_idx` (001) and
   `orders_paid_at_idx` (migration 006, down file `server/db/migrations-down/006_kpi_indexes.down.sql`) can be used.
 
