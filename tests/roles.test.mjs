@@ -4,6 +4,8 @@
 import {readFile} from 'node:fs/promises';
 import {PERMISSIONS, ROLES, can, OVERVIEW_NEEDS, KPI_NEEDS} from '../server/admin.js';
 import {KPI_DEFS} from '../server/kpis.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -24,6 +26,13 @@ ok(can('finance_viewer', 'orders.read') && !can('finance_viewer', 'orders.write'
 ok(can('security_auditor', 'audit.read') && can('security_auditor', 'admins.read') && !can('security_auditor', 'admins.write'), 'security auditor: audit, administrators and settings, read-only');
 ok(can('ai_workflow_manager', 'ai.write') && !can('ai_workflow_manager', 'users.read') && /opaque learner ids only/.test(ROLES.ai_workflow_manager.description), 'AI workflow manager: AI usage and the switch, opaque learner ids only');
 ok(Object.values(OVERVIEW_NEEDS).every(p => p in PERMISSIONS) && Object.values(KPI_NEEDS).every(p => p in PERMISSIONS), 'every field rule names an existing permission');
+{
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  const keys = Object.keys(await repo.overview(db));
+  await db.close();
+  const noRule = keys.filter(k => !(k in OVERVIEW_NEEDS)), stale = Object.keys(OVERVIEW_NEEDS).filter(k => !keys.includes(k));
+  ok(keys.length === 10 && noRule.length === 0 && stale.length === 0, `every key repo.overview returns has a rule in OVERVIEW_NEEDS, and no rule is stale${noRule.length ? ' - NO RULE: ' + noRule.join(', ') : ''}`);
+}
 ok(KPI_DEFS.every(k => k.id in KPI_NEEDS), 'every KPI has a permission rule (a KPI without one would be hidden from everyone)');
 ok(Object.keys(ROLES).every(r => r.length <= 20), 'role names fit the 20-character limit of the admin routes');
 const mig = await readFile(new URL('../server/db/migrations/001_init.sql', import.meta.url), 'utf8');

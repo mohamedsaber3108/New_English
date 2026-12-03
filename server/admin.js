@@ -442,10 +442,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const e = u.entitlements?.English;
     return {id: u.id, name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt, emailVerified: !!u.emailVerified, status: u.status || 'active', subscription: e ? {plan: e.plan, expiresAt: e.expiresAt, active: e.expiresAt > now, source: e.source || 'payment'} : null, hasProfile: !!u.profile};
   };
+  // ADM-9: how a subscription was paid (payment, manual_payment, manual) is payment detail: it needs orders.read.
+  const userRowFor = (u, role) => { const r = userRow(u); if (r.subscription && !can(role, 'orders.read')) delete r.subscription.source; return r; };
   router.get('/admin/users', requireAdmin('users.read'), async (req, res) => {
     try {
       const r = await repo.users.list(await db(), {needle: needle(req), status: clean(req.query.status, 20), verified: clean(req.query.verified, 5), subscription: clean(req.query.subscription, 20), ...paging(req)});
-      res.json({...r, items: r.items.map(u => userRow(u))});
+      res.json({...r, items: r.items.map(u => userRowFor(u, req.admin.role))});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/users/:id', requireAdmin('users.read'), async (req, res) => {
@@ -455,7 +457,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const p = {...(u.profile || {}), ...await customer.learning.progress(d, u)}; // server-computed progress
       const due = (p.reviews || []).filter(c => c.due <= Date.now()).length;
       res.json({
-        user: userRow(u),
+        user: userRowFor(u, req.admin.role),
         learning: {level: p.level || null, xp: p.xp || 0, streak: p.streak || 0, sessions: (await repo.learning.history(d, u.id, {pageSize: 1})).total, reviews: (p.reviews || []).length, reviewsDue: due, lastActive: p.lastActive || null, assessedAt: p.assessedAt || null},
         recentActivity: (p.sessions || []).slice(0, 10).map(({id, title, date, xp}) => ({ref: id, title, date, xp})),
         activeSessions: await repo.sessions.countForUser(d, u.id),
