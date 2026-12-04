@@ -109,6 +109,17 @@ console.log('-- styles and files');
   const used = [...new Set([...noComments.matchAll(/var\((--usam-[\w-]+)\)/g)].map(m => m[1]))];
   const defined = new Set([...(tokens + motion).matchAll(/(--usam-[\w-]+)\s*:/g)].map(m => m[1]));
   ok(used.length > 10 && used.every(v => defined.has(v)), `every token ui.css uses is defined in tokens.css or motion-tokens.css (${used.length} tokens)`);
+  // reduced motion: every duration token is overridden to (near) zero under prefers-reduced-motion, and the kit has no
+  // literal duration that would escape it
+  const ms = v => { const m = /^([\d.]+)(ms|s)$/.exec(v.trim()); return m ? Number(m[1]) * (m[2] === 's' ? 1000 : 1) : NaN; };
+  const motionCss = motion.replace(/\/\*[\s\S]*?\*\//g, ''), rm = motionCss.indexOf('@media (prefers-reduced-motion: reduce)');
+  const durs = src => Object.fromEntries([...src.matchAll(/(--usam-motion-duration-[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2]]));
+  const base = durs(motionCss.slice(0, rm)), calm = durs(motionCss.slice(rm));
+  const notCalm = Object.keys(base).filter(k => !(k in calm) || !(ms(calm[k]) <= 0.01));
+  ok(rm > 0 && Object.keys(base).length >= 8 && notCalm.length === 0, `under prefers-reduced-motion every one of the ${Object.keys(base).length} duration tokens is 0.01ms or less (not: ${notCalm.join(', ') || 'none'})`);
+  ok(Object.keys(base).every(k => ms(base[k]) > 0.01), 'the normal durations are real values (the reduce block is what makes them near zero)');
+  const literal = [...noComments.matchAll(/(transition|animation)(-duration)?\s*:[^;]*?\b\d+(\.\d+)?m?s\b/g)].map(m => m[0]);
+  ok(literal.length === 0, `ui.css animations and transitions use only the duration tokens, no literal time (${literal.join(' | ') || 'none'})`);
   ok(['--usam-color-surface', '--usam-color-text', '--usam-color-muted', '--usam-color-accent', '--usam-color-danger', '--usam-color-success', '--usam-color-focus'].every(r => used.includes(r)), 'the kit uses the surface, text, muted, accent, danger, success and focus roles');
   const sizes = [...noComments.matchAll(/font-size:\s*([^;]+);/g)].map(m => m[1].trim());
   ok(sizes.length > 8 && sizes.every(s => /^var\(--usam-text-[\w]+\)$/.test(s)), `all ${sizes.length} font sizes come from the type scale`);
