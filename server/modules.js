@@ -1,7 +1,9 @@
 // ADM-8 admin module registry: one entry per console section, with the permission that opens it and every admin
 // route its screen uses. A module "works" when all of its routes are registered in the running router; the console
 // shows only working modules the role may open (sent in the admin session as `modules`). tests/admin-modules.test.mjs
-// checks that the registry and the route-permission table (tests/route-permissions.test.mjs) cover the same routes.
+// checks that the registry and the route-permission table (tests/route-table.mjs) cover the same routes.
+
+import {log} from './observability.js';
 
 // Routes every signed-in console uses, outside any section (sign-in, MFA, session, password, step-up).
 export const SHARED_ROUTES = [
@@ -37,7 +39,17 @@ export function routerRoutes(router) {
 }
 
 // Ids of the modules that work in this router and that a role with `can(perm)` may open, in registry order.
-export function workingModules(registered, can) {
+// A module with a missing route is still hidden. In production it also logs one warning per module per process,
+// so a broken section is seen in the logs instead of vanishing silently.
+const warned = new Set();
+export function workingModules(registered, can, {env = process.env, warn = (msg, fields) => log('warn', msg, fields)} = {}) {
   const have = new Set(registered);
-  return ADMIN_MODULES.filter(m => m.routes.every(r => have.has(r)) && [].concat(m.perm).some(p => can(p))).map(m => m.id);
+  return ADMIN_MODULES.filter(m => {
+    const missing = m.routes.filter(r => !have.has(r));
+    if (missing.length && env.NODE_ENV === 'production' && !warned.has(m.id)) {
+      warned.add(m.id);
+      warn('admin module hidden: route not registered', {module: m.id, missing});
+    }
+    return !missing.length && [].concat(m.perm).some(p => can(p));
+  }).map(m => m.id);
 }
