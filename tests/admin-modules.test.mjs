@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {ADMIN_MODULES, SHARED_ROUTES, routerRoutes, workingModules} from '../server/modules.js';
 import {adminRouter, can} from '../server/admin.js';
 import {ROUTE_TABLE} from './route-table.mjs';
+import {ADMIN_TABS} from '../client/src/adminTabs.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -34,8 +35,8 @@ ok(ADMIN_MODULES.every(m => m.routes.every(r => { const p = TABLE[r]; return p =
 // what the console shows
 const roleMods = role => workingModules(live, p => can(role, p));
 ok(roleMods('owner').length === ADMIN_MODULES.length, `owner: all ${ADMIN_MODULES.length} modules work and are shown`);
-ok(same(roleMods('viewer'), ['overview', 'users', 'orders', 'support', 'leads', 'ai']), `viewer: ${roleMods('viewer').join(', ')}`);
-ok(same(roleMods('finance'), ['overview', 'users', 'orders', 'audit', 'ai', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
+ok(same(roleMods('viewer'), ['overview', 'users', 'winback', 'orders', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
+ok(same(roleMods('finance'), ['overview', 'users', 'winback', 'orders', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
 ok(!workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).includes('overview') && workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).length === ADMIN_MODULES.length - 1, 'a module with a missing route does not work and is not shown; the others stay');
 ok(workingModules([], () => true, {env: {}, warn: () => { throw Error('no warning outside production'); }}).length === 0, 'no routes: no module');
 {
@@ -55,7 +56,7 @@ ok(workingModules([], () => true, {env: {}, warn: () => { throw Error('no warnin
 
 // the console uses the same ids and permissions, and filters its sections by session.modules
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-const tabs = [...jsx.slice(jsx.indexOf('const TABS = ['), jsx.indexOf('];', jsx.indexOf('const TABS = ['))).matchAll(/\{id: '(\w+)'[^}]*perm: ('[\w.]+'|\[[^\]]+\])\}/g)].map(m => ({id: m[1], perm: m[2].startsWith('[') ? m[2].match(/'[\w.]+'/g).map(s => s.slice(1, -1)) : m[2].slice(1, -1)}));
+const tabs = ADMIN_TABS.map(({id, perm}) => ({id, perm})); // the real list the console is built from (client/src/adminTabs.js)
 ok(same(tabs.map(t => t.id), ADMIN_MODULES.map(m => m.id)), `console sections equal the registry (${tabs.map(t => t.id).join(', ')})`);
 ok(tabs.every(t => JSON.stringify(t.perm) === JSON.stringify(ADMIN_MODULES.find(m => m.id === t.id).perm)), 'each console section uses the registry permission');
 ok(/session\.modules\.includes\(t\.id\)/.test(jsx) && /d\.modules\.includes\(t\.id\)/.test(jsx), 'the console shows only the sections listed in session.modules');

@@ -2,6 +2,7 @@
 // The route's 401/403 per role is in tests/route-permissions.test.mjs ('GET /admin/settings': admins.read).
 import {readFile} from 'node:fs/promises';
 import {ENV_FLAGS, RUNTIME_FLAGS, settingsView} from '../server/settings.js';
+import {ADMIN_TABS} from '../client/src/adminTabs.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -39,7 +40,7 @@ ok(/router\.get\('\/admin\/settings', requireAdmin\('admins\.read'\)/.test(admin
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const screenStart = jsx.indexOf('function SettingsScreen('), screenEnd = jsx.indexOf('\n// ------', screenStart);
 const screen = jsx.slice(screenStart, screenEnd > screenStart ? screenEnd : undefined); // just the SettingsScreen block (other screens follow it)
-ok(/\{id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins\.read'\}/.test(jsx) && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
+ok(ADMIN_TABS.some(t => t.id === 'settings' && t.label === 'الإعدادات والمفاتيح' && t.perm === 'admins.read') && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
 ok(/<Badge tone=\{r\.risk\}>\{RISK_LABEL\[r\.risk\]\}<\/Badge>/.test(screen) && /auto: 'مفروض \(تلقائي\): يلزم اشتراك نشط'/.test(jsx) && /open: 'مفتوح: المحتوى المدفوع متاح للجميع'/.test(jsx), 'values are coloured by risk (with a word, not colour alone) and explained in Arabic (auto = enforced, open = open to everyone)');
 ok(/قد تختلف بين نسخ الخادم/.test(screen), 'the screen says the values come from the answering instance and can differ');
 const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');

@@ -32,7 +32,7 @@ try {
   browser = await chromium.launch({executablePath: exe, headless: true});
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
   // consent accepted and placement marked done, so the onboarding overlay does not cover the workspace (coach) page
-  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Back Tester', level: 'A2', assessmentDone: true})); } catch {} });
+  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Back Tester', level: 'A2', assessmentDone: true})); } catch {} });
   const page = await ctx.newPage();
   const state = () => page.evaluate(() => ({hash: location.hash, origin: location.origin, lang: document.documentElement.lang, dir: document.documentElement.dir, title: document.title, len: history.length, focus: document.activeElement?.tagName, inMain: !!document.activeElement?.closest('main')}));
   const waitTitle = route => page.waitForFunction(t => document.title === t, pageMeta(route).title, {timeout: 10000});

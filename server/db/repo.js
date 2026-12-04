@@ -2,6 +2,7 @@
 // Each function takes `q` = a db or a transaction handle (anything with .query(sql, params)).
 // Objects keep the shapes routes used with the old document store (camelCase, epoch-ms numbers for session and
 // entitlement times, ISO strings for timestamps) so route logic is unchanged.
+import {randomUUID} from 'node:crypto';
 import {makeEntry, createVerifier} from '../audit.js';
 
 const J = v => (v === undefined || v === null ? null : JSON.stringify(v)); // always pass jsonb as text: pg turns JS arrays into PG arrays
@@ -141,6 +142,11 @@ export const aiUsage = {
       .map(r => ({userId: r.user_id, calls: Number(r.calls), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out), costMicroUsd: Number(r.cost)}));
     return {days, topLearners: top};
   },
+  // SHC-6: one learner's calls and estimated cost for one Cairo day, all routes (the adapter's budget check).
+  async dayTotal(q, {userId, day}) {
+    const r = (await q.query(`SELECT coalesce(sum(calls), 0)::bigint AS calls, coalesce(sum(est_cost_micro_usd), 0)::bigint AS cost FROM ai_usage WHERE user_id = $1 AND day = $2`, [userId, day])).rows[0];
+    return {calls: Number(r?.calls || 0), costMicroUsd: Number(r?.cost || 0)};
+  },
   // ADM-13: calls and cost per learner per Cairo day (ids only), with the learner's current English plan (null = none).
   async perLearnerDay(q, {sinceDay, now = Date.now(), limit = 200}) {
     return (await q.query(`SELECT a.user_id, a.day, sum(a.calls)::bigint AS calls, sum(a.est_cost_micro_usd)::bigint AS cost,
@@ -255,6 +261,9 @@ export const adminSessions = {
   // Atomic: parallel wrong passwords cannot both read the same counter.
   async bumpAttempts(q, id) { return Number((await q.query('UPDATE admin_sessions SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts', [id])).rows[0]?.attempts ?? 0); },
   async setStepUp(q, id, at) { await q.query('UPDATE admin_sessions SET step_up_at = $1, attempts = 0 WHERE id = $2', [at, id]); },
+  // Uses up the step-up: clears it only if it is still fresh (newer than minAt), in one UPDATE. The row lock makes two
+  // requests with the same step-up take turns: the first gets true, the second finds it cleared and gets false.
+  async consumeStepUp(q, id, minAt) { return (await q.query('UPDATE admin_sessions SET step_up_at = NULL WHERE id = $1 AND step_up_at > $2 RETURNING id', [id, minAt])).rows.length === 1; },
   async create(q, s) { await q.query('INSERT INTO admin_sessions (id, hash, admin_id, stage, attempts, created_at, last_seen, expires, device) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [s.id, s.hash, s.adminId, s.stage || 'full', s.attempts || 0, s.createdAt, s.lastSeen, s.expires, s.device || null]); },
   async byHash(q, hash, {lock = false} = {}) { return toAdminSession((await q.query(`SELECT * FROM admin_sessions WHERE hash = $1${lock ? ' FOR UPDATE' : ''}`, [hash])).rows[0]); },
   async touch(q, id, now) { await q.query('UPDATE admin_sessions SET last_seen = $1 WHERE id = $2', [now, id]); },
@@ -283,6 +292,10 @@ export const approvals = {
 // ---------------------------------------------------------------- audit chain
 const toEntry = r => ({seq: num(r.seq), id: r.id, at: r.at, event: r.event, actor: r.actor ?? null, target: r.target ?? null, meta: r.meta ?? {}, kid: r.kid, prevHash: r.prev_hash, hash: r.hash});
 const maxAudit = () => Number(process.env.AUDIT_MAX_ENTRIES || 0); // 0 = keep everything (the table scales; archiving is a follow-up)
+// ADM-20: how many exports this administrator has downloaded since `sinceIso` (audit rows of data_exported).
+export async function exportsSince(q, adminId, sinceIso) {
+  return Number((await q.query("SELECT count(*) AS n FROM audit_log WHERE event = 'data_exported' AND actor->>'id' = $1 AND at >= $2", [adminId, sinceIso])).rows[0].n);
+}
 export const audit = {
   // Must run inside the transaction of the action it records: locks the chain head so appends are strictly serial.
   async append(q, input) {
@@ -348,7 +361,9 @@ export const audit = {
 
 // ---------------------------------------------------------------- learning records
 const toActivity = r => r && {id: r.id, ref: r.ref, kind: r.kind, title: r.title, skill: r.skill, words: r.words || [], summary: r.summary, metrics: r.metrics || {}, xp: num(r.xp), day: r.day, createdAt: iso(r.created_at)};
-const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed)});
+// FSRS state (migration 013) is added only when the card has it, so an SM-2 card has exactly the shape it always had.
+const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed),
+  ...(r.stability != null && r.difficulty != null ? {stability: Number(r.stability), difficulty: Number(r.difficulty), fsrsState: r.fsrs_state == null ? 2 : Number(r.fsrs_state), fsrsStep: r.fsrs_step == null ? null : Number(r.fsrs_step)} : {})});
 export const learning = {
   // Row lock on the learner: serializes one learner's learning writes (daily caps, card limits stay exact).
   async lockUser(q, userId) { await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]); },
@@ -365,6 +380,10 @@ export const learning = {
   async totalXp(q, userId) { return Number((await q.query('SELECT COALESCE(sum(xp), 0) AS n FROM learning_activities WHERE user_id = $1', [userId])).rows[0].n); },
   async activeDays(q, userId) { return (await q.query("SELECT DISTINCT day FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY day DESC LIMIT 400", [userId])).rows.map(r => r.day); },
   async lastActivityAt(q, userId) { return (await q.query("SELECT max(created_at) AS t FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy'", [userId])).rows[0].t; },
+  // FEA-10: one session of one learner (null when it is not theirs), and their sessions before it (newest first).
+  async activityById(q, userId, id) { return toActivity((await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND id = $2 AND kind <> 'legacy'", [userId, id])).rows[0]) || null; },
+  // ordered by (created_at, id), so two sessions with the same time are still one before the other
+  async activitiesBefore(q, userId, createdAt, id, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' AND (created_at, id) < ($2::timestamptz, $3) ORDER BY created_at DESC, id DESC LIMIT $4", [userId, createdAt, id, limit])).rows.map(toActivity); },
   async recentActivities(q, userId, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY created_at DESC, id LIMIT $2", [userId, limit])).rows.map(toActivity); },
   async history(q, userId, {page: p, pageSize} = {}) {
     const pg = page(p, pageSize);
@@ -387,19 +406,77 @@ export const learning = {
   async completedRefs(q, userId) { return (await q.query("SELECT DISTINCT ref FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY ref", [userId])).rows.map(r => r.ref); },
   async cards(q, userId) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 ORDER BY due, word', [userId])).rows.map(toCard); },
   async dueCards(q, userId, now = Date.now()) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND due <= $2 ORDER BY due, word', [userId, now])).rows.map(toCard); },
+  // FEA-9: how many cards a learner has and how many are due, without reading the cards.
+  async cardCounts(q, userId, now = Date.now()) { const r = (await q.query('SELECT count(*) AS n, count(*) FILTER (WHERE due <= $2) AS due FROM review_cards WHERE user_id = $1', [userId, now])).rows[0]; return {total: Number(r.n), due: Number(r.due)}; },
   async cardCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0].n); },
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.
-  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
-    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
-      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+  // stability/difficulty (FSRS, migration 013): written when the card carries them; an SM-2 write (no FSRS state) keeps
+  // whatever FSRS state the row already has (it does not name those columns), so switching schedulers never drops data.
+  // A card without FSRS state is written with the original SQL, which names only the SM-2 columns: it works before
+  // migration 013 and after its down script, and never touches stability or difficulty (any FSRS state stays).
+  // clearFsrs: an SM-2 write to a row that holds FSRS state also empties the four FSRS columns, so a later FSRS review
+  // converts the current SM-2 card instead of reusing a stale stability. Only that case names the 013 columns; every
+  // other SM-2 write is the original statement, so it works before migration 013 too.
+  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false, clearFsrs = false} = {}) {
+    const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
+    if (!fs) {
+      const reset = clearFsrs && !onlyIfMissing ? ', stability = NULL, difficulty = NULL, fsrs_state = NULL, fsrs_step = NULL' : '';
+      const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed' + reset}`,
+        [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+      return r.rowCount > 0;
+    }
+    // FSRS state (migration 013): only a card that has it uses the wider statement
+    const st = [1, 2, 3].includes(c.fsrsState) ? c.fsrsState : 2, sp = Number.isInteger(c.fsrsStep) && c.fsrsStep >= 0 ? c.fsrsStep : null;
+    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at, stability, difficulty, fsrs_state, fsrs_step) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, fsrs_state = EXCLUDED.fsrs_state, fsrs_step = EXCLUDED.fsrs_step'}`,
+      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty, st, sp]);
     return r.rowCount > 0;
   },
+  // FEA-5: the newest completed placement v2 attempt (kind placement, result version 2) after `since` (ISO time).
+  async lastPlacementV2Since(q, userId, since) { const r = (await q.query("SELECT created_at FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2' AND created_at > $2 ORDER BY created_at DESC LIMIT 1", [userId, since])).rows[0]; return r ? iso(r.created_at) : null; },
+  // FEA-5: how many completed placement v2 attempts a learner has stored (all of them, not a window of rows).
+  async placementV2Count(q, userId) { return Number((await q.query("SELECT count(*) AS n FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2'", [userId])).rows[0].n); },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
   async latestAssessment(q, userId) { const r = (await q.query('SELECT * FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 1', [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
 };
+
+// ---------------------------------------------------------------- admin inbox (migration 009, server/alerts.js)
+const isoOr = v => v ? new Date(v).toISOString() : null;
+const toNotification = r => r && ({id: r.id, rule: r.rule, severity: r.severity, count: Number(r.count), firstSeenAt: isoOr(r.first_seen_at), lastSeenAt: isoOr(r.last_seen_at), resolvedAt: isoOr(r.resolved_at),
+  ackedAt: isoOr(r.acked_at), ackedBy: r.acked_by || null, ackReason: r.ack_reason || null, snoozedUntil: isoOr(r.snoozed_until), snoozedBy: r.snoozed_by || null, snoozeReason: r.snooze_reason || null});
+export const notifications = {
+  // Raises (or refreshes) the alert of a rule. A rule that clears and comes back is a new occurrence: its earlier
+  // acknowledgement and snooze no longer apply.
+  async raise(q, {id, rule, severity, count, at}) {
+    await q.query(`INSERT INTO admin_notifications (id, rule, dedupe_key, severity, count, first_seen_at, last_seen_at) VALUES ($1,$2,$2,$3,$4,$5,$5)
+      ON CONFLICT (dedupe_key) DO UPDATE SET severity = EXCLUDED.severity, count = EXCLUDED.count, last_seen_at = EXCLUDED.last_seen_at,
+        first_seen_at = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.first_seen_at ELSE EXCLUDED.first_seen_at END,
+        acked_at = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.acked_at END,
+        acked_by = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.acked_by END,
+        ack_reason = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.ack_reason END,
+        snoozed_until = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snoozed_until END,
+        snoozed_by = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snoozed_by END,
+        snooze_reason = CASE WHEN admin_notifications.resolved_at IS NULL THEN admin_notifications.snooze_reason END,
+        resolved_at = NULL`, [id, rule, severity, count, at]);
+  },
+  async resolve(q, rule, at) { await q.query('UPDATE admin_notifications SET resolved_at = $2 WHERE dedupe_key = $1 AND resolved_at IS NULL', [rule, at]); },
+  async list(q, {rules, limit = 100}) { return (await q.query('SELECT * FROM admin_notifications WHERE rule = ANY($1) ORDER BY resolved_at IS NOT NULL, last_seen_at DESC LIMIT $2', [rules, limit])).rows.map(toNotification); },
+  async byId(q, id, {lock = false} = {}) { return toNotification((await q.query(`SELECT * FROM admin_notifications WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id])).rows[0]); },
+  async ack(q, id, {by, reason, at}) { await q.query('UPDATE admin_notifications SET acked_at = $2, acked_by = $3, ack_reason = $4 WHERE id = $1', [id, at, by, reason]); },
+  async snooze(q, id, {by, reason, until}) { await q.query('UPDATE admin_notifications SET snoozed_until = $2, snoozed_by = $3, snooze_reason = $4 WHERE id = $1', [id, until, by, reason]); },
+};
+// Counts the alert rules read (numbers only). olderThan: ISO time; approvalsSince: epoch ms (pending requests expire).
+export async function alertCounts(q, {olderThan, approvalsSince}) {
+  const r = (await q.query(`SELECT
+    (SELECT count(*) FROM orders WHERE status = 'pending_contact' AND created_at < $1) AS orders_waiting,
+    (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'in_progress') AND created_at < $1) AS tickets_waiting`, [olderThan])).rows[0];
+  // pending approvals per kind, so each role is shown only the kinds it can decide
+  const kinds = (await q.query("SELECT kind, count(*) AS n FROM admin_approvals WHERE status = 'pending' AND requested_at >= $1 GROUP BY kind", [approvalsSince])).rows;
+  return {approvalsByKind: Object.fromEntries(kinds.map(k => [k.kind, Number(k.n)])), ordersWaiting: Number(r.orders_waiting), ticketsWaiting: Number(r.tickets_waiting)};
+}
 
 // ---------------------------------------------------------------- analytics + meta + aggregates
 export const analytics = {
@@ -411,7 +488,39 @@ export const analytics = {
 export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
+  async remove(q, key) { await q.query('DELETE FROM meta WHERE key = $1', [key]); },
 };
+// ADM-19 win-back candidates (server/winback.js): active accounts with a verified email, whose last learning activity
+// (legacy imports left out) falls between fromDay and toDay, with learning activity on at least minDays different days
+// in total (the last active day counts as one), who have learning reminders on AND said yes to the account choice
+// «العروض والأخبار» (preferences.marketing is true; it is off by default and a missing value is not a yes). Deleted
+// accounts have no row, so they never appear. One WHERE (WINBACK_FROM) and one consent condition (CONTACT_OK) for the
+// list and the counts, so they always agree. Ids, days and counts only.
+const WINBACK_FROM = `FROM users u JOIN (
+    SELECT user_id, max(day) AS last_day, count(*) AS activities, count(DISTINCT day) AS days FROM learning_activities WHERE kind <> 'legacy' GROUP BY user_id
+  ) a ON a.user_id = u.id
+  WHERE u.status = 'active' AND u.email_verified AND a.last_day >= $1 AND a.last_day <= $2 AND a.days >= $3`;
+// Consent: reminders not turned off (on by default) AND an explicit yes to offers and news (off by default). Never NULL.
+const CONTACT_OK = `((u.preferences->>'learning') IS DISTINCT FROM 'false' AND COALESCE((u.preferences->>'marketing') = 'true', false))`;
+// Holdout in SQL, the same rule as winback.js inHoldout: the first 16 bits of sha256('winback-holdout-v1:' || id), mod 100.
+const HOLDOUT_SQL = `(('x' || substr(encode(sha256(convert_to('winback-holdout-v1:' || u.id, 'UTF8')), 'hex'), 1, 4))::bit(16)::int % 100) < $4`;
+export async function winbackCandidates(q, {fromDay, toDay, minDays, limit = 500}) {
+  return (await q.query(`SELECT u.id, a.last_day, a.activities ${WINBACK_FROM} AND ${CONTACT_OK}
+    ORDER BY a.last_day DESC, u.id LIMIT $4`, [fromDay, toDay, minDays, limit])).rows.map(r => ({id: r.id, lastDay: r.last_day, activities: Number(r.activities)}));
+}
+// All counts with SQL COUNT over every candidate (not over the capped list): eligible, held out, and left out because
+// the learner turned reminders off or has not said yes to offers and news (optedOut, one number).
+export async function winbackCounts(q, {fromDay, toDay, minDays, holdoutPercent}) {
+  const r = (await q.query(`SELECT count(*) FILTER (WHERE ${CONTACT_OK}) AS eligible,
+      count(*) FILTER (WHERE ${CONTACT_OK} AND ${HOLDOUT_SQL}) AS holdout,
+      count(*) FILTER (WHERE NOT ${CONTACT_OK}) AS opted_out ${WINBACK_FROM}`, [fromDay, toDay, minDays, holdoutPercent])).rows[0];
+  return {eligible: Number(r.eligible), holdout: Number(r.holdout), optedOut: Number(r.opted_out)};
+}
+// ADM-19 draft row lock: makes sure the row exists, then locks it, so two saves or a save and an approve never interleave.
+export async function lockMeta(q, key) {
+  await q.query("INSERT INTO meta (key, value) VALUES ($1, 'null'::jsonb) ON CONFLICT (key) DO NOTHING", [key]);
+  return (await q.query('SELECT value FROM meta WHERE key = $1 FOR UPDATE', [key])).rows[0]?.value ?? null;
+}
 // ADM-10: daily KPI series by Cairo day (the learner day used for streaks and AI caps), from `sinceDay` (YYYY-MM-DD).
 // Returns only days that have rows; the route fills the other days of the period with 0.
 const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;
@@ -439,3 +548,167 @@ export async function overview(q, now = Date.now()) {
   return {users: +r.users, suspended: +r.suspended, verified: +r.verified, activeEntitlements: +r.active_entitlements, paidOrders: +r.paid_orders, pendingOrders: +r.pending_orders,
     refundedOrders: +r.refunded_orders, revenuePaidEGP: +r.revenue, openTickets: +r.open_tickets, newLeads: +r.new_leads};
 }
+
+// ---------------------------------------------------------------- curriculum (migration 010, FEA-1)
+// Units hold lessons, lessons hold exercises; each row is a draft or published. LEARNER READS (published*) return a row
+// only when it AND every parent above it is published, and never an exercise's answer key. ADMIN functions (list*,
+// get*, create*, update*, setStatus, remove*) see every row; no route uses them yet (the admin screen comes later).
+// Order: `position`, then `id`, so equal positions still come out the same way every time.
+// Nothing reads these tables in the app yet: learners still use client/src/data.js (see docs/CURRICULUM.md).
+// Tables are curriculum_units, curriculum_lessons and curriculum_exercises; the short names below are only the repo's own keys.
+export const CURRICULUM_STATUSES = ['draft', 'published'];
+// The answer key is its own column (answer_key). Learner reads NAME the columns they select and leave answer_key out, so
+// there is no deny-list to keep up to date. As a second guard, content (the public part) is refused on write when any
+// object inside it uses one of these answer-like key names: put those in answerKey instead.
+export const ANSWER_LIKE_KEYS = ['answer', 'answers', 'solution', 'correct', 'isCorrect', 'correctIndex', 'correctIndexes', 'accept', 'expected'];
+const hasAnswerKey = v => Array.isArray(v) ? v.some(hasAnswerKey) : v && typeof v === 'object' ? Object.keys(v).some(k => ANSWER_LIKE_KEYS.includes(k) || hasAnswerKey(v[k])) : false;
+const checkPublicContent = c => { if (hasAnswerKey(c)) throw Error('exercise content is public: put answers in answerKey, not in content'); return c ?? {}; };
+const T = table => 'curriculum_' + table; // table names come only from the CUR_TABLES keys below, never from a caller
+// Learner reads name their columns (no SELECT * or alias.* in any published* function; tests/curriculum.test.mjs checks the source).
+const UNIT_PUBLIC = 'id, slug, title, summary, level, position, status, published_at, created_at, updated_at';
+const LESSON_PUBLIC = 'l.id, l.unit_id, l.slug, l.title, l.summary, l.level, l.position, l.status, l.published_at, l.created_at, l.updated_at';
+const EXERCISE_PUBLIC = 'e.id, e.lesson_id, e.kind, e.position, e.content, e.status, e.published_at, e.created_at, e.updated_at'; // no answer_key
+// a missing row maps to null (not undefined), so callers can test === null
+const cRow = r => ({id: r.id, slug: r.slug, title: r.title, summary: r.summary, level: r.level, position: r.position, status: r.status, publishedAt: iso(r.published_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at)});
+const toUnit = r => r ? cRow(r) : null;
+const toLesson = r => r ? {...cRow(r), unitId: r.unit_id, ...(r.unit_slug !== undefined && {unitSlug: r.unit_slug})} : null;
+// answerKey is returned only when the row has the column (admin reads select *; learner reads never select it)
+const toExercise = r => !r ? null : {id: r.id, lessonId: r.lesson_id, kind: r.kind, position: r.position, content: r.content ?? {}, status: r.status, publishedAt: iso(r.published_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+  ...(r.answer_key !== undefined && {answerKey: r.answer_key ?? {}}), ...(r.lesson_slug !== undefined && {lessonSlug: r.lesson_slug})};
+// table -> the columns a caller may set (camelCase key -> column)
+const CUR_TABLES = {
+  units: {slug: 'slug', title: 'title', summary: 'summary', level: 'level', position: 'position'},
+  lessons: {unitId: 'unit_id', slug: 'slug', title: 'title', summary: 'summary', level: 'level', position: 'position'},
+  exercises: {lessonId: 'lesson_id', kind: 'kind', position: 'position', content: 'content', answerKey: 'answer_key'},
+};
+const JSON_COLS = ['content', 'answer_key'];
+const curValue = (col, v) => col === 'content' ? J(checkPublicContent(v)) : col === 'answer_key' ? J(v ?? {}) : v;
+// `v.id` exists only for the importer and for tests. A route must NEVER pass an id from a request body: let this function
+// make one, so a caller cannot choose (or overwrite the guess of) a row id.
+const curCreate = async (q, table, v) => {
+  const map = CUR_TABLES[table], keys = Object.keys(map).filter(k => v[k] !== undefined), cols = keys.map(k => map[k]);
+  const vals = keys.map(k => curValue(map[k], v[k])), id = v.id || randomUUID();
+  // new rows are always drafts; publishing is a separate step (setStatus)
+  await q.query(`INSERT INTO ${T(table)} (id, ${cols.join(', ')}) VALUES ($1, ${cols.map((c, i) => `$${i + 2}${JSON_COLS.includes(c) ? '::jsonb' : ''}`).join(', ')})`, [id, ...vals]);
+  return id;
+};
+const curUpdate = async (q, table, id, patch) => {
+  const map = CUR_TABLES[table], keys = Object.keys(patch), bad = keys.find(k => !Object.hasOwn(map, k)); // own keys only: 'constructor' and '__proto__' are not columns
+  if (bad !== undefined) throw Error(`unknown ${table} field ${bad}`);
+  // an explicit undefined must never reach the database (content and answerKey would be wiped to {}): leave the key out to keep a column
+  const missing = keys.find(k => patch[k] === undefined);
+  if (missing !== undefined) throw Error(`${table} field ${missing} is undefined: leave the key out to leave the column alone`);
+  if (!keys.length) return false;
+  const sets = keys.map((k, i) => `${map[k]} = $${i + 2}${JSON_COLS.includes(map[k]) ? '::jsonb' : ''}`), vals = keys.map(k => curValue(map[k], patch[k]));
+  return (await q.query(`UPDATE ${T(table)} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals])).rowCount === 1;
+};
+const curStatus = async (q, table, id, status) => {
+  if (!CURRICULUM_STATUSES.includes(status)) throw Error('status must be draft or published');
+  return (await q.query(`UPDATE ${T(table)} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
+};
+const curRemove = async (q, table, id) => (await q.query(`DELETE FROM ${T(table)} WHERE id = $1`, [id])).rowCount === 1; // a unit or lesson that still has children is refused by the foreign key
+export const curriculum = {
+  // ---- learner reads: published only, inside published parents
+  async publishedUnits(q) { return (await q.query(`SELECT ${UNIT_PUBLIC} FROM curriculum_units WHERE status = 'published' ORDER BY position, id`)).rows.map(toUnit); },
+  async publishedLessons(q, unitSlug) {
+    return (await q.query(`SELECT ${LESSON_PUBLIC}, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND u.slug = $1 ORDER BY l.position, l.id`, [unitSlug])).rows.map(toLesson);
+  },
+  async publishedLesson(q, slug) {
+    return toLesson((await q.query(`SELECT ${LESSON_PUBLIC}, u.slug AS unit_slug FROM curriculum_lessons l JOIN curriculum_units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND l.slug = $1`, [slug])).rows[0]);
+  },
+  // the learner read names its columns (EXERCISE_PUBLIC): answer_key is never selected
+  async publishedExercises(q, lessonSlug) {
+    return (await q.query(`SELECT ${EXERCISE_PUBLIC}, l.slug AS lesson_slug FROM curriculum_exercises e JOIN curriculum_lessons l ON l.id = e.lesson_id JOIN curriculum_units u ON u.id = l.unit_id
+      WHERE u.status = 'published' AND l.status = 'published' AND e.status = 'published' AND l.slug = $1 ORDER BY e.position, e.id`, [lessonSlug])).rows.map(toExercise);
+  },
+  // units with their lessons (no exercises), in order: one query for the learner's path screen
+  async publishedTree(q) {
+    const rows = (await q.query(`SELECT u.id AS u_id, u.slug AS u_slug, u.title AS u_title, u.summary AS u_summary, u.level AS u_level, u.position AS u_position,
+        l.id AS l_id, l.slug AS l_slug, l.title AS l_title, l.summary AS l_summary, l.level AS l_level, l.position AS l_position
+      FROM curriculum_units u LEFT JOIN curriculum_lessons l ON l.unit_id = u.id AND l.status = 'published' WHERE u.status = 'published'
+      ORDER BY u.position, u.id, l.position, l.id`)).rows;
+    const units = [], byId = new Map();
+    for (const r of rows) {
+      if (!byId.has(r.u_id)) { const u = {id: r.u_id, slug: r.u_slug, title: r.u_title, summary: r.u_summary, level: r.u_level, position: r.u_position, lessons: []}; byId.set(r.u_id, u); units.push(u); }
+      if (r.l_id) byId.get(r.u_id).lessons.push({id: r.l_id, slug: r.l_slug, title: r.l_title, summary: r.l_summary, level: r.l_level, position: r.l_position});
+    }
+    return units;
+  },
+  // ---- admin reads: every row, drafts included
+  async listUnits(q) { return (await q.query('SELECT * FROM curriculum_units ORDER BY position, id')).rows.map(toUnit); },
+  async listLessons(q, unitId) { return (await q.query('SELECT * FROM curriculum_lessons WHERE unit_id = $1 ORDER BY position, id', [unitId])).rows.map(toLesson); },
+  async listExercises(q, lessonId) { return (await q.query('SELECT * FROM curriculum_exercises WHERE lesson_id = $1 ORDER BY position, id', [lessonId])).rows.map(toExercise); }, // admin: includes answerKey
+  async getUnit(q, id) { return toUnit((await q.query('SELECT * FROM curriculum_units WHERE id = $1', [id])).rows[0]); },
+  async getLesson(q, id) { return toLesson((await q.query('SELECT * FROM curriculum_lessons WHERE id = $1', [id])).rows[0]); },
+  async getExercise(q, id) { return toExercise((await q.query('SELECT * FROM curriculum_exercises WHERE id = $1', [id])).rows[0]); }, // admin: includes answerKey
+  // ---- admin writes (all take the caller's transaction handle; creating always makes a draft)
+  createUnit: (q, v) => curCreate(q, 'units', v), updateUnit: (q, id, patch) => curUpdate(q, 'units', id, patch), setUnitStatus: (q, id, s) => curStatus(q, 'units', id, s), removeUnit: (q, id) => curRemove(q, 'units', id),
+  createLesson: (q, v) => curCreate(q, 'lessons', v), updateLesson: (q, id, patch) => curUpdate(q, 'lessons', id, patch), setLessonStatus: (q, id, s) => curStatus(q, 'lessons', id, s), removeLesson: (q, id) => curRemove(q, 'lessons', id),
+  createExercise: (q, v) => curCreate(q, 'exercises', v), updateExercise: (q, id, patch) => curUpdate(q, 'exercises', id, patch), setExerciseStatus: (q, id, s) => curStatus(q, 'exercises', id, s), removeExercise: (q, id) => curRemove(q, 'exercises', id),
+};
+
+// ---------------------------------------------------------------- wallet record ledger (migration 011, row 36)
+// A RECORD of credits, refunds and payment records, in integer piastres (EGP only). It never moves money and calls no
+// provider. APPEND-ONLY: this object has insert and reads, and deliberately no update, delete or remove function (a
+// correction is a new 'adjustment' row); the table also refuses UPDATE, DELETE and TRUNCATE in the database. The balance
+// is computed from the rows, never stored (netRecorded: a record, not a spendable balance). `reason` is free text: it must not
+// hold personal data (name, email, phone, card), because ledger rows are kept after an account is deleted. No route or screen
+// uses it yet. A route that calls insert must check a
+// permission, require a step-up and a reason, and write an audit row in the same transaction (see docs/WALLET.md).
+export const WALLET_KINDS = ['credit', 'refund', 'payment_record', 'adjustment'];
+const WALLET_MAX = 100000000000; // 1,000,000,000.00 EGP in piastres: a typo guard well inside JS safe integers
+const wBad = message => Object.assign(Error(message), {status: 400});
+const toWallet = r => r ? {seq: num(r.seq), id: r.id, userId: r.user_id, kind: r.kind, amountPiastres: num(r.amount_piastres), currency: r.currency, orderReference: r.order_reference, actor: {type: r.actor_type, id: r.actor_id}, reason: r.reason, idempotencyKey: r.idempotency_key, createdAt: iso(r.created_at)} : null;
+const WALLET_COLUMNS = 'seq, id, user_id, kind, amount_piastres, currency, order_reference, actor_type, actor_id, reason, idempotency_key, created_at';
+const WALLET_KEY_RE = /^[A-Za-z0-9_.:-]{8,100}$/;
+export const wallet = {
+  // Appends one row and returns it. Checks the same rules as the table (a bad row is refused before it reaches SQL).
+  // idempotencyKey (8 to 100 of A-Z a-z 0-9 _ . : -) is REQUIRED for credit, refund and adjustment: a retry or a double click with the
+  // same key and the same data returns the row that already exists (with replayed: true) and writes nothing; the same key with
+  // different data is refused (409). A route must not write a second audit row for a replay. A payment_record may leave the key
+  // out: it is guarded by "one per order" (a second one for the order is refused, 409).
+  async insert(q, {userId, kind, amountPiastres, orderReference = null, actor, reason, idempotencyKey = null}) {
+    if (typeof userId !== 'string' || !userId) throw wBad('userId is required.');
+    if (!WALLET_KINDS.includes(kind)) throw wBad('kind must be credit, refund, payment_record or adjustment.');
+    if (!Number.isSafeInteger(amountPiastres) || amountPiastres === 0 || Math.abs(amountPiastres) > WALLET_MAX) throw wBad('amountPiastres must be a non-zero whole number of piastres.');
+    if ((kind === 'credit' || kind === 'payment_record') && amountPiastres < 0) throw wBad(`${kind} must be positive.`);
+    if (kind === 'refund' && amountPiastres > 0) throw wBad('refund must be negative.');
+    if (orderReference !== null && (typeof orderReference !== 'string' || !orderReference)) throw wBad('orderReference must be text or null.');
+    if (kind === 'payment_record' && orderReference === null) throw wBad('A payment record must name its order (orderReference).');
+    if (!actor || !['admin', 'system'].includes(actor.type) || (actor.type === 'admin' && (typeof actor.id !== 'string' || !actor.id))) throw wBad('actor must be {type: "admin", id} or {type: "system"}.');
+    const why = typeof reason === 'string' ? reason.trim() : '';
+    if (why.length < 5 || why.length > 500) throw wBad('A reason of 5 to 500 characters is required.');
+    if (idempotencyKey !== null && (typeof idempotencyKey !== 'string' || !WALLET_KEY_RE.test(idempotencyKey))) throw wBad('idempotencyKey must be 8 to 100 characters of letters, digits and _ . : -');
+    if (idempotencyKey === null && kind !== 'payment_record') throw wBad(`A ${kind} needs an idempotencyKey (the same key makes a retry safe).`);
+    const id = randomUUID(), actorId = actor.type === 'admin' ? actor.id : null;
+    let row;
+    try {
+      // ON CONFLICT on the key: a second insert with the same key (even at the same moment, in another transaction) waits for the first, then does nothing
+      row = (await q.query(`INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, order_reference, actor_type, actor_id, reason, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (idempotency_key) DO NOTHING RETURNING ${WALLET_COLUMNS}`, [id, userId, kind, amountPiastres, orderReference, actor.type, actorId, why, idempotencyKey])).rows[0];
+    } catch (e) {
+      if (e?.code === '23505') throw Object.assign(Error('A payment record for this order already exists.'), {status: 409});
+      throw e;
+    }
+    if (row) return toWallet(row);
+    const old = toWallet((await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE idempotency_key = $1`, [idempotencyKey])).rows[0]);
+    const same = old && old.userId === userId && old.kind === kind && old.amountPiastres === amountPiastres && old.orderReference === orderReference && old.actor.type === actor.type && old.actor.id === actorId && old.reason === why;
+    if (!same) throw Object.assign(Error('This idempotencyKey was already used for a different entry.'), {status: 409});
+    return {...old, replayed: true};
+  },
+  // newest first; `limit` is capped at 200
+  async listForUser(q, userId, {limit = 50} = {}) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE user_id = $1 ORDER BY seq DESC LIMIT $2`, [userId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).rows.map(toWallet); },
+  async forOrder(q, orderReference) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE order_reference = $1 ORDER BY seq`, [orderReference])).rows.map(toWallet); },
+  // The NET OF EVERYTHING RECORDED for this user, in piastres (computed each time; 0 when there are no rows). It is a
+  // statement of what was recorded, NOT an amount the learner may spend: never use it as a spend limit or an "available
+  // balance". That is why it is not called balance.
+  async netRecorded(q, userId) { return num((await q.query('SELECT COALESCE(sum(amount_piastres), 0) AS b FROM wallet_ledger WHERE user_id = $1', [userId])).rows[0].b); },
+  // the same rows grouped by kind: {credit, refund, payment_record, adjustment} in piastres (0 for a kind with no rows)
+  async totals(q, userId) {
+    const out = Object.fromEntries(WALLET_KINDS.map(k => [k, 0]));
+    for (const r of (await q.query('SELECT kind, sum(amount_piastres) AS t FROM wallet_ledger WHERE user_id = $1 GROUP BY kind', [userId])).rows) out[r.kind] = num(r.t);
+    return out;
+  },
+};
