@@ -31,14 +31,36 @@ const confirmedRow = {...own, verified: 'owner note', note: ''};
 const idx = SOURCES.indexOf(own); SOURCES[idx] = confirmedRow;
 let loaded = null; try { loaded = loadDescriptors(); } finally { SOURCES[idx] = own; }
 ok(Array.isArray(loaded) && loaded.length === 48, 'once the row is confirmed, loadDescriptors() returns all 48');
+// the gate: verified must be a real record (not blank, missing or 'unconfirmed') and the note must be empty
+const gate = over => { SOURCES[idx] = {...own, ...over}; try { loadDescriptors(); return 'loaded'; } catch (e) { return e.message; } finally { SOURCES[idx] = own; } };
+const {verified: _v, ...noVerified} = own;
+const gateCases = [[{verified: '', note: ''}, 'blank verified'], [{verified: '   ', note: ''}, 'spaces only'], [{verified: 'unconfirmed', note: ''}, "'unconfirmed'"], [{verified: ' unconfirmed ', note: ''}, "'unconfirmed' with spaces"], [{verified: 'owner note', note: 'owner confirmation pending'}, 'a non-empty note'], [{verified: 'owner note', note: 'x'}, 'any other note'], [{verified: 42, note: ''}, 'a non-text verified']];
+for (const [over, why] of gateCases) ok(/owner confirmation pending/.test(gate(over)), `the gate refuses ${why}`);
+SOURCES[idx] = {...noVerified, note: ''}; let missing; try { loadDescriptors(); missing = 'loaded'; } catch (e) { missing = e.message; } finally { SOURCES[idx] = own; }
+ok(/owner confirmation pending/.test(missing), 'the gate refuses a missing verified field');
+ok(gate({verified: 'owner email 2026-12-05', note: ''}) === 'loaded' && gate({verified: 'owner note', note: '   '}) === 'loaded', 'it opens only for a real record with an empty note');
+const cefrSrc = await readFile(new URL('../server/cefr.js', import.meta.url), 'utf8');
+ok(/never the raw DESCRIPTORS list/.test(cefrSrc), 'server/cefr.js says readers must use loadDescriptors(), never the raw list');
 ok(coe && coe.tier === 'C' && coe.verified === 'unconfirmed' && /unconfirmed/.test(coe.licence) && coe.status === 'not used', 'the Council of Europe text is listed as unconfirmed, tier C, not used');
 const data = await readFile(new URL('../server/content/cefr-descriptors.js', import.meta.url), 'utf8');
-ok(/WRITTEN BY US/.test(data) && /owner should confirm/.test(data), 'the data file says it is written by us and the owner should confirm it before use');
+ok(/WRITTEN BY US/.test(data) && /owner should confirm/.test(data) && /READERS MUST USE loadDescriptors\(\)/.test(data), 'the data file says it is written by us, the owner should confirm it, and readers must use loadDescriptors()');
+ok(/written in our own wording; the owner should confirm/.test(coe.used) && /CEFR \(Council of Europe, 2001; Companion Volume 2020\)/.test(coe.source) && !/none of its text/i.test(coe.used), 'the Council of Europe row says "written in our own wording; the owner should confirm" and names the framework and years');
+const srcDoc = await readFile(new URL('../docs/SOURCES.md', import.meta.url), 'utf8');
+ok(srcDoc.includes('CEFR (Council of Europe, 2001; Companion Volume 2020)') && /online interaction, mediation and strategies come from the 2020 Companion Volume/.test(srcDoc) && /written in our own wording[^.]*; the owner should confirm/.test(srcDoc) && !/None of its text is used/.test(srcDoc), 'docs/SOURCES.md names the framework once, notes the 2020 skill areas, and softens the claim');
 // the lines the Reviewer named were rewritten around the platform's own scenes
 const REWRITTEN = {'cefr.listening.c2.1': /travel desk/, 'cefr.spoken-production.c2.1': /job interview/, 'cefr.spoken-production.c1.1': /colleague/, 'cefr.reading.c1.1': /new job/, 'cefr.reading.a2.1': /boarding pass/, 'cefr.spoken-interaction.c2.1': /colleague/, 'cefr.reading.a1.1': /lesson task/, 'cefr.writing.a2.1': /colleague/, 'cefr.writing.c1.1': /job interview/, 'cefr.writing.c2.1': /lesson notes/, 'cefr.mediation.a1.1': /travel desk/, 'cefr.mediation.a2.1': /colleague/};
 ok(Object.entries(REWRITTEN).every(([id, re]) => re.test(DESCRIPTORS.find(d => d.id === id)?.en || '')), `the ${Object.keys(REWRITTEN).length} named lines are set in the platform's scenes (travel desk, job interview, colleague, lesson task)`);
 const byId = id => DESCRIPTORS.find(d => d.id === id);
-ok(byId('cefr.spoken-interaction.c2.1').ar.startsWith('أجاري أي محادثة') && /بسلاسة/.test(byId('cefr.spoken-interaction.c2.1').ar) && /عبارات تملأ الوقت/.test(byId('cefr.strategies.b2.1').ar) && /أنني سأتأخر/.test(byId('cefr.writing.a2.1').ar) && !DESCRIPTORS.some(d => /بطبيعية|كلمات الحشو|أثبت حضوري/.test(d.ar)), 'the Arabic fixes: أجاري أي محادثة, بسلاسة, عبارات تملأ الوقت, أنني سأتأخر');
+ok(/بسلاسة/.test(byId('cefr.spoken-interaction.c2.1').ar) && /أنني سأتأخر/.test(byId('cefr.writing.a2.1').ar) && byId('cefr.strategies.a1.1').ar.includes('«هل يمكنك أن تعيد؟»') && !DESCRIPTORS.some(d => /بطبيعية|كلمات الحشو|أثبت حضوري|«هل تكرر؟»/.test(d.ar)), 'the Arabic fixes: بسلاسة, أنني سأتأخر, «هل يمكنك أن تعيد؟»; the old wordings are gone');
+// round 2 (judges, PR 80): the strategies lines and the six echo lines, reworded around scenes
+const ROUND2 = {'cefr.strategies.c1.1': /job interview/, 'cefr.strategies.c2.1': /colleague/, 'cefr.strategies.b1.1': /lesson task/, 'cefr.strategies.b2.1': /in a call/, 'cefr.reading.c2.1': /lesson task/, 'cefr.spoken-interaction.b1.1': /hotel desk/, 'cefr.spoken-interaction.c2.1': /colleague/, 'cefr.listening.c1.1': /work meeting/};
+ok(Object.entries(ROUND2).every(([id, re]) => re.test(byId(id)?.en || '')), `the ${Object.keys(ROUND2).length} lines named in round 2 are set in a scene`);
+ok(!/casual chat/i.test(byId('cefr.spoken-interaction.b1.1').en) && /الفندق/.test(byId('cefr.spoken-interaction.b1.1').ar), 'spoken interaction B1 keeps the hotel scene and drops the casual chat');
+// the official ideas the judges named do not come back (in any line)
+const IDEAS = ['backtrack', 'reformulat', 'restructure', 'circumlocution', 'filler', 'gain time', 'equivalent term', 'scarcely noticeable', 'so smoothly', 'nobody notices', 'any conversation', 'enter unprepared', 'only implied', 'mean but do not say', 'with ease', 'comfortably'];
+const ideaHits = IDEAS.filter(w => DESCRIPTORS.some(d => d.en.toLowerCase().includes(w)));
+ok(ideaHits.length === 0, `none of the ${IDEAS.length} official ideas the judges named appears (${ideaHits.join(', ') || 'none'})`);
+ok(DESCRIPTORS.filter(d => d.skill === 'strategies').every(d => /lesson task|call|job interview|colleague|understand|word/.test(d.en)), 'every strategies line names a situation');
 // a guard against the best-known Council of Europe self-assessment phrases slipping in
 const COE_PHRASES = ['provided the other person is prepared to repeat', 'enter unprepared into conversation', 'without much obvious searching for expressions', 'appreciating distinctions of style', 'virtually all forms of the written language', 'specific, predictable information', 'so smoothly that other people are hardly aware', 'whether live or broadcast', 'rounding off with an appropriate conclusion', 'high frequency everyday or job-related language'];
 const hit = COE_PHRASES.filter(p => DESCRIPTORS.some(d => d.en.toLowerCase().includes(p)));

@@ -11,7 +11,11 @@ interview, a chat with a colleague, a lesson task). The data uses the CEFR level
 the CEFR names. After the Reviewer flagged lines that echoed the Council of Europe self-assessment grid, those lines
 were rewritten from scratch around these scenes.
 
-- The aim is that no Council of Europe descriptor is copied, paraphrased or translated. That is our intent, not a
+- The framework is the CEFR (Council of Europe, 2001; Companion Volume 2020); online interaction, mediation and
+  strategies come from the 2020 Companion Volume. In a second round the judges named more lines that echoed official
+  ideas (strategies B1, B2, C1, C2, reading C2, spoken interaction B1 and C2, listening C1); they were reworded again
+  around the platform's scenes.
+- The descriptors are written in our own wording; the owner should confirm. That is our intent, not a
   checked fact. **The owner should confirm the wording before it is used.**
 - The test's guard lists 10 well-known Council of Europe phrases. It catches only those exact phrases; it cannot prove
   that no other wording echoes the grid.

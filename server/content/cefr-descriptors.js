@@ -7,6 +7,8 @@
 // in server/sources.js says "owner confirmation pending", and server/cefr.js loadDescriptors() refuses to load.
 //
 // Each entry: id (stable, never reused or renumbered), level, skill, en, ar, source. Checked by server/cefr.js.
+// READERS MUST USE loadDescriptors() (or descriptorsFor()) from server/cefr.js, never this raw list: the loader is what
+// checks the data and refuses it while the owner's confirmation is pending.
 export const SOURCE_OWN = 'usam-own';
 
 const rows = [
@@ -15,7 +17,7 @@ const rows = [
   ['listening', 'A2', 'At a station or in a shop I can get the key detail of a short announcement, such as a platform number or a price.', 'في المحطة أو المتجر ألتقط المعلومة المهمة في إعلان قصير، مثل رقم الرصيف أو السعر.'],
   ['listening', 'B1', 'I can follow a colleague explaining a task I know, and say back the main steps.', 'أتابع زميلًا يشرح مهمة أعرفها، وأعيد عليه الخطوات الرئيسية.'],
   ['listening', 'B2', 'I can keep up with a meeting or a podcast in my field at normal speed and tell what each speaker thinks.', 'أتابع اجتماعًا أو بودكاست في مجالي بسرعة عادية، وأعرف رأي كل متحدث.'],
-  ['listening', 'C1', 'I can follow a long lecture or a fast group conversation and work out what people mean but do not say.', 'أتابع محاضرة طويلة أو حوارًا جماعيًا سريعًا، وأستنتج ما يقصده المتحدثون دون أن يقولوه.'],
+  ['listening', 'C1', 'In a long work meeting that jumps between points, I can keep up and still say what the speaker is really after.', 'في اجتماع عمل طويل يقفز بين النقاط أواكب الحديث، وأستطيع أن أقول ما يريده المتحدث فعلًا.'],
   ['listening', 'C2', 'At a busy travel desk I can follow a fast three-way exchange between two agents and a caller, slang and accents included, and act on it.', 'عند مكتب سفر مزدحم أتابع حوارًا سريعًا بين موظفَين ومتصل، بما فيه من عامية ولهجات، وأتصرف بناءً عليه.'],
   // reading
   ['reading', 'A1', "I can read the instructions in a lesson task, such as 'Listen', 'Choose' and 'Next', and do what they say.", 'أقرأ التعليمات في مهمة الدرس، مثل «استمع» و«اختر» و«التالي»، وأنفذ ما تطلبه.'],
@@ -23,14 +25,14 @@ const rows = [
   ['reading', 'B1', 'I can read a work email or a short blog post and tell what happened and how the writer feels.', 'أقرأ رسالة عمل أو تدوينة قصيرة وأعرف ما حدث وشعور الكاتب.'],
   ['reading', 'B2', "I can read a news analysis and explain the writer's argument and where I agree or disagree.", 'أقرأ تحليلًا إخباريًا وأشرح حجة الكاتب وأين أتفق معه أو أختلف.'],
   ['reading', 'C1', 'I can read the long contract or staff handbook for a new job and point out which clauses change my day-to-day work.', 'أقرأ العقد أو دليل الموظفين الطويل لوظيفة جديدة وأحدد البنود التي تغيّر عملي اليومي.'],
-  ['reading', 'C2', 'I can read dense academic, legal or literary writing comfortably and pick up humour and wordplay.', 'أقرأ كتابات أكاديمية أو قانونية أو أدبية كثيفة براحة، وألتقط الفكاهة والتلاعب بالألفاظ.'],
+  ['reading', 'C2', 'In a lesson task I can read a hard essay, a legal clause or a poem and explain what it implies and how it sounds.', 'في مهمة درس أقرأ مقالًا صعبًا أو بندًا قانونيًا أو قصيدة، وأشرح ما يلمّح إليه وكيف يبدو وقعه.'],
   // spoken interaction
   ['spoken-interaction', 'A1', "I can greet someone, answer 'What is your name?' and 'Where are you from?', and ask the same back, with help.", 'أحيي شخصًا، وأجيب عن «ما اسمك؟» و«من أين أنت؟»، وأسأله السؤال نفسه، مع بعض المساعدة.'],
   ['spoken-interaction', 'A2', 'I can order food, buy a ticket or ask the way, and manage a short chat about my day.', 'أطلب طعامًا أو أشتري تذكرة أو أسأل عن الطريق، وأدير دردشة قصيرة عن يومي.'],
-  ['spoken-interaction', 'B1', 'I can sort out a problem at a hotel or an airport and keep a casual chat going on topics I know.', 'أحل مشكلة في فندق أو مطار، وأحافظ على دردشة عادية في موضوعات أعرفها.'],
+  ['spoken-interaction', 'B1', 'At a hotel desk I can sort out a problem with my booking, such as a wrong room or a missing night.', 'عند مكتب الفندق أحل مشكلة في حجزي، مثل غرفة خاطئة أو ليلة ناقصة.'],
   ['spoken-interaction', 'B2', 'In a discussion I can give my opinion, ask follow-up questions and answer objections without long pauses.', 'في النقاش أبدي رأيي وأطرح أسئلة متابعة وأرد على الاعتراضات دون توقف طويل.'],
   ['spoken-interaction', 'C1', 'I can negotiate, persuade and joke in a meeting, choosing words quickly to fit the moment.', 'أتفاوض وأقنع وأمزح في اجتماع، وأختار الكلمات بسرعة بما يناسب اللحظة.'],
-  ['spoken-interaction', 'C2', 'I can keep up with any conversation with a colleague, tense or relaxed, pick up what is left unsaid and move between joking and formal as the moment needs.', 'أجاري أي محادثة مع زميل، متوترة كانت أو هادئة، وأفهم ما لا يُقال، وأنتقل بين المزاح والرسمية بسلاسة حسب الموقف.'],
+  ['spoken-interaction', 'C2', 'In a heated or relaxed chat with a colleague, I can read the mood and adjust how I speak.', 'في دردشة مع زميل، محتدمة كانت أو هادئة، أقرأ الجو العام وأضبط طريقة كلامي بسلاسة.'],
   // spoken production
   ['spoken-production', 'A1', 'I can say a few sentences about myself: my name, my city and what I like.', 'أقول بضع جمل عن نفسي: اسمي ومدينتي وما أحبه.'],
   ['spoken-production', 'A2', 'I can describe my daily routine or my last weekend in a few connected sentences.', 'أصف يومي المعتاد أو عطلتي الأخيرة في بضع جمل مترابطة.'],
@@ -60,12 +62,12 @@ const rows = [
   ['mediation', 'C1', 'I can explain complex ideas to people with different backgrounds and help clear up misunderstandings between them.', 'أشرح أفكارًا معقدة لأشخاص من خلفيات مختلفة، وأساعد على إزالة سوء الفهم بينهم.'],
   ['mediation', 'C2', 'I can carry the meaning, tone and cultural sense of a complex text or talk across to any audience accurately.', 'أنقل المعنى والنبرة والدلالة الثقافية لنص أو حديث معقد إلى أي جمهور بدقة.'],
   // strategies
-  ['strategies', 'A1', "When I do not understand, I can say 'Sorry?' or 'Can you repeat?' and use gestures.", 'عندما لا أفهم أقول «عفوًا؟» أو «هل تكرر؟» وأستعين بالإشارات.'],
+  ['strategies', 'A1', "When I do not understand, I can say 'Sorry?' or 'Can you repeat?' and use gestures.", 'عندما لا أفهم أقول «عفوًا؟» أو «هل يمكنك أن تعيد؟» وأستعين بالإشارات.'],
   ['strategies', 'A2', 'If I do not know a word, I can use a simpler one or point, and check that I was understood.', 'إذا لم أعرف كلمة أستخدم كلمة أبسط أو أشير، وأتأكد أن الآخر فهمني.'],
-  ['strategies', 'B1', 'I can describe a thing when I cannot name it, and fix my own mistake when I see confusion.', 'أصف الشيء عندما لا أعرف اسمه، وأصحح خطئي عندما أرى ارتباكًا.'],
-  ['strategies', 'B2', 'I can use fillers to gain time, plan my next point and rephrase when a message is not landing.', 'أستخدم عبارات تملأ الوقت حتى أفكر، وأخطط لنقطتي التالية، وأعيد الصياغة عندما لا تصل رسالتي.'],
-  ['strategies', 'C1', 'When I lose my way in a sentence I can restart it in another form without breaking the flow.', 'عندما أتوه في جملة أبدأها من جديد بصيغة أخرى دون أن ينقطع الكلام.'],
-  ['strategies', 'C2', 'I can swap in another word or idiom on the spot so that nobody notices I was searching.', 'أضع كلمة أو تعبيرًا بديلًا في الحال فلا يلاحظ أحد أنني كنت أبحث.'],
+  ['strategies', 'B1', 'If I forget the word for a part in a lesson task, I can explain what it does.', 'إذا نسيت اسم جزء في مهمة الدرس، أشرح ما يفعله.'],
+  ['strategies', 'B2', "When I need a moment in a call, I can say 'let me think' and then give a clear answer.", 'عندما أحتاج لحظة في مكالمة، أقول «دعني أفكر» ثم أقدم إجابة واضحة.'],
+  ['strategies', 'C1', 'At a job interview, if a sentence goes wrong halfway, I can stop, say it a different way and carry on, and the panel still follows me.', 'في مقابلة عمل، إذا تعثرت جملة في منتصفها أتوقف وأقولها بطريقة أخرى وأكمل، وتظل اللجنة تتابعني.'],
+  ['strategies', 'C2', 'When the exact word will not come in a fast talk with a colleague, I can use a neighbouring one and keep my point clear.', 'عندما لا تحضرني الكلمة الدقيقة في حديث سريع مع زميل، أستخدم كلمة قريبة منها وتبقى فكرتي واضحة.'],
 ];
 
 export const DESCRIPTORS = rows.map(([skill, level, en, ar]) => ({id: `cefr.${skill}.${level.toLowerCase()}.1`, level, skill, en, ar, source: SOURCE_OWN}));

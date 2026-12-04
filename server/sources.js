@@ -96,9 +96,9 @@ export const SOURCES = [
   {
     id: 'coe-cefr-descriptors', name: 'Council of Europe CEFR descriptors', kind: 'reference only: level names and skill areas',
     licence: 'unconfirmed (the terms of use are not recorded in this repo)', tier: 'C', tierNote: '', commercial: 'unconfirmed', redistribution: 'unconfirmed',
-    attribution: '', used: 'nothing: none of its text is copied, paraphrased line by line or translated; only the level names (A1 to C2) and the skill areas are followed',
+    attribution: '', used: 'reference only: the USAM descriptors are written in our own wording; the owner should confirm. They follow the level names (A1 to C2) and the skill areas',
     files: [], packages: [],
-    source: 'Council of Europe, CEFR', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
+    source: 'CEFR (Council of Europe, 2001; Companion Volume 2020)', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
   },
   {
     id: 'staff-content', name: 'Content entered in the operations console', kind: 'curriculum units, lessons, exercises; landing CMS text',

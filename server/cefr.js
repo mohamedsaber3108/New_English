@@ -1,4 +1,6 @@
 // FEA-4: loader and validator for the CEFR can-do descriptors (server/content/cefr-descriptors.js).
+// Readers must use loadDescriptors() or descriptorsFor() here, never the raw DESCRIPTORS list: only the loader checks
+// the data and the owner's confirmation.
 // Not used by any screen yet; the learner model (FEA-6) and placement v2 (FEA-5) will read it through loadDescriptors().
 import {DESCRIPTORS} from './content/cefr-descriptors.js';
 import {SOURCES} from './sources.js';
@@ -18,7 +20,10 @@ const LATIN = /[A-Za-z]/;
 export const SOURCE_IDS = {'usam-own': 'cefr-descriptors'};
 const rowOf = s => SOURCES.find(r => r.id === SOURCE_IDS[s]);
 const sourceAllowed = s => { const row = rowOf(s); return !!row && (row.tier === 'A' || (row.tier === 'B' && row.attribution)); };
-export const sourceConfirmed = list => list.every(d => { const row = rowOf(d.source); return !!row && row.verified !== 'unconfirmed'; });
+// Confirmed means: the row's `verified` is a non-empty record other than 'unconfirmed', and its `note` is empty (a note
+// such as "owner confirmation pending" still blocks).
+export const rowConfirmed = row => !!row && typeof row.verified === 'string' && row.verified.trim() !== '' && row.verified.trim() !== 'unconfirmed' && !(typeof row.note === 'string' ? row.note.trim() : row.note);
+export const sourceConfirmed = list => list.every(d => rowConfirmed(rowOf(d.source)));
 
 export function validateDescriptors(list) {
   const errors = [];
