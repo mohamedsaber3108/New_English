@@ -172,22 +172,26 @@ export function cleanAnswers(raw) {
 
 // Retake rule (default taken, owner may change): one completed v2 attempt per learner per 7 days.
 export const RETAKE_DAYS = 7;
-// Rate limit on POST /api/assessment/v2 (per learner, or per address when signed out), with its own key prefix.
-export const RATE_LIMIT = {prefix: 'placement-v2', limit: 30, windowMs: 10 * 60 * 1000};
+// Rate limit on POST /api/assessment/v2, with its own key prefix: per learner when signed in, and a higher, separate
+// count per address when signed out (a school behind one address must not be blocked).
+export const RATE_LIMIT = {prefix: 'placement-v2', limit: 30, anonLimit: 120, windowMs: 10 * 60 * 1000};
 
 // Learner-facing text for the screen PR, in English and Arabic (the judges review it). {level} and {date} are filled.
-export const INSTRUCTIONS = Object.freeze({
+const deepFreeze = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };
+// {date} is the Cairo learner day (YYYY-MM-DD) of retryAt. The screen PR must wrap {date} and {level} in a
+// left-to-right span (<bdi dir="ltr">) inside the Arabic text.
+export const INSTRUCTIONS = deepFreeze({
   intro: {
-    en: 'This test has four short parts: listening, reading, grammar and vocabulary. The questions get easier or harder based on your answers. There is no time limit unless your school has turned one on.',
-    ar: 'يتكوّن هذا الاختبار من أربعة أجزاء قصيرة: الاستماع والقراءة والقواعد والمفردات. تصبح الأسئلة أسهل أو أصعب حسب إجاباتك. لا يوجد وقت محدد للإجابة إلا إذا فعّلته جهتك التعليمية.',
+    en: 'This test has four short parts: listening, reading, grammar and vocabulary. The questions get easier or harder based on your answers. There is no time limit unless this site has turned one on.',
+    ar: 'يتكوّن هذا الاختبار من أربعة أجزاء قصيرة: الاستماع والقراءة والقواعد والمفردات. تصبح الأسئلة أسهل أو أصعب حسب إجاباتك. لا يوجد وقت محدد للإجابة إلا إذا فعّله الموقع.',
   },
   timing: {
-    en: 'Some listening questions can have a time limit. You can turn time limits off, or make them ten times longer.',
-    ar: 'قد يكون لبعض أسئلة الاستماع وقت محدد. يمكنك إيقاف الوقت المحدد، أو جعله أطول بعشر مرات.',
+    en: 'Some listening questions can have a time limit. You can turn time limits off, or make them ten times as long.',
+    ar: 'قد يكون لبعض أسئلة الاستماع وقت محدد. يمكنك إيقاف الوقت المحدد، أو جعله عشرة أضعاف.',
     choices: {
       default: {en: 'Keep the default', ar: 'الإعداد الافتراضي'},
       off: {en: 'No time limits', ar: 'بدون وقت محدد'},
-      extend: {en: 'More time (ten times longer)', ar: 'وقت أطول (عشر مرات)'},
+      extend: {en: 'More time (ten times as long)', ar: 'وقت أطول (عشرة أضعاف)'},
     },
   },
   result: {
@@ -195,8 +199,8 @@ export const INSTRUCTIONS = Object.freeze({
     ar: 'مستواك المبدئي هو {level}. هذا تقدير أولي من أسئلتنا، وليس شهادة. لا يقيس هذا الاختبار التحدث والكتابة. يمكنك إعادة الاختبار بعد 7 أيام.',
   },
   retake: {
-    en: 'You can take the placement test again on {date}.',
-    ar: 'يمكنك إعادة اختبار تحديد المستوى بتاريخ {date}.',
+    en: 'You can take the placement test again after {date}.',
+    ar: 'يمكنك إعادة اختبار تحديد المستوى بعد {date}.',
   },
   skills: {
     Listening: {en: 'Listen, then choose the correct answer.', ar: 'استمع، ثم اختر الإجابة الصحيحة.'},
