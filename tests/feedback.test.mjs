@@ -1,7 +1,7 @@
 // FEA-7: the feedback policy table by level. The table covers every level and pattern with limits in range; A1 is
 // direct, B1 uses hints, C1 is about style; a turn never corrects everything; the result is ordered and deterministic.
 import {readFile, readdir} from 'node:fs/promises';
-import {ACTIONS, LANGUAGES, LEVELS, LEVEL_POLICY, MAX_PER_TURN, PATTERNS, TABLE, TONES, feedbackPolicy, validatePolicy} from '../server/feedback.js';
+import {ACTIONS, LANGUAGES, LEVELS, LEVEL_POLICY, MAX_PER_TURN, PATTERNS, TABLE, TONES, feedbackPolicy, validatePolicy, FALLBACK_LEVEL} from '../server/feedback.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -46,6 +46,8 @@ ok(u.unknown.join() === 'made-up' && u.raise.length === 1, 'an unknown pattern i
 ok(feedbackPolicy('A1', []).raise.length === 0 && feedbackPolicy('A1', 'oops').raise.length === 0, 'no errors (or a bad list): nothing raised');
 let threw = false; try { feedbackPolicy('D1', ['verb-tense']); } catch { threw = true; }
 ok(threw, 'an unknown level throws');
+const fb = [null, undefined, ''].map(l => feedbackPolicy(l, ['verb-tense']));
+ok(fb.every(p => p.level === 'A2' && p.levelFallback === true && JSON.stringify({...p, levelFallback: false}) === JSON.stringify(feedbackPolicy('A2', ['verb-tense']))) && feedbackPolicy('B1', []).levelFallback === false && FALLBACK_LEVEL === 'A2', 'a missing level (null, undefined or empty) falls back to the A2 policy and says so (levelFallback)');
 
 console.log('-- the validator refuses');
 const bad = (mut, re, why) => { const t = clone(TABLE), lp = clone(LEVEL_POLICY); mut(t, lp); const r = validatePolicy(t, lp); ok(!r.ok && r.errors.some(e => re.test(e)), `refuses ${why}`); };

@@ -1,7 +1,7 @@
 // FEA-6: the learner model. Estimates move the right way with good and bad activity, confidence grows with data,
 // evidence fades with age, error patterns group correctly, the summary holds no PII, and it reads existing rows only.
 import {readFile, readdir} from 'node:fs/promises';
-import {PATTERNS, scoreOf, PLACEMENT_PATTERN, KIND_SKILLS, SKILLS, adminSummary, buildModel, classifyText, learnerModel} from '../server/learnermodel.js';
+import {PATTERNS, scoreOf, PLACEMENT_PATTERN, KIND_SKILLS, SKILLS, adminSummary, buildModel, classifyText, learnerModel, MAX_LAPSES_PER_CARD} from '../server/learnermodel.js';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 
@@ -40,6 +40,7 @@ console.log('-- what counts as a score');
 ok(scoreOf({score: 0.8}) === 0.8 && scoreOf({score: '0.8'}) === 0.8 && scoreOf({score: ' 80 '}) === 0.8 && scoreOf({score: 80}) === 0.8, 'real numbers and numeric strings are scores (80 counts as 0.8)');
 ok(scoreOf({score: 1}) === 1 && scoreOf({score: '1'}) === 1, 'a score of 1 means 100%');
 ok(scoreOf({score: 0}) === 0 && scoreOf({score: 150}) === 1 && scoreOf({score: -5}) === 0, '0 is a real (bad) score; values are clamped to 0..1');
+ok(scoreOf({score: -0.4}) === 0 && scoreOf({score: '-20'}) === 0 && scoreOf({score: -1000}) === 0, 'decided: a negative score (number or numeric string) is clamped to 0, not dropped as unscored');
 for (const [v, why] of [[null, 'null'], [undefined, 'undefined'], ['', "''"], ['  ', 'spaces'], [true, 'true'], [false, 'false'], ['high', 'text'], [[0.9], 'an array'], [{v: 1}, 'an object'], [NaN, 'NaN'], [Infinity, 'Infinity'], ['1e2', 'exponent text']]) ok(scoreOf({score: v}) === null, `score ${why} means unscored`);
 ok(scoreOf({}) === null && scoreOf(null) === null, 'no metrics or no score: unscored');
 const unscored = m({activities: [act('writing', {score: null}), act('writing', {score: ''})]}), completed = m({activities: [act('writing'), act('writing')]});
@@ -66,7 +67,7 @@ ok(PATTERNS.join() === 'verb-tense,subject-verb-agreement,articles,prepositions,
 const cases = [
   ['Yesterday I go to the market.', 'verb-tense'], ['I see him last week.', 'verb-tense'],
   ['They is happy.', 'subject-verb-agreement'], ['He have a car.', 'subject-verb-agreement'],
-  ['I ate a apple.', 'articles'], ['She is an teacher.', 'articles'],
+  ['I ate a apple.', 'articles'], ['A apple a day is enough.', 'articles'], ['She is a urgent case.', 'articles'], ['She is an teacher.', 'articles'],
   ['See you in Monday.', 'prepositions'], ['We will discuss about it.', 'prepositions'], ['I arrive to the airport.', 'prepositions'],
   ['Always I drink tea.', 'word-order'],
   ['I will recieve it tommorow.', 'spelling'],
@@ -74,6 +75,7 @@ const cases = [
 for (const [text, id] of cases) ok(classifyText(text).includes(id), `"${text}" -> ${id}`);
 // the Reviewer's false positives, and more correct sentences: none of these may give a pattern
 const CORRECT = [
+  'Vitamin A is good for you.', 'Plan A is better.', 'He got an A in maths. Grade A is the top.', 'It is a utility bill.', 'It was a unique day.', 'She took a urine test.',
   'I was tired after work.', 'If she were here, she would help.', 'I wish it were Friday.',
   'Sometimes I walk to work.', 'Usually we eat at seven.', 'Often they call me in the evening.',
   "Yesterday I didn't go to class.", 'Yesterday we decided to go home early.', 'Last week I went to Alexandria.', 'Two days ago she called me.',
@@ -98,6 +100,11 @@ ok(!pm.errorPatterns.some(p => p.id === 'not-a-pattern'), 'an unknown pattern id
 ok(by('verb-tense').examples.every(e => e.source === 'placement' && ['g1', 'g2'].includes(e.ref) && e.at) && by('verb-tense').examples.length <= 3, 'recent examples name the source and item, not learner text (at most 3)');
 ok(by('articles').lastSeen === daysAgo(1), 'lastSeen is the newest occurrence');
 ok(Object.keys(PLACEMENT_PATTERN).every(id => /^[gv]\d$/.test(id)), 'only grammar and vocabulary placement items map to patterns');
+
+{
+  const flood = buildModel({cards: [{word: 'gate', lapses: 1e9, lastReviewed: NOW}], now: NOW});
+  ok(flood.errorPatterns.find(p => p.id === 'vocabulary').count === MAX_LAPSES_PER_CARD && MAX_LAPSES_PER_CARD === 20, 'lapses are capped at 20 per card (a huge value cannot flood the vocabulary pattern)');
+}
 
 console.log('-- admin-safe summary: counts only');
 const s = adminSummary(pm);
