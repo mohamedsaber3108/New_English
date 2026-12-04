@@ -27,7 +27,7 @@ export const SOURCES = [
     id: 'usam-lessons', name: 'USAM lesson content', kind: 'word lists, example sentences, scenes, exercises, story',
     licence: 'unconfirmed (no outside source is named in the repo)', tier: 'A', tierNote: 'intent, unconfirmed', commercial: 'unconfirmed', redistribution: 'unconfirmed',
     attribution: '', used: 'learning workspace, guided scenes, review cards, starting check',
-    files: ['client/src/data.js', 'server/engine.js', 'client/src/main.jsx', 'server/scenarios/data.js', 'client/src/pronunciationLab.js'], packages: [],
+    files: ['client/src/data.js', 'server/engine.js', 'client/src/main.jsx', 'server/scenarios/data.js', 'client/src/pronunciationLab.js', 'server/content/word-entries.js', 'server/words.js'], packages: [],
     source: 'written in this repo (first commit 6c6023a)', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
@@ -130,10 +130,10 @@ export const SOURCES = [
   },
   {
     id: 'wordnet', name: 'WordNet', kind: 'word entries and definitions',
-    licence: 'unconfirmed (not in the repo yet; row 55 keeps its notice)', tier: 'C', tierNote: '', commercial: 'unconfirmed', redistribution: 'unconfirmed',
-    attribution: '', used: 'planned: word entries (PRS row 55, FEA-14)',
+    licence: 'WordNet 3.0 licence (Princeton University): use, copy, modify and distribute with the copyright notice and disclaimer on all copies; full text in licenses/wordnet.txt', tier: 'C', tierNote: '', commercial: 'yes, with the notice', redistribution: 'yes, with the notice on all copies',
+    attribution: '', used: 'planned: synonyms of word entries (FEA-14); the field is schema-ready in server/words.js and no WordNet data is shipped',
     files: [], packages: [],
-    source: 'unconfirmed', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'planned', approval: '', note: '',
+    source: 'https://wordnet.princeton.edu (WordNet 3.0)', verified: 'https://wordnetcode.princeton.edu/3.0/LICENSE', lastVerified: '2026-12-04', status: 'planned', approval: '', note: 'owner approval pending; the name of Princeton University or Princeton may not be used in advertising or publicity (licence)',
   },
 ];
 

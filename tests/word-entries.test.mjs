@@ -27,6 +27,9 @@ console.log('-- entries and source rows');
   const withSyn = {...structuredClone(WORD_ENTRIES[1]), synonyms: ['baggage']};
   ok(W.sourcesFor(withSyn).some(r => r.field === 'synonyms' && r.sourceId === 'wordnet') && W.validateEntry(withSyn).some(p => /wordnet, which waits for owner approval/.test(p)), 'schema-ready: a synonym gets a WordNet source row, and is refused while WordNet waits for owner approval');
   ok(Object.isFrozen(W.CONTENT_SOURCES) && W.CONTENT_SOURCES.every(Object.isFrozen), 'the content sources are frozen');
+  let threw = false, odd = [];
+  try { odd = W.validateEntry({...structuredClone(WORD_ENTRIES[0]), lemma: 'gate (', collocations: ['gate ('], examples: ['the gate ( closes']}); W.usesWord('a (b', '(b'); } catch { threw = true; }
+  ok(!threw && odd.some(p => /bad lemma/.test(p)) && W.usesWord('a (b', '(b') === true && W.usesWord('a.b', '.') === false, 'a lemma with "(" or other special characters is reported ("bad lemma"), never thrown');
   ok(W.usesWord('As a result, sales went up.', 'result') && !W.usesWord('Good results matter.', 'result') && W.usesWord('Show your boarding pass.', 'boarding pass') && !W.usesWord('the boarding of passengers', 'boarding pass') && !W.usesWord('Ordering is easy.', 'order'), '"uses the word" matches whole words (all of the lemma), not parts of words');
   const by = l => WORD_ENTRIES.find(e => e.lemma === l).mistakes[0];
   ok(by('revenue').wrong === 'our revenue growed' && by('revenue').right === 'our revenue grew' && by('revenue').why.ar === 'الماضي من «grow» هو «grew».'

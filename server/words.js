@@ -29,7 +29,9 @@ export const SYNONYM_SOURCE = 'wordnet';
 const AR = /[\u0600-\u06FF]/;
 const text2 = t => t && typeof t.en === 'string' && t.en.trim() && !AR.test(t.en) && typeof t.ar === 'string' && AR.test(t.ar);
 // Whole-word match of the lemma (all its words, in order): "result" is in "as a result", not in "results".
-const usesWord = (text, lemma) => new RegExp(`(^|[^a-z])${lemma.toLowerCase().replace(/\s+/g, '\\s+')}([^a-z]|$)`).test(String(text).toLowerCase());
+// The lemma is escaped, so a stray character such as "(" is matched as text (and the lemma check reports it), never thrown.
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const usesWord = (text, lemma) => new RegExp(`(^|[^a-z])${String(lemma ?? '').toLowerCase().trim().split(/\s+/).map(escapeRe).join('\\s+')}([^a-z]|$)`).test(String(text ?? '').toLowerCase());
 
 // The source rows of one entry: one per filled field.
 export const sourcesFor = entry => [...OWN_FIELDS.map(field => ({field, sourceId: 'usam-lessons'})), ...(entry.synonyms?.length ? [{field: 'synonyms', sourceId: SYNONYM_SOURCE}] : [])];
