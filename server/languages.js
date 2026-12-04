@@ -15,13 +15,16 @@ export const SCRIPT_DIR = {Latn: 'ltr', Cyrl: 'ltr', Grek: 'ltr', Hans: 'ltr', H
 // BCP 47, the subset used here: a 2-3 letter language, optional 4-letter script, optional 2-letter or 3-digit region.
 export const BCP47 = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/;
 
-export const LANGUAGES = [
+// Deep-frozen: the array, every entry and every name object. Nothing at run time can change the registry (in strict
+// mode, as every ES module is, a write throws a TypeError).
+const deepFreeze = v => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.values(v).forEach(deepFreeze); Object.freeze(v); } return v; };
+export const LANGUAGES = deepFreeze([
   {code: 'en', name: {en: 'English', ar: 'الإنجليزية'}, dir: 'ltr', script: 'Latn', status: 'active', pack: 'en'},
   {code: 'de', name: {en: 'German', ar: 'الألمانية'}, dir: 'ltr', script: 'Latn', status: 'planned', pack: null},
   {code: 'fr', name: {en: 'French', ar: 'الفرنسية'}, dir: 'ltr', script: 'Latn', status: 'planned', pack: null},
   {code: 'es', name: {en: 'Spanish', ar: 'الإسبانية'}, dir: 'ltr', script: 'Latn', status: 'planned', pack: null},
   {code: 'ar', name: {en: 'Arabic', ar: 'العربية'}, dir: 'rtl', script: 'Arab', status: 'off', pack: null},
-];
+]);
 
 // The pack metadata schema (JSON-Schema style, checked by checkSchema below; no package needed).
 export const PACK_SCHEMA = {
@@ -67,7 +70,8 @@ const PART_CHECKS = {
   },
   // vocabulary: target words, non-empty strings
   vocabulary: c => !Array.isArray(c?.words) || !c.words.length ? ['vocabulary.words: missing or empty'] : c.words.flatMap((w, i) => nonEmptyText(w) ? [] : [`vocabulary.words[${i}]: empty`]),
-  // audio: either recorded files (each with an existing path) or speech synthesis in the pack's locale
+  // audio: either recorded files (a non-empty list; the paths themselves are not checked yet) or speech synthesis in
+  // the pack's locale
   audio: (c, pack) => {
     if (c?.kind === 'tts') return c.locale === pack.tts?.locale ? [] : [`audio.locale "${c?.locale}" differs from tts.locale "${pack.tts?.locale}"`];
     if (c?.kind === 'files') return Array.isArray(c.files) && c.files.length ? [] : ['audio.files: missing or empty'];
