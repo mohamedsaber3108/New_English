@@ -54,6 +54,12 @@ whose stored role is anything else (an old role name, or a value such as `constr
 password gets 403 "no valid role" with no session (audited as `admin_login_failed`, reason `unknown_role`), and an
 existing session gets 403 on every route. An owner fixes it by giving the account a valid role.
 
+If the only owner account has the stale role, no owner can sign in to fix it. Then the database owner fixes it with
+`psql` (table `admins`, column `role`; e-mail is unique ignoring case), for example:
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE admins SET role = 'owner' WHERE lower(email) = lower('<owner email>');"`.
+Check that it reports `UPDATE 1`, then the owner signs in again. This change bypasses the console, so it is not in the
+admin audit log; only the database log records it. Write it down (who, when, which account, why).
+
 ## 4. Common procedures
 
 - **Manual payment (bank transfer, cash):** reconcile the amount in the bank/merchant records first. Orders →
