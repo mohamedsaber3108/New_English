@@ -87,6 +87,20 @@ export const SOURCES = [
     source: 'https://lucide.dev', verified: 'node_modules/lucide-react/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
+    id: 'cefr-descriptors', name: 'USAM CEFR can-do descriptors', kind: 'can-do statements per skill and level (English and Arabic)',
+    licence: 'own work (USAM wording, written in this repo for FEA-4; no Council of Europe text)', tier: 'A', tierNote: '', commercial: 'yes (own work)', redistribution: 'yes (own work)',
+    attribution: '', used: 'not wired into a screen yet; for the learner model and placement v2',
+    files: ['server/content/cefr-descriptors.js'], packages: [],
+    source: 'written in this repo (docs/CEFR.md)', verified: 'docs/CEFR.md', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
+  },
+  {
+    id: 'coe-cefr-descriptors', name: 'Council of Europe CEFR descriptors', kind: 'reference only: level names and skill areas',
+    licence: 'unconfirmed (the terms of use are not recorded in this repo)', tier: 'C', tierNote: '', commercial: 'unconfirmed', redistribution: 'unconfirmed',
+    attribution: '', used: 'nothing: none of its text is copied, paraphrased line by line or translated; only the level names (A1 to C2) and the skill areas are followed',
+    files: [], packages: [],
+    source: 'Council of Europe, CEFR', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
+  },
+  {
     id: 'staff-content', name: 'Content entered in the operations console', kind: 'curriculum units, lessons, exercises; landing CMS text',
     licence: 'unconfirmed (depends on what staff enter)', tier: 'A', tierNote: 'intent, unconfirmed', commercial: 'unconfirmed', redistribution: 'unconfirmed',
     attribution: '', used: 'curriculum tables (migration 010), landing CMS',

@@ -46,6 +46,8 @@ the owner records an approval its note must say "owner approval pending". The te
 | font-ibm-plex-sans-arabic | IBM Plex Sans Arabic | OFL-1.1 | B | in use | `node_modules/@fontsource/ibm-plex-sans-arabic/LICENSE` |
 | font-manrope | Manrope | OFL-1.1 | B | not used | `node_modules/@fontsource/manrope/LICENSE` |
 | icons-lucide | Lucide icons | ISC (parts MIT, Feather) | B | in use | `node_modules/lucide-react/LICENSE` |
+| cefr-descriptors | USAM CEFR can-do descriptors (`server/content/cefr-descriptors.js`) | own work, no CoE text | A | not used | `docs/CEFR.md` |
+| coe-cefr-descriptors | Council of Europe CEFR descriptors (reference only, no text used) | unconfirmed | C | not used | unconfirmed |
 | staff-content | content entered in the console (curriculum, landing CMS) | unconfirmed | A (intent, unconfirmed) | in use | unconfirmed |
 | ai-replies | AI coach and live scene replies (OpenAI) | unconfirmed | C | runtime | unconfirmed |
 | browser-speech | browser speech voices | unconfirmed | C | runtime | unconfirmed |
@@ -60,6 +62,7 @@ finding.
   confirm nothing was copied from a third party.
 - usam-site-copy: same as above.
 - usam-language-mark: no origin recorded for the SVG mark and the old wordmark.
+- coe-cefr-descriptors: the Council of Europe's terms for its descriptor text are not recorded here. None of its text is used: the USAM descriptors are our own wording and follow only the level names and skill areas. If the owner confirms the terms, a tier B row with attribution could allow quoting.
 - staff-content: depends on what staff enter. A per-row source link for console content is not built yet (see below).
 - ai-replies: tier C, runtime, owner approval pending. The provider terms are not in the repo. Shown to one learner, not stored. Saving AI output as lesson content needs an approved tier C row first.
 - browser-speech: tier C, runtime, owner approval pending. Set by the learner's browser and operating system.
