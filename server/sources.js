@@ -87,6 +87,13 @@ export const SOURCES = [
     source: 'https://lucide.dev', verified: 'node_modules/lucide-react/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
+    id: 'fsrs-5', name: 'FSRS-5 algorithm and default parameters (open-spaced-repetition)', kind: 'scheduling formulas and 19 default weights (no code copied)',
+    licence: 'unconfirmed (the requirements matrix says MIT for the ts-fsrs package; not checked from this machine, which has no network)', tier: 'C', tierNote: '', commercial: 'unconfirmed', redistribution: 'unconfirmed',
+    attribution: '', used: 'server/fsrs.js, only when SCHEDULER=fsrs (off by default); our own implementation of the published formulas',
+    files: ['server/fsrs.js'], packages: [],
+    source: 'https://github.com/open-spaced-repetition (FSRS-5 default parameters; ts-fsrs, fsrs4anki wiki)', verified: 'unconfirmed', lastVerified: '2026-12-05', status: 'not used', approval: '', note: 'owner should confirm the licence and the parameter values against the source',
+  },
+  {
     id: 'cefr-descriptors', name: 'USAM CEFR can-do descriptors', kind: 'can-do statements per skill and level (English and Arabic)',
     licence: 'unconfirmed (written by us in this repo for FEA-4, meant as own work; owner confirmation pending that no outside text was used)', tier: 'A', tierNote: 'intent, unconfirmed', commercial: 'unconfirmed', redistribution: 'unconfirmed',
     attribution: '', used: 'not wired into a screen yet; for the learner model and placement v2',

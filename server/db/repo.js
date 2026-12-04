@@ -361,7 +361,9 @@ export const audit = {
 
 // ---------------------------------------------------------------- learning records
 const toActivity = r => r && {id: r.id, ref: r.ref, kind: r.kind, title: r.title, skill: r.skill, words: r.words || [], summary: r.summary, metrics: r.metrics || {}, xp: num(r.xp), day: r.day, createdAt: iso(r.created_at)};
-const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed)});
+// FSRS state (migration 013) is added only when the card has it, so an SM-2 card has exactly the shape it always had.
+const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed),
+  ...(r.stability != null && r.difficulty != null ? {stability: Number(r.stability), difficulty: Number(r.difficulty)} : {})});
 export const learning = {
   // Row lock on the learner: serializes one learner's learning writes (daily caps, card limits stay exact).
   async lockUser(q, userId) { await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]); },
@@ -403,10 +405,13 @@ export const learning = {
   async cardCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0].n); },
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.
+  // stability/difficulty (FSRS, migration 013): written when the card carries them; an SM-2 write (no FSRS state) keeps
+  // whatever FSRS state the row already has (COALESCE), so switching schedulers never drops data.
   async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
-    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
-      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+    const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
+    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at, stability, difficulty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = COALESCE(EXCLUDED.stability, review_cards.stability), difficulty = COALESCE(EXCLUDED.difficulty, review_cards.difficulty)'}`,
+      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, fs ? c.stability : null, fs ? c.difficulty : null]);
     return r.rowCount > 0;
   },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
