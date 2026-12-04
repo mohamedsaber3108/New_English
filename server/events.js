@@ -1,8 +1,9 @@
 // ADM-11: event catalog and metric dictionary for POST /api/events (first-party usage events).
 // What may be stored: a catalog name, a known page name, and only the meta keys the catalog lists, each one value of a
 // fixed list or a small whole number. No free string fits, so no password, message, email, token or other typed text
-// can be stored. Events need analytics consent (the browser sends consent: 'analytics', set only after the visitor
-// chose "السماح بالقياس"); without it nothing is stored. Each row is marked live, test or demo; metrics count live only.
+// can be stored. Every event needs analytics consent (SHC-4, server/operations.js: header X-Consent-Analytics: 1, sent
+// only after the visitor chose "السماح بالقياس"); without it the answer is 403 and nothing is stored. Each row is marked
+// live, test or demo; metrics count live only.
 
 import {environmentName, isProduction} from '../client/src/environment.js';
 

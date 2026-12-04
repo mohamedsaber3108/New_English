@@ -3,6 +3,8 @@
 import express from 'express';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from './events.js';
+import {LANDING_KEY, publicView} from './landing.js';
+import {log} from './observability.js';
 
 const token = () => randomBytes(32).toString('hex');
 const html = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -14,6 +16,16 @@ async function sendEmail({to, subject, body}) {
   if (!response.ok) throw Error('email_provider');
   return {sent: true};
 }
+
+// SHC-4: every event at POST /api/events is optional analytics. Default taken, owner may change: it is stored only
+// when the request says the learner allowed analytics (X-Consent-Analytics: 1, set only by client/src/send.js
+// sendOptional). This is a statement by the browser, not proof of consent: the choice is kept in the browser only.
+// It is checked before the body, so a request without consent learns nothing about what a valid event looks like.
+// The custom header also makes any cross-site request a CORS preflight, which this server never allows (no
+// Access-Control-Allow-Origin anywhere), so only the site's own pages can send it.
+export const hasAnalyticsConsent = req => req.get('X-Consent-Analytics') === '1';
+const refuseAnalytics = res => res.status(403).json({error: 'Analytics consent is required for this event.'});
+export const requireAnalyticsConsent = (req, res, next) => hasAnalyticsConsent(req) ? next() : refuseAnalytics(res);
 
 export function operationsRouter(customer) {
   const router = express.Router();
@@ -125,13 +137,23 @@ export function operationsRouter(customer) {
     res.json({receipt: {reference: o.reference, status: o.status, language: o.language, plan: o.plan, term: o.term, amount: o.amount, currency: 'EGP', paidAt: o.paidAt, expiresAt: o.expiresAt, customer: {name: req.customer.name, email: req.customer.email}}});
   });
 
-  // ADM-11: only catalog events, only catalog meta keys in fixed shapes (server/events.js), and only with analytics
-  // consent. The consent event itself records the choice without a user id. Rows are marked live / test / demo.
+  // ADM-23: the published landing text (server/landing.js). Public, no personal data. {content: null} means "use the built-in text".
+  router.get('/landing-content', async (_req, res) => {
+    // a short public cache (30 s) keeps the landing page cheap under load; a restore or a switch back to the built-in text
+    // shows within 30 seconds. The global limiter (server/index.js: app.use('/api', limiter.middleware(...)), registered before
+    // this router) already covers this route, which has no other limit.
+    try { res.set('Cache-Control', 'public, max-age=30').json(publicView(await repo.meta.get(await customer.db(), LANDING_KEY))); }
+    catch (e) { log('error', 'landing content read failed', {code: String(e?.code || e?.name || 'unknown').slice(0, 40)}); res.set('Cache-Control', 'no-store').json({version: null, content: null}); } // never blank the page; log the error code only, no text
+  });
   router.post('/events', async (req, res) => {
+    // SHC-4 consent check: also mounted in server/index.js before the JSON parser, so even a malformed body without
+    // consent gets 403 first. Kept here too in case the router is mounted elsewhere.
+    if (!hasAnalyticsConsent(req)) return refuseAnalytics(res);
+    // ADM-11: only catalog events, only catalog meta keys in fixed shapes (server/events.js). The consent event records
+    // the choice without a user id. Rows are marked live / test / demo.
     const name = customer.clean(req.body?.name, 60);
     if (!Object.hasOwn(EVENT_CATALOG, name)) return res.status(400).json({error: 'Invalid event'});
     const isConsent = name === 'consent';
-    if (!isConsent && req.body?.consent !== 'analytics') return res.status(202).json({ok: true, stored: false, reason: 'no analytics consent'});
     try {
       const found = isConsent ? null : await customer.sessionFromRequest(req);
       await repo.analytics.add(await customer.db(), {id: randomUUID(), name, userId: found?.user?.id || null, path: cleanPath(req.body?.path), meta: cleanMeta(name, req.body?.meta), at: nowIso(), traffic: trafficOf(req)});
@@ -142,7 +164,7 @@ export function operationsRouter(customer) {
   // The catalog and the metric dictionary, public (no data): what may be sent and how it is counted.
   router.get('/events/catalog', (_req, res) => res.json({
     events: Object.fromEntries(Object.entries(EVENT_CATALOG).map(([n, e]) => [n, {description: e.description, meta: Object.keys(e.meta)}])),
-    metrics: METRIC_DICTIONARY, consent: "required (send consent: 'analytics'), except for the consent event itself", traffic: ['live', 'test', 'demo'],
+    metrics: METRIC_DICTIONARY, consent: 'required for every event (header X-Consent-Analytics: 1), else 403', traffic: ['live', 'test', 'demo'],
   }));
 
   return router;
