@@ -49,7 +49,7 @@ try {
 
   browser = await chromium.launch({executablePath: exe, headless: true});
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
-  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); } catch {} });
+  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); } catch {} });
   await ctx.addCookies([{name: cname, value: cval.join('='), url: o}]);
   const page = await ctx.newPage();
 

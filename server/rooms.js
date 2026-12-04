@@ -32,7 +32,11 @@ redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
 redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[6]))
 return 1`;
 
-export function createRoomHub({redisUrl = process.env.REDIS_URL, prefix = (process.env.RATE_LIMIT_PREFIX || 'usam') + ':room:', capacity = 4} = {}) {
+// The members hash expires MEMBERS_TTL_MS after the last join or heartbeat, so after a crash no name or room code
+// stays in Redis for longer than that. `redisClient` lets tests pass a fake client; production uses the real one.
+const MEMBERS_TTL_MS = STALE_MS * 4;
+
+export function createRoomHub({redisUrl = process.env.REDIS_URL, prefix = (process.env.RATE_LIMIT_PREFIX || 'usam') + ':room:', capacity = 4, redisClient = createClient, heartbeatMs = HEARTBEAT_MS} = {}) {
   const instanceId = randomUUID();
   const local = new Map(); // code -> Map(memberId -> {socket, name})
   let pub, sub, ready = false, degraded = false, starting;
@@ -50,7 +54,7 @@ export function createRoomHub({redisUrl = process.env.REDIS_URL, prefix = (proce
     if (ready) return true;
     if (!starting) {
       starting = (async () => {
-        pub = createClient({url: redisUrl, socket: {connectTimeout: 2000, reconnectStrategy: r => Math.min(r * 200, 3000)}});
+        pub = redisClient({url: redisUrl, socket: {connectTimeout: 2000, reconnectStrategy: r => Math.min(r * 200, 3000)}});
         sub = pub.duplicate();
         for (const c of [pub, sub]) { c.on('error', () => { degraded = true; }); }
         await Promise.race([Promise.all([pub.connect(), sub.connect()]), new Promise((_, j) => setTimeout(() => j(Error('timeout')), 2000))]);
@@ -71,16 +75,22 @@ export function createRoomHub({redisUrl = process.env.REDIS_URL, prefix = (proce
   async function join(code, member, socket) {
     if (await useRedis()) {
       try {
-        const joined = await pub.eval(JOIN_LUA, {keys: [membersKey(code)], arguments: [member.id, JSON.stringify({name: member.name, instance: instanceId, seen: Date.now()}), String(capacity), String(Date.now()), String(STALE_MS), String(STALE_MS * 4)]});
+        const joined = await pub.eval(JOIN_LUA, {keys: [membersKey(code)], arguments: [member.id, JSON.stringify({name: member.name, instance: instanceId, seen: Date.now()}), String(capacity), String(Date.now()), String(STALE_MS), String(MEMBERS_TTL_MS)]});
         if (Number(joined) !== 1) return {ok: false, reason: 'full'};
       } catch { degraded = true; return joinLocalOnly(code, member, socket); }
       addLocal(code, member, socket);
-      timers.set(member.id, setInterval(() => {
-        pub.hSet(membersKey(code), member.id, JSON.stringify({name: member.name, instance: instanceId, seen: Date.now()})).catch(() => { degraded = true; });
-      }, HEARTBEAT_MS));
+      timers.set(member.id, setInterval(() => heartbeat(code, member), heartbeatMs));
       return {ok: true};
     }
     return joinLocalOnly(code, member, socket);
+  }
+
+  // Refreshes this member's entry and the hash expiry (hSet alone does not extend a key's TTL).
+  async function heartbeat(code, member) {
+    try {
+      await pub.hSet(membersKey(code), member.id, JSON.stringify({name: member.name, instance: instanceId, seen: Date.now()}));
+      await pub.pExpire(membersKey(code), MEMBERS_TTL_MS);
+    } catch { degraded = true; }
   }
 
   function joinLocalOnly(code, member, socket) {
@@ -132,5 +142,5 @@ export function createRoomHub({redisUrl = process.env.REDIS_URL, prefix = (proce
     }
   }
 
-  return {join, leave, members, publish, status, close, capacity};
+  return {join, leave, members, publish, status, close, capacity, heartbeat};
 }

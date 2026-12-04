@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
-import {estimateCostMicro, dailyCap, capNotice} from '../server/aiusage.js';
+import {estimateCostMicro, dailyCap, capNotice, createAiSwitch, nearLimitAt} from '../server/aiusage.js';
 import {msUntilCairoMidnight} from '../server/learning.js';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
@@ -38,6 +38,36 @@ ok(ar(0, 1) === 'دقيقة' && ar(0, 2) === 'دقيقتين' && ar(0, 5) === '5
 ok(ar(2, 2) === 'ساعتين ودقيقتين' && ar(2, 1) === 'ساعتين ودقيقة' && ar(1, 30) === 'ساعة و30 دقيقة', 'hours and minutes together use both forms (dual in the genitive)');
 ok(!/ساعتان|دقيقتان/.test(capNotice(2 * 3600000 + 2 * 60000, 0).noticeAr + capNotice(2 * 3600000 + 2 * 60000, 0).errorAr), 'the nominative dual (ساعتان / دقيقتان) never appears after «بعد حوالي»');
 ok(n.resetsAt === '2026-11-27T15:20:00.000Z' && n.resetsInMinutes === 320, 'the message carries the reset time as an ISO timestamp');
+ok(nearLimitAt(150) === 120 && nearLimitAt(4) === 4 && nearLimitAt(2) === 2 && nearLimitAt(1) === 1, 'near limit = 80% of the cap, rounded up (150 -> 120, 4 -> 4)');
+{
+  let t = 0, fail = true, reads = 0;
+  const sw = createAiSwitch({db: async () => ({}), repo: {meta: {get: async () => { reads++; if (fail) throw Error('db down'); return {off: false}; }}}, cacheMs: 1000, now: () => t});
+  ok(await sw.isOff() === true, 'kill switch: when the state cannot be read, live AI counts as off (fail closed)');
+  fail = false; t = 10;
+  ok(await sw.isOff() === false && await sw.isOff() === false && reads === 2, 'kill switch: a good read is cached (one database read for two checks)');
+  t = 2000; await sw.isOff();
+  ok(reads === 3, 'kill switch: the cache expires after cacheMs, so other instances follow a change');
+}
+{
+  // chat() checks the switch itself, so a caller that skips the route check still cannot reach the provider
+  const {chat, setLiveOffCheck} = await import('../server/ai.js');
+  const saved = {k: process.env.OPENAI_API_KEY, u: process.env.OPENAI_BASE_URL};
+  let hits = 0;
+  const probe = createServer((_q, r) => { hits++; r.writeHead(200, {'Content-Type': 'application/json'}); r.end(JSON.stringify({choices: [{message: {content: 'x'}}], usage: {}})); });
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, {OPENAI_API_KEY: rnd(), OPENAI_BASE_URL: `http://127.0.0.1:${probe.address().port}/v1`});
+  let off = true, err = null;
+  setLiveOffCheck(async () => off);
+  try { await chat({messages: [{role: 'user', content: 'hi'}], feature: 'test'}); } catch (e) { err = e; }
+  ok(err?.kind === 'switched_off' && hits === 0, 'chat(): with the switch off it throws switched_off and makes no provider call');
+  off = false;
+  const okReply = await chat({messages: [{role: 'user', content: 'hi'}], feature: 'test'}).catch(e => e);
+  ok(okReply?.text === 'x' && hits === 1, 'chat(): with the switch on it calls the provider');
+  setLiveOffCheck(null);
+  await new Promise(r => probe.close(r));
+  if (saved.k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved.k;
+  if (saved.u === undefined) delete process.env.OPENAI_BASE_URL; else process.env.OPENAI_BASE_URL = saved.u;
+}
 
 // ---------------------------------------------------------------- table: columns, one row per learner/day/route, down script
 console.log('-- ai_usage table');
@@ -51,6 +81,11 @@ console.log('-- ai_usage table');
   await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-27', route: 'coach', tokensIn: 50, tokensOut: 10, costMicro: 2}));
   const rows = (await db.query('SELECT * FROM ai_usage')).rows;
   ok(rows.length === 1 && Number(rows[0].calls) === 2 && Number(rows[0].tokens_in) === 150 && Number(rows[0].est_cost_micro_usd) === 7, 'one row per learner, day and route; calls, tokens and cost add up');
+  // SHC-6: the adapter's budget read sums every route for that learner and day only
+  await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-27', route: 'simulation', costMicro: 4}));
+  await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-28', route: 'coach', costMicro: 9}));
+  const t = await repo.aiUsage.dayTotal(db, {userId: 'u-usage', day: '2026-11-27'}), none = await repo.aiUsage.dayTotal(db, {userId: 'u-nobody', day: '2026-11-27'});
+  ok(t.calls === 3 && t.costMicroUsd === 11 && none.calls === 0 && none.costMicroUsd === 0, `dayTotal: calls and cost of one learner on one day, all routes (${t.calls} calls, ${t.costMicroUsd}); nobody -> 0`);
   await db.tx(q => repo.users.remove(q, 'u-usage'));
   ok((await db.query('SELECT 1 FROM ai_usage')).rows.length === 0, 'deleting the learner deletes their usage rows');
   await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/004_ai_usage.down.sql', import.meta.url), 'utf8')));
@@ -122,6 +157,43 @@ try {
   ok(top.every(t => JSON.stringify(Object.keys(t).sort()) === JSON.stringify(['calls', 'costMicroUsd', 'tokensIn', 'tokensOut', 'userId'])), 'admin: a top-learner entry holds only the id and four numbers');
   ok(!u.text.includes(MARK) && !u.text.includes('@example.com'), 'admin: the response has no message text and no email');
   ok((await call('/api/admin/ai-usage')).status === 401 && (await call('/api/admin/ai-usage', {cookie: ess.cookie})).status === 401, 'admin: no admin session -> 401 (a learner session is not enough)');
+
+  // ADM-13: cost per learner per day, cap per plan, near-limit learners
+  ok(u.data.caps?.essential === 2 && u.data.caps?.plus === 4 && u.data.nearLimitPercent === 80, 'admin: caps per plan come from the settings (Essential 2, Plus 4)');
+  const pl = u.data.perLearnerDay || [];
+  const rowOf = id => pl.find(r => r.userId === id && r.day === u.data.today);
+  ok(pl.length === 2 && rowOf(plus.id)?.calls === 4 && rowOf(plus.id).costMicroUsd === 144000 && rowOf(plus.id).plan === 'plus' && rowOf(ess.id)?.calls === 2 && rowOf(ess.id).plan === 'essential', 'admin: one row per learner per day with calls, cost and the current plan');
+  ok(pl.every(r => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(['calls', 'costMicroUsd', 'day', 'plan', 'userId'])), 'admin: a per-learner row holds only the id, day, plan and two numbers');
+  ok(u.data.nearLimit.length === 2 && u.data.nearLimit.every(r => r.calls >= Math.ceil(r.cap * 0.8)) && u.data.nearLimit.find(r => r.userId === plus.id)?.cap === 4, 'admin: both learners are near (here at) their cap today');
+  ok(u.data.live?.configured === true && u.data.live.off === false, 'admin: live AI is configured and not switched off');
+  // byLabel is checked after the switch is used, below
+
+  // ADM-13 kill switch
+  ok((await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: true}})).status === 400, 'kill switch: no reason -> 400');
+  ok((await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: 'yes', reason: 'cost spike'}})).status === 400, 'kill switch: off must be true or false');
+  ok((await call('/api/admin/ai/live', {method: 'POST', body: {off: true, reason: 'cost spike'}})).status === 401, 'kill switch: no admin session -> 401');
+  // a session without a recent password re-entry (a fresh sign-in, no step-up) is stopped before anything changes
+  const fresh = (await call('/api/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}})).cookie;
+  const stale = await call('/api/admin/ai/live', {method: 'POST', cookie: fresh, body: {off: true, reason: 'no step-up yet'}});
+  const still = (await call('/api/admin/ai-usage', {cookie: owner})).data.live;
+  ok(stale.status === 403 && stale.data.stepUp === true && still.off === false && still.at === null, 'kill switch without a recent step-up: 403 {stepUp:true} and meta.ai_live_off is unchanged');
+  await call('/api/admin/auth/step-up', {method: 'POST', cookie: owner, body: {password: PW}});
+  const offRes = await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: true, reason: 'cost spike today'}});
+  ok(offRes.status === 200 && offRes.data.live.off === true && offRes.data.live.reason === 'cost spike today', 'kill switch: the owner turns live AI off (step-up + reason)');
+  const before = fake.calls;
+  const paused = await call('/api/coach', {method: 'POST', cookie: plus.cookie, body: {messages: [{role: 'user', content: 'are you there'}]}});
+  ok(paused.status === 503 && paused.data.paused === true && /paused/.test(paused.data.error) && /[\u0600-\u06FF]/.test(paused.data.errorAr), 'while off: the coach answers 503 "paused" in English and Arabic');
+  const pausedSim = await call('/api/simulation', {method: 'POST', cookie: ess.cookie, body: {scenario: {id: 'cafe'}, turns: [], text: 'hello'}});
+  ok(pausedSim.data.mode === 'guided' && /paused/.test(pausedSim.data.notice), 'while off: the scene continues in guided mode with a notice');
+  ok(fake.calls === before, 'while off: no call reaches the provider');
+  const offLive = (await call('/api/admin/ai-usage', {cookie: owner})).data.live;
+  ok(offLive.off === true && offLive.byLabel === 'Owner' && !!offLive.by, 'admin: the usage screen shows live AI as off and who turned it off (name)');
+  const onRes = await call('/api/admin/ai/live', {method: 'POST', cookie: owner, body: {off: false, reason: 'spike handled'}});
+  ok(onRes.status === 200 && onRes.data.live.off === false, 'kill switch: it can be turned back on');
+  ok((await call('/api/coach', {method: 'POST', cookie: plus.cookie, body: {messages: [{role: 'user', content: 'back again'}]}})).status === 429, 'after turning it on, the coach is live again (this learner now meets the normal daily cap, 429)');
+  const aud = await call('/api/admin/audit?pageSize=100', {cookie: owner});
+  const sw = aud.data.items.filter(e => /^ai_live_turned_/.test(e.event));
+  ok(sw.length === 2 && sw.some(e => e.event === 'ai_live_turned_off' && e.meta.reason === 'cost spike today') && sw.some(e => e.event === 'ai_live_turned_on'), 'kill switch: both changes are in the audit log with the reason');
 
   // Prometheus counters
   const m = (await call('/api/metrics', {headers: {Authorization: 'Bearer ' + METRICS}})).text;
