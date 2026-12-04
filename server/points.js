@@ -22,14 +22,19 @@ export const DEFAULT_RULES = Object.freeze({
 export const MANUAL_REASONS = ['correction', 'goodwill', 'data-error', 'other'];
 export const MANUAL_MAX = 10000;
 
-const whole = v => Number.isSafeInteger(v) && v > 0 ? v : null;
-// The rules in force: the defaults, with valid overrides from POINTS_RULES.
+// Limits for POINTS_RULES: points up to 100000 (the table's delta range), at most 100 awards a day per rule.
+export const MAX_RULE_POINTS = 100000, MAX_DAILY_CAP = 100;
+const inRange = (v, max) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= max;
+// The rules in force: the defaults, with valid overrides from POINTS_RULES. An override with any bad or oversized value
+// is ignored as a whole: that rule keeps its default (points and cap together).
 export function rulesFrom(env = process.env) {
   let over = {};
   try { over = env.POINTS_RULES ? JSON.parse(env.POINTS_RULES) : {}; } catch { over = {}; }
   return Object.fromEntries(Object.entries(DEFAULT_RULES).map(([id, r]) => {
-    const o = over && typeof over === 'object' ? over[id] : null;
-    return [id, {points: whole(o?.points) ?? r.points, dailyCap: whole(o?.dailyCap) ?? r.dailyCap}];
+    const o = over && typeof over === 'object' && over[id] && typeof over[id] === 'object' ? over[id] : null;
+    const points = o && 'points' in o ? o.points : r.points, dailyCap = o && 'dailyCap' in o ? o.dailyCap : r.dailyCap;
+    const ok = inRange(points, MAX_RULE_POINTS) && inRange(dailyCap, MAX_DAILY_CAP);
+    return [id, ok ? {points, dailyCap} : {points: r.points, dailyCap: r.dailyCap}];
   }));
 }
 export const pointsLedgerEnabled = (env = process.env) => env.POINTS_LEDGER === 'true';
@@ -92,7 +97,8 @@ export async function adjust(q, {userId, delta, reason, actor, day, now = Date.n
 // Validates a manual change body: a whole delta (not 0, at most MANUAL_MAX either way), a reason from the list, and a
 // 3-200 character note only with 'other'.
 export function manualFrom(body = {}) {
-  const delta = Number(body?.delta);
+  // a real JSON number only: true, [5], "5" and 2.5 are refused
+  const delta = typeof body?.delta === 'number' ? body.delta : NaN;
   if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > MANUAL_MAX) return {error: `Points must be a whole number from -${MANUAL_MAX} to ${MANUAL_MAX}, not 0.`};
   const reason = String(body?.reason ?? '').trim();
   if (!MANUAL_REASONS.includes(reason)) return {error: `Choose a reason: ${MANUAL_REASONS.join(', ')}.`};
@@ -100,6 +106,14 @@ export function manualFrom(body = {}) {
   if (reason !== 'other' && note) return {error: 'A note is only for the reason "other".'};
   if (reason === 'other' && (note.length < 3 || note.length > 200)) return {error: 'With "other", add a note of 3 to 200 characters.'};
   return {delta, reason, ...(reason === 'other' ? {note} : {})};
+}
+
+// For the learner's data export: every points row (rule, points, source, day, time) and the total. The admin id and
+// the reason of a manual row are not the learner's data and stay in the audit log, as for the placement override.
+export async function exportRows(q, userId) {
+  const rows = (await q.query('SELECT rule, delta, source, day, created_at FROM points_ledger WHERE user_id = $1 ORDER BY created_at, id', [userId])).rows
+    .map(r => ({rule: r.rule, delta: Number(r.delta), source: r.rule === 'manual' ? 'manual' : r.source, day: r.day, createdAt: new Date(r.created_at).toISOString()}));
+  return {total: rows.reduce((n, r) => n + r.delta, 0), rows};
 }
 
 // The learner's own summary: balance, today's count per rule with its cap, recent rows (no admin, no reason).

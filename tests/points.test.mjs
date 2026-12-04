@@ -21,6 +21,10 @@ console.log('-- rules');
   ok(d.practice.points === 10 && d.practice.dailyCap === 10 && d.retrieval.points === 2 && d.speaking.points === 15 && d['pronunciation-improved'].points === 20, 'default rules: practice 10 (10 a day), speaking 15 (3), improved pronunciation 20 (2), retrieval 2 (50)');
   const o = Pt.rulesFrom({POINTS_RULES: JSON.stringify({practice: {points: 5, dailyCap: 3}, retrieval: {points: -1, dailyCap: 'x'}, madeUp: {points: 99}})});
   ok(o.practice.points === 5 && o.practice.dailyCap === 3 && o.retrieval.points === 2 && o.retrieval.dailyCap === 50 && !('madeUp' in o) && Pt.rulesFrom({POINTS_RULES: '{bad'}).practice.points === 10, 'POINTS_RULES changes known rules with positive whole numbers only; bad values and unknown rules are ignored');
+  const big = Pt.rulesFrom({POINTS_RULES: JSON.stringify({practice: {points: 1e12, dailyCap: 3}, speaking: {points: 5, dailyCap: 500}, retrieval: {points: '5'}, 'pronunciation-improved': {points: 100000, dailyCap: 100}})});
+  ok(big.practice.points === 10 && big.practice.dailyCap === 10 && big.speaking.points === 15 && big.speaking.dailyCap === 3 && big.retrieval.points === 2 && big['pronunciation-improved'].points === 100000 && big['pronunciation-improved'].dailyCap === 100,
+    'POINTS_RULES: points above 100000, a cap above 100 or a string make that rule keep its default as a whole; the maximums themselves are allowed');
+  ok([true, [5], '5', 2.5, null, {}, 1e5].every(d => Pt.manualFrom({delta: d, reason: 'goodwill'}).error) && Pt.manualFrom({delta: -7, reason: 'correction'}).delta === -7, 'a manual delta must be a real JSON whole number: true, [5], "5", 2.5 are refused');
   ok(Pt.pointsLedgerEnabled({}) === false && Pt.pointsLedgerEnabled(ON) === true, 'POINTS_LEDGER is off by default');
   const stripped = Pt.manualFrom({delta: 3, reason: 'other', note: 'a\u061Cb\u0085c\u2060d\u206Fe\u202Ef\u0007g'}).note;
   ok(stripped === 'a b c d e f g', `the note loses U+061C, C1 controls, U+2060-U+206F, bidi and C0 characters (${JSON.stringify(stripped)})`);
@@ -140,13 +144,63 @@ console.log('-- API');
     ok(auditRows.length === 1 && auditRows[0].actor?.type === 'admin' && auditRows[0].target?.id === uid && auditRows[0].meta.delta === 50 && auditRows[0].meta.before === 12 && auditRows[0].meta.after === 62 && auditRows[0].meta.reason === 'goodwill', 'manual change: the audit row holds who, the learner, the delta, the balance before and after, and the reason');
     const mine = JSON.stringify((await call(on.o, '/api/customer/learning/points', {cookie: A})).data);
     ok(mine.includes('"manual"') && !mine.includes('goodwill') && !mine.includes(auditRows[0]?.actor?.id || 'none'), "the learner sees the manual row's points, not the admin or the reason");
+    const exp = (await call(on.o, '/api/customer/export', {cookie: A})).data;
+    ok(exp.points?.total === 62 && exp.points.rows.length === 3 && exp.points.rows.map(r => r.rule).join() === 'practice,retrieval,manual' && exp.points.rows[2].source === 'manual' && !JSON.stringify(exp.points).includes('goodwill') && !JSON.stringify(exp.points).includes(auditRows[0]?.actor?.id || 'none'), 'the data export holds every points row and the total (62); the manual row has no admin and no reason');
+    ok(JSON.stringify((await call(on.o, '/api/customer/export', {cookie: B})).data.points) === '{"total":0,"rows":[]}', "another learner's export has only their own points (none)");
     await stopServer(on.child);
+
+    // an oversized POINTS_RULES does not break recording or grading
+    const odd = await start({...ON, POINTS_RULES: JSON.stringify({practice: {points: 1e12, dailyCap: 1e6}, retrieval: {points: 999999999}})});
+    const oc = await register(odd.o);
+    const oa = await act(odd.o, oc, {ref: 'story', title: 'Odd rules', words: ['gate']});
+    const og = await call(odd.o, '/api/customer/learning/reviews', {method: 'POST', cookie: oc, body: {word: 'gate', good: true}});
+    ok(oa.status === 201 && oa.data.activity.points[0].points === 10 && og.status === 200 && og.data.points[0].points === 2, `an oversized rule falls back to the default: recordActivity and gradeReview still work (${oa.status}, ${og.status})`);
+    await stopServer(odd.child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}
     await sleep(300);
     await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
   }
 }
+
+console.log('-- parallel (default store, and PostgreSQL when DATABASE_URL is set)');
+async function parallelSuite(label, extraEnv) {
+  const dir = await mkdtemp(join(tmpdir(), 'usam-ptpar-'));
+  const procs = [];
+  const env = {...process.env, NODE_ENV: 'test', REDIS_URL: '', RATE_LIMIT_PREFIX: 'pp' + Date.now(), AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '100000', LEADS_FILE: join(dir, 'l.jsonl'), CUSTOMER_DB_FILE: join(dir, 'db.json'), ACCESS_ENFORCEMENT: 'open', ...ON, POINTS_RULES: JSON.stringify({practice: {points: 10, dailyCap: 3}}), ...extraEnv};
+  try {
+    const port = await freePort();
+    const child = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
+    procs.push(child);
+    const o = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
+    const post = (cookie, body) => fetch(o + '/api/customer/learning/activities', {method: 'POST', headers: {'Content-Type': 'application/json', Cookie: cookie}, body: JSON.stringify(body)}).then(r => r.json());
+    const reg = async () => (await fetch(o + '/api/customer/register', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: 'Par', email: `par-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`, phone: '01000000000', password: 'correct-horse-battery-staple'})})).headers.get('set-cookie').split(';')[0];
+    const total = async cookie => (await (await fetch(o + '/api/customer/learning/points', {headers: {Cookie: cookie}})).json()).points;
+    const A = await reg(), B = await reg();
+    const distinct = await Promise.all([...Array(6)].map((_, i) => post(A, {ref: 'scene-' + i, title: 'Scene ' + i})));
+    const same = await Promise.all([...Array(6)].map(() => post(B, {ref: 'story', title: 'The last train'})));
+    const won = rs => rs.reduce((n, r) => n + (r.activity?.points || []).length, 0);
+    const ta = await total(A), tb = await total(B);
+    ok(distinct.every(r => r.activity) && won(distinct) === 3 && ta.today.practice.count === 3 && ta.balance === 30, `${label}: 6 parallel activities with distinct refs give at most the cap (3) awards (${won(distinct)}, balance ${ta.balance})`);
+    ok(same.every(r => r.activity) && won(same) === 1 && tb.today.practice.count === 1 && tb.balance === 10, `${label}: 6 parallel activities with the same ref give exactly one award (${won(same)})`);
+    await stopServer(child);
+  } finally {
+    for (const p of procs) try { p.kill(); } catch {}
+    await sleep(300);
+    await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+  }
+}
+await parallelSuite('default', {DATABASE_URL: ''});
+if (process.env.DATABASE_URL) {
+  const {default: pg} = await import('pg');
+  const admin = new pg.Client({connectionString: process.env.DATABASE_URL}); await admin.connect();
+  const name = 'usam_points_' + Date.now();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const u = new URL(process.env.DATABASE_URL); u.pathname = '/' + name;
+  try { await parallelSuite('postgres', {DATABASE_URL: u.toString()}); }
+  finally { await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await admin.end(); }
+} else console.log('  (DATABASE_URL not set: the parallel checks also run on PostgreSQL in CI)');
 
 console.log('-- docs');
 {
