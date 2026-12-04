@@ -5,7 +5,7 @@
 import {mkdtemp, rm, access, readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join, extname} from 'node:path';
+import {join, extname, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
 import react from '@vitejs/plugin-react';
@@ -25,7 +25,14 @@ const STUBS = () => {
   window.speechSynthesis.speak = u => window.__spoken.push({text: u.text, rate: u.rate});
   window.speechSynthesis.cancel = () => {};
   window.__recogMade = 0;
-  window.SpeechRecognition = window.webkitSpeechRecognition = class { constructor() { window.__recogMade++; } start() { setTimeout(() => this.onresult?.({results: [[{transcript: 'i think the tree is late'}]]}), 50); } };
+  // window.__recogMode: 'result' (default), 'not-allowed' or 'network' (an error), set by a test before the press
+  window.SpeechRecognition = window.webkitSpeechRecognition = class { constructor() { window.__recogMade++; } start() { setTimeout(() => { const m = window.__recogMode || 'result'; if (m === 'result') this.onresult?.({results: [[{transcript: 'i think the tree is late'}]]}); else this.onerror?.({error: m}); this.onend?.(); }, 400); } };
+};
+// a file under `root`, or null for a path that leaves it ("..", encoded or not)
+const safeFile = (root, urlPath) => {
+  let p; try { p = decodeURIComponent(urlPath); } catch { return null; }
+  const full = resolve(root, '.' + (p === '/' ? '/index.html' : p));
+  return full === root || full.startsWith(root + sep) ? full : null;
 };
 const out = await mkdtemp(join(tmpdir(), 'usam-pron-lab-'));
 const extraDirs = [], extraServers = [];
@@ -34,9 +41,11 @@ try {
   await build({configFile: false, root: fileURLToPath(new URL('./pronunciation-lab-harness/', import.meta.url)), base: './', plugins: [react()], logLevel: 'silent', build: {outDir: out, emptyOutDir: true}});
   const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css'};
   server = createServer(async (req, res) => {
-    const path = req.url === '/' ? '/index.html' : req.url.split('?')[0];
+    const path = req.url.split('?')[0];
     if (path === '/favicon.ico') { res.writeHead(204); res.end(); return; }
-    try { const body = await readFile(join(out, path)); res.writeHead(200, {'Content-Type': TYPES[extname(path)] || 'application/octet-stream'}); res.end(body); } catch { res.writeHead(404); res.end(); }
+    const file = safeFile(out, path);
+    if (!file) { res.writeHead(404); res.end(); return; }
+    try { const body = await readFile(file); res.writeHead(200, {'Content-Type': TYPES[extname(file)] || 'application/octet-stream'}); res.end(body); } catch { res.writeHead(404); res.end(); }
   }).listen(0, '127.0.0.1');
   await new Promise(r => server.once('listening', r));
   const url = `http://127.0.0.1:${server.address().port}/`;
@@ -60,10 +69,13 @@ try {
   const spoken = await page.evaluate(() => window.__spoken.at(-1));
   ok(Math.abs((spoken?.rate ?? 0) - SLOW_RATE) < 1e-6 && spoken?.text === 'I think the train is late.', `Listen slowly reads the target sentence at 0.6 (rate ${spoken?.rate})`);
   ok(await page.evaluate(() => window.__recogMade === 0), 'speech recognition is not started before the press');
-  await page.locator('.pron-lab-record').click();
-  await page.waitForSelector('.pron-lab-stop', {timeout: 5000});
+  ok((await fetch(url + '..%2f..%2fpackage.json')).status === 404 && (await fetch(url + '%2e%2e/%2e%2e/package.json')).status === 404, 'the test server refuses paths that leave its folder');
+  await page.locator('.pron-lab-record').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.pron-lab-record[data-state="recording"]', {timeout: 5000});
+  ok(await page.evaluate(() => document.activeElement?.classList.contains('pron-lab-record')), 'Record turns into Stop on the same button, and keyboard focus stays on it');
   await sleep(1200);
-  await page.locator('.pron-lab-stop').click();
+  await page.keyboard.press('Enter');
   await page.waitForSelector('.pron-lab-play', {timeout: 8000});
   await page.waitForFunction(() => document.querySelector('.pron-lab-wave canvas')?.dataset.drawn === 'true', null, {timeout: 8000}).then(() => ok(true, 'after recording, the waveform is drawn and "Play my recording" appears'), () => ok(false, 'after recording, the waveform is drawn'));
   ok(await noNumbers(page), 'no number or % sign anywhere on the page');
@@ -75,15 +87,35 @@ try {
   const made = await page.evaluate(() => window.__recogMade), resultText = await page.locator('.pron-lab-result').innerText();
   ok(made === 1 && heard.includes('think') && again.trim() === 'train' && resultText.includes(TEXT.disclaimer.en), `after the press: word lists (heard; try again: "train") and the "not a mark" line (made ${made}; heard ${JSON.stringify(heard)}; again ${JSON.stringify(again)})`);
   ok(await noNumbers(page) && errors.length === 0, `still no number on the page, and no page errors (${errors.join('; ') || 'none'})`);
+  // while listening the button is off; a refused permission or no network shows "not available", not "did not catch"
+  for (const mode of ['not-allowed', 'network']) {
+    await page.evaluate(m => { window.__recogMode = m; }, mode);
+    await page.locator('.pron-lab-recognition button').click();
+    const busy = await page.locator('.pron-lab-recognition button').isDisabled() && await page.locator('.pron-lab-listening').count() === 1;
+    await page.waitForSelector('.pron-lab-unavailable', {timeout: 5000});
+    const t = await page.locator('.pron-lab-unavailable').innerText();
+    ok(busy && t.includes(TEXT.recognitionUnavailable.en) && !(await page.locator('.pron-lab-recognition').innerText()).includes(TEXT.noneHeard.en) && !(await page.locator('.pron-lab-recognition button').isDisabled()), `recognition error "${mode}": the button is off while listening, then "not available" (not "did not catch the words")`);
+  }
+  // "Next sentence" during a recording stops it and drops the take
+  await page.locator('.pron-lab-record').click();
+  await page.waitForSelector('.pron-lab-record[data-state="recording"]', {timeout: 5000});
+  await page.locator('.pron-lab-next').click();
+  await sleep(800);
+  ok(await page.locator('.pron-lab-record[data-state="idle"]').count() === 1 && await page.locator('.pron-lab-play').count() === 0 && (await page.locator('.pron-lab-target').innerText()) === 'Three tickets, please.', '"Next sentence" stops a running recording; the next sentence starts clean');
 
   console.log('-- microphone denied');
   const denied = await open(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('denied'), {name: 'NotAllowedError'})); });
   await denied.page.locator('.pron-lab-record').click();
   await denied.page.waitForSelector('.pron-lab-mic', {timeout: 5000});
   const msg = await denied.page.locator('.pron-lab-mic').innerText();
-  ok(msg.includes(TEXT.micDenied.en) && msg.includes(TEXT.micDenied.ar) && await denied.page.locator('.pron-lab-record').isDisabled() && !(await denied.page.locator('button[data-rate="slow"]').isDisabled()), 'a denied microphone: the fallback message in English and Arabic; recording is off, listening still works');
+  ok(msg.includes(TEXT.micDenied.en) && msg.includes(TEXT.micDenied.ar) && !(await denied.page.locator('.pron-lab-record').isDisabled()) && !(await denied.page.locator('button[data-rate="slow"]').isDisabled()), 'a denied microphone: the message (with how to allow it) in English and Arabic; Record stays on for a retry; listening still works');
   await denied.page.locator('button[data-rate="slow"]').click();
   ok(await denied.page.evaluate(() => window.__spoken.length === 1), 'with the microphone denied, slow playback still plays');
+  const busyMic = await open(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('none'), {name: 'NotFoundError'})); });
+  await busyMic.page.locator('.pron-lab-record').click();
+  await busyMic.page.waitForSelector('.pron-lab-mic', {timeout: 5000});
+  const bm = await busyMic.page.locator('.pron-lab-mic').innerText();
+  ok(bm.includes(TEXT.micBusy.en) && bm.includes(TEXT.micBusy.ar) && !bm.includes(TEXT.micDenied.en), 'no microphone (or a busy one): the plain "no microphone found or it is busy" message, not the denied one');
 
   console.log('-- in the app: next to the old Pronunciation page, only with VITE_PRONUNCIATION_LAB=true');
   // the app built twice: without the flag, and with it; each served as static files (the API is not needed here)
@@ -103,8 +135,9 @@ try {
     const s = createServer(async (req, res) => {
       const path = req.url.split('?')[0];
       if (path.startsWith('/api/')) { res.writeHead(404, {'Content-Type': 'application/json'}); res.end('{}'); return; }
-      const file = path === '/' ? '/index.html' : path;
-      try { const body = await readFile(join(dir, file)); res.writeHead(200, {'Content-Type': TYPES[extname(file)] || 'application/octet-stream'}); res.end(body); }
+      const file = safeFile(dir, path);
+      if (!file) { res.writeHead(404); res.end(); return; }
+      try { const body = await readFile(file); res.writeHead(200, {'Content-Type': TYPES[extname(file)] || 'application/octet-stream'}); res.end(body); }
       catch { const body = await readFile(join(dir, 'index.html')); res.writeHead(200, {'Content-Type': 'text/html'}); res.end(body); }
     }).listen(0, '127.0.0.1');
     await new Promise(r => s.once('listening', r));

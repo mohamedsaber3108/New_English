@@ -22,7 +22,7 @@ function drawWave(canvas, samples) {
 export default function PronunciationLab() {
   const [index, setIndex] = useState(0), [mic, setMic] = useState('idle'), [audioUrl, setAudioUrl] = useState(null), [drawn, setDrawn] = useState(false);
   const [recog, setRecog] = useState(null);
-  const recorder = useRef(null), canvas = useRef(null), timer = useRef(null);
+  const recorder = useRef(null), canvas = useRef(null), timer = useRef(null), discard = useRef(false);
   const target = LESSON.targets[index];
   const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const canRecord = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder !== 'undefined';
@@ -41,12 +41,15 @@ export default function PronunciationLab() {
   const record = async () => {
     if (!canRecord) { setMic('unavailable'); return; }
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch { setMic('denied'); return; }
+    // only a refused permission is "denied"; no device, a busy device or any other error is "busy"; both can retry
+    try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); } catch (e) { setMic(e?.name === 'NotAllowedError' ? 'denied' : 'busy'); return; }
     const chunks = [], r = new MediaRecorder(stream);
     recorder.current = r;
+    discard.current = false;
     r.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     r.onstop = async () => {
       stream.getTracks().forEach(t => t.stop());
+      if (discard.current) { setMic('idle'); return; } // stopped by "Next sentence": the take is dropped
       const blob = new Blob(chunks, {type: r.mimeType || 'audio/webm'});
       setAudioUrl(old => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
       setMic('ready');
@@ -66,14 +69,18 @@ export default function PronunciationLab() {
     if (!Recognition) { setRecog({unavailable: true}); return; }
     const r = new Recognition();
     r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
-    r.onresult = e => setRecog(compareWords(target.text, e.results?.[0]?.[0]?.transcript || ''));
-    r.onerror = () => setRecog(compareWords(target.text, ''));
+    let done = false;
+    r.onresult = e => { done = true; setRecog(compareWords(target.text, e.results?.[0]?.[0]?.transcript || '')); };
+    // permission refused or no network: recognition is not available; no speech: "did not catch the words"
+    r.onerror = e => { done = true; setRecog(['not-allowed', 'service-not-allowed', 'network', 'audio-capture'].includes(e?.error) ? {unavailable: true} : compareWords(target.text, '')); };
+    r.onend = () => { if (!done) setRecog(compareWords(target.text, '')); };
     setRecog({listening: true});
-    r.start();
+    try { r.start(); } catch { setRecog({unavailable: true}); }
   };
 
-  const nextSentence = () => setIndex(i => (i + 1) % LESSON.targets.length);
-  const micMessage = mic === 'denied' ? TEXT.micDenied : mic === 'unavailable' || !canRecord ? TEXT.micUnavailable : null;
+  const nextSentence = () => { if (recorder.current?.state === 'recording') { discard.current = true; stop(); } setIndex(i => (i + 1) % LESSON.targets.length); };
+  const micMessage = mic === 'denied' ? TEXT.micDenied : mic === 'busy' ? TEXT.micBusy : mic === 'unavailable' || !canRecord ? TEXT.micUnavailable : null;
+  const recording = mic === 'recording';
   return <section className="pron-lab" aria-labelledby="pron-lab-title">
     <h2 id="pron-lab-title"><Both t={TEXT.title}/></h2>
     <Both as="p" t={TEXT.intro}/>
@@ -87,9 +94,8 @@ export default function PronunciationLab() {
       <div className="pron-lab-actions">
         <button type="button" onClick={() => speak(NORMAL_RATE)} disabled={!canSpeak}><Both t={TEXT.listen}/></button>
         <button type="button" onClick={() => speak(SLOW_RATE)} disabled={!canSpeak} data-rate="slow"><Both t={TEXT.listenSlow}/></button>
-        {mic === 'recording'
-          ? <button type="button" onClick={stop} className="pron-lab-stop"><Both t={TEXT.stop}/></button>
-          : <button type="button" onClick={record} disabled={mic === 'denied' || !canRecord} className="pron-lab-record"><Both t={TEXT.record}/></button>}
+        {/* one toggle button, so keyboard focus stays on it between Record and Stop; it stays enabled after a refusal so the learner can retry */}
+        <button type="button" onClick={recording ? stop : record} disabled={!canRecord} className="pron-lab-record" data-state={recording ? 'recording' : 'idle'} aria-pressed={recording}><Both t={recording ? TEXT.stop : TEXT.record}/></button>
         {audioUrl && <button type="button" onClick={() => new Audio(audioUrl).play().catch(() => {})} className="pron-lab-play"><Both t={TEXT.playMine}/></button>}
       </div>
       {micMessage && <div role="status" className="pron-lab-mic"><Both as="p" t={micMessage}/></div>}
@@ -99,8 +105,9 @@ export default function PronunciationLab() {
         <figcaption><Both t={TEXT.waveform}/></figcaption>
       </figure>
       <div className="pron-lab-recognition">
-        {Recognition ? <><Both as="p" t={TEXT.recognitionNotice}/><button type="button" onClick={tryRecognition}><Both t={TEXT.recognitionStart}/></button></> : <Both as="p" t={TEXT.recognitionUnavailable}/>}
-        {recog?.unavailable && <Both as="p" t={TEXT.recognitionUnavailable}/>}
+        {Recognition ? <><Both as="p" t={TEXT.recognitionNotice}/><button type="button" onClick={tryRecognition} disabled={!!recog?.listening}><Both t={TEXT.recognitionStart}/></button></> : <Both as="p" t={TEXT.recognitionUnavailable}/>}
+        {recog?.listening && <Both as="p" className="pron-lab-listening" t={TEXT.listening}/>}
+        {recog?.unavailable && <div role="status" className="pron-lab-unavailable"><Both as="p" t={TEXT.recognitionUnavailable}/></div>}
         {recog?.heard && <div role="status" className="pron-lab-result">
           {recog.tryAgain.length === 0 ? <Both as="p" t={TEXT.allHeard}/> : recog.heard.length === 0 ? <Both as="p" t={TEXT.noneHeard}/> : null}
           {recog.heard.length > 0 && <><Both as="h4" t={TEXT.heard}/><ul lang="en" dir="ltr">{recog.heard.map(w => <li key={w}>{w}</li>)}</ul></>}

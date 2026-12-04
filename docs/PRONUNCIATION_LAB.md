@@ -18,8 +18,13 @@ words it heard.
 - **Privacy.** The recording stays on the device: it is not uploaded or stored. Speech recognition
   (`SpeechRecognition`, where the browser has it) starts only after the notice and a press on its button, because in
   some browsers (for example Chrome) it sends the voice to the browser maker's speech service.
-- **Microphone denied** (or no recording in the browser): a message in English and Arabic; listening at both speeds
-  still works, so the learner can listen and repeat aloud.
+- **Microphone refused** (`NotAllowedError`): a message that says how to allow it in the browser settings; **no
+  microphone or a busy one** (any other error): a plain message. Both in English and Arabic; the Record button stays
+  on for a retry, and listening at both speeds still works. Record and Stop are one toggle button, so keyboard focus
+  stays on it. "Next sentence" stops a running recording and drops the take.
+- **Speech recognition errors:** a refused permission or no network shows "not available"; no speech shows "did not
+  catch the words". The button is off while the browser listens. Numbers the browser writes as digits ("3 tickets")
+  compare as words ("three").
 - Default taken, owner may change: slow speed 0.6, at most 8 seconds per recording, the lesson sentences.
 
 ## Where it shows
@@ -31,7 +36,7 @@ speech) and in the app built with and without the flag.
 
 ## Learner-facing text (English and Arabic, for the judges)
 
-30 rows.
+32 rows.
 
 | Key | English | Arabic |
 |---|---|---|
@@ -48,10 +53,12 @@ speech) and in the app built with and without the flag.
 | next | Next sentence | الجملة التالية |
 | waveform | The shape of your recording | شكل تسجيلك |
 | noVoice | This browser cannot read the sentence aloud. Read it yourself, slowly. | لا يستطيع هذا المتصفح قراءة الجملة بصوت عالٍ. اقرأها أنت ببطء. |
-| micDenied | The microphone is off for this site, so recording is not possible. You can still listen at normal or slow speed and repeat the sentence aloud. | الميكروفون غير مسموح لهذا الموقع، لذلك لا يمكن التسجيل. ما زال بإمكانك الاستماع بالسرعة العادية أو البطيئة وترديد الجملة بصوت عالٍ. |
+| micDenied | The microphone is blocked for this site, so recording is not possible. Allow it in your browser settings and try again, or keep listening at normal or slow speed and repeat the sentence aloud. | تم منع الميكروفون لهذا الموقع، لذلك لا يمكن التسجيل. يمكنك السماح به من إعدادات المتصفح ثم المحاولة مرة أخرى، أو الاستمرار بالاستماع بالسرعة العادية أو البطيئة وترديد الجملة بصوت عالٍ. |
+| micBusy | No microphone was found, or it is busy. Check it and try again, or keep listening and repeat the sentence aloud. | لم يُعثر على ميكروفون، أو أنه مشغول. تحقّق منه وحاول مرة أخرى، أو استمر بالاستماع وردّد الجملة بصوت عالٍ. |
 | micUnavailable | This browser cannot record. You can still listen and repeat aloud. | لا يستطيع هذا المتصفح التسجيل. ما زال بإمكانك الاستماع والترديد بصوت عالٍ. |
 | privacy | Your recording stays on this device. It is not uploaded or saved. | يبقى تسجيلك على هذا الجهاز، ولا يُرفع ولا يُحفظ. |
-| recognitionNotice | Optional: your browser can try to write down what you said. In some browsers (for example Chrome) this sends your voice to the browser maker’s speech service. Nothing is sent unless you press the button below. | اختياري: يمكن لمتصفحك أن يحاول كتابة ما قلته. في بعض المتصفحات (مثل Chrome) يرسل ذلك صوتك إلى خدمة الكلام لدى الشركة المصنّعة للمتصفح. لا يُرسل شيء إلا إذا ضغطت الزر أدناه. |
+| recognitionNotice | Optional: your browser can try to write down what you said. In Chrome this sends your voice to Google’s speech service; other browsers may use their maker’s service. Nothing is sent unless you press the button below. | اختياري: يمكن لمتصفحك أن يحاول كتابة ما قلته. في Chrome يرسل ذلك صوتك إلى خدمة الكلام لدى Google، وقد تستخدم المتصفحات الأخرى خدمة شركتها. لا يُرسل شيء إلا إذا ضغطت الزر أدناه. |
+| listening | Listening… say the sentence now. | جارٍ الاستماع… قل الجملة الآن. |
 | recognitionStart | Try speech recognition | جرّب التعرّف على الكلام |
 | recognitionUnavailable | Speech recognition is not available in this browser. | التعرّف على الكلام غير متاح في هذا المتصفح. |
 | heard | Words the browser heard | كلمات سمعها المتصفح |
@@ -61,7 +68,7 @@ speech) and in the app built with and without the flag.
 | disclaimer | Speech recognition is a rough guide and makes mistakes, especially with accents. It is not a mark. | التعرّف على الكلام دليل تقريبي ويخطئ، خاصة مع اللهجات المختلفة. وهو ليس تقييمًا. |
 | lesson.title | The “th” sounds | صوتا «th» في الإنجليزية |
 | lesson.focus | Put the tip of your tongue lightly between your teeth for “th”, and let the air pass. | ضع طرف لسانك بخفة بين أسنانك عند نطق «th»، واترك الهواء يمر. |
-| sentence think | I think the train is late. (tip: “think” starts with soft air, not a “t”.) | تبدأ كلمة «think» بهواء خفيف، وليس بحرف «t». |
+| sentence think | I think the train is late. (tip: “think” starts with soft air, not a “t”.) | تبدأ كلمة «think» بصوت يشبه «ث»، وليس «ت». |
 | sentence three | Three tickets, please. (tip: Say “three”, not “tree”.) | قل «three» وليس «tree». |
-| sentence weather | The weather is nice today. (tip: In “the” and “weather” the sound is voiced: your throat hums.) | في «the» و«weather» الصوت مجهور: تشعر باهتزاز في حلقك. |
+| sentence weather | The weather is nice today. (tip: In “the” and “weather” the sound is voiced: your throat hums.) | في «the» و«weather» يشبه الصوت «ذ»: تشعر باهتزاز في حلقك. |
 | sentence thank | Thank you for the help. (tip: Link “thank you” smoothly, without a stop.) | اربط «thank you» بسلاسة، دون توقف. |

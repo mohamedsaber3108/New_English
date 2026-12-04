@@ -16,9 +16,9 @@ export const LESSON = deepFreeze({
   title: T('The “th” sounds', 'صوتا «th» في الإنجليزية'),
   focus: T('Put the tip of your tongue lightly between your teeth for “th”, and let the air pass.', 'ضع طرف لسانك بخفة بين أسنانك عند نطق «th»، واترك الهواء يمر.'),
   targets: [
-    {id: 'think', text: 'I think the train is late.', tip: T('“think” starts with soft air, not a “t”.', 'تبدأ كلمة «think» بهواء خفيف، وليس بحرف «t».')},
+    {id: 'think', text: 'I think the train is late.', tip: T('“think” starts with soft air, not a “t”.', 'تبدأ كلمة «think» بصوت يشبه «ث»، وليس «ت».')},
     {id: 'three', text: 'Three tickets, please.', tip: T('Say “three”, not “tree”.', 'قل «three» وليس «tree».')},
-    {id: 'weather', text: 'The weather is nice today.', tip: T('In “the” and “weather” the sound is voiced: your throat hums.', 'في «the» و«weather» الصوت مجهور: تشعر باهتزاز في حلقك.')},
+    {id: 'weather', text: 'The weather is nice today.', tip: T('In “the” and “weather” the sound is voiced: your throat hums.', 'في «the» و«weather» يشبه الصوت «ذ»: تشعر باهتزاز في حلقك.')},
     {id: 'thank', text: 'Thank you for the help.', tip: T('Link “thank you” smoothly, without a stop.', 'اربط «thank you» بسلاسة، دون توقف.')},
   ],
 });
@@ -39,10 +39,12 @@ export const TEXT = deepFreeze({
   next: T('Next sentence', 'الجملة التالية'),
   waveform: T('The shape of your recording', 'شكل تسجيلك'),
   noVoice: T('This browser cannot read the sentence aloud. Read it yourself, slowly.', 'لا يستطيع هذا المتصفح قراءة الجملة بصوت عالٍ. اقرأها أنت ببطء.'),
-  micDenied: T('The microphone is off for this site, so recording is not possible. You can still listen at normal or slow speed and repeat the sentence aloud.', 'الميكروفون غير مسموح لهذا الموقع، لذلك لا يمكن التسجيل. ما زال بإمكانك الاستماع بالسرعة العادية أو البطيئة وترديد الجملة بصوت عالٍ.'),
+  micDenied: T('The microphone is blocked for this site, so recording is not possible. Allow it in your browser settings and try again, or keep listening at normal or slow speed and repeat the sentence aloud.', 'تم منع الميكروفون لهذا الموقع، لذلك لا يمكن التسجيل. يمكنك السماح به من إعدادات المتصفح ثم المحاولة مرة أخرى، أو الاستمرار بالاستماع بالسرعة العادية أو البطيئة وترديد الجملة بصوت عالٍ.'),
+  micBusy: T('No microphone was found, or it is busy. Check it and try again, or keep listening and repeat the sentence aloud.', 'لم يُعثر على ميكروفون، أو أنه مشغول. تحقّق منه وحاول مرة أخرى، أو استمر بالاستماع وردّد الجملة بصوت عالٍ.'),
   micUnavailable: T('This browser cannot record. You can still listen and repeat aloud.', 'لا يستطيع هذا المتصفح التسجيل. ما زال بإمكانك الاستماع والترديد بصوت عالٍ.'),
   privacy: T('Your recording stays on this device. It is not uploaded or saved.', 'يبقى تسجيلك على هذا الجهاز، ولا يُرفع ولا يُحفظ.'),
-  recognitionNotice: T('Optional: your browser can try to write down what you said. In some browsers (for example Chrome) this sends your voice to the browser maker’s speech service. Nothing is sent unless you press the button below.', 'اختياري: يمكن لمتصفحك أن يحاول كتابة ما قلته. في بعض المتصفحات (مثل Chrome) يرسل ذلك صوتك إلى خدمة الكلام لدى الشركة المصنّعة للمتصفح. لا يُرسل شيء إلا إذا ضغطت الزر أدناه.'),
+  recognitionNotice: T('Optional: your browser can try to write down what you said. In Chrome this sends your voice to Google’s speech service; other browsers may use their maker’s service. Nothing is sent unless you press the button below.', 'اختياري: يمكن لمتصفحك أن يحاول كتابة ما قلته. في Chrome يرسل ذلك صوتك إلى خدمة الكلام لدى Google، وقد تستخدم المتصفحات الأخرى خدمة شركتها. لا يُرسل شيء إلا إذا ضغطت الزر أدناه.'),
+  listening: T('Listening… say the sentence now.', 'جارٍ الاستماع… قل الجملة الآن.'),
   recognitionStart: T('Try speech recognition', 'جرّب التعرّف على الكلام'),
   recognitionUnavailable: T('Speech recognition is not available in this browser.', 'التعرّف على الكلام غير متاح في هذا المتصفح.'),
   heard: T('Words the browser heard', 'كلمات سمعها المتصفح'),
@@ -52,7 +54,10 @@ export const TEXT = deepFreeze({
   disclaimer: T('Speech recognition is a rough guide and makes mistakes, especially with accents. It is not a mark.', 'التعرّف على الكلام دليل تقريبي ويخطئ، خاصة مع اللهجات المختلفة. وهو ليس تقييمًا.'),
 });
 
-const words = t => String(t || '').toLowerCase().replace(/[’']/g, "'").replace(/[^a-z'\s]/g, ' ').split(/\s+/).filter(Boolean);
+// Speech recognition often writes small numbers as digits ("3 tickets"): they compare as words ("three").
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const spellNumbers = t => t.replace(/\b(10|[0-9])\b/g, d => NUMBER_WORDS[Number(d)]);
+const words = t => spellNumbers(String(t || '').toLowerCase()).replace(/[’']/g, "'").replace(/[^a-z'\s]/g, ' ').split(/\s+/).filter(Boolean);
 // Which target words the recognised text contains. Lists only, never a number or a share.
 export function compareWords(target, heardText) {
   const heard = new Set(words(heardText));
