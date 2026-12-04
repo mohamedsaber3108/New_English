@@ -15,6 +15,7 @@ import {createLearning, learnerCard} from './learning.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
+import {exportRows as pointsExport} from './points.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -225,6 +226,7 @@ export function customerRouter() {
       progress: await learning.progress(db, u),
       activities: all,
       reviewCards: await repo.learning.cards(db, u.id),
+      points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       assessments: await repo.learning.assessments(db, u.id),
       orders: await repo.orders.listForUser(db, u.id),
       supportTickets: await repo.tickets.listForUser(db, u.id),

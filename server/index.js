@@ -12,6 +12,7 @@ import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter,requireAnalyticsConsent} from './operations.js';
+import {summary as pointsSummary,pointsLedgerEnabled} from './points.js';
 import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,RATE_LIMIT as PLACEMENT_RATE,limitFrom,INSTRUCTIONS as PLACEMENT_TEXT,fill as fillText} from './placement.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
@@ -108,6 +109,15 @@ async function storePlacement(req,answers,result){
 // for a signed-in learner, in the shape the app and the learner model read). The answer key stays on the server.
 // Rate limited per learner (per address when signed out) with its own key prefix; one stored attempt per learner per
 // RETAKE_DAYS (429 with retryAt, nothing stored). docs/PLACEMENT_V2.md.
+// FEA-11: the learner's own points (balance, today's counts and caps, recent rows without admin or reason), only with
+// POINTS_LEDGER=true (404 for everyone otherwise). Read-only. docs/POINTS.md.
+app.get('/api/customer/learning/points',async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(!pointsLedgerEnabled())return res.status(404).json({error:'Not found.'});
+  let s=null;try{s=await customer.sessionFromRequest(req)}catch{}
+  if(!s)return res.status(401).json({error:'Please sign in.'});
+  try{res.json({points:await pointsSummary(await customer.db(),s.user.id,learnerDay())})}catch(e){log('warn','points summary failed',{error:e.message});res.status(503).json({error:'Points are not available right now.'})}
+});
 app.post('/api/assessment/v2',async(req,res)=>{
   if(!placementV2Enabled())return res.status(404).json({error:'Not found.'});
   let s=null;try{s=await customer.sessionFromRequest(req)}catch{}
