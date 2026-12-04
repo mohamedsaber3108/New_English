@@ -16,3 +16,23 @@ export function shouldShowIntro({page, storage, reducedMotion}) {
 export function markIntroSeen(storage) {
   try { storage?.setItem(INTRO_KEY, 'seen'); } catch {}
 }
+
+// Focus stays inside the intro while it shows (UX review: Tab landed under the overlay).
+// Preferred: make the page under it inert. Fallback when the browser has no `inert`: keep Tab on the only control.
+export const supportsInert = (win = globalThis) => !!win.HTMLElement && 'inert' in win.HTMLElement.prototype;
+
+// Marks every sibling of `el` inert and returns an undo function (safe to call twice).
+// A sibling that was already inert is left alone and stays inert after the undo.
+export function inertSiblings(el) {
+  let changed = [];
+  for (const s of el?.parentElement?.children || []) if (s !== el && !s.inert) { s.inert = true; changed.push(s); }
+  return () => { changed.forEach(s => { s.inert = false; }); changed = []; };
+}
+
+// Fallback focus loop: Tab and Shift+Tab stay on `only`. Returns true when it handled the key.
+export function trapTab(e, only) {
+  if (e.key !== 'Tab' || !only) return false;
+  e.preventDefault();
+  only.focus({preventScroll: true});
+  return true;
+}
