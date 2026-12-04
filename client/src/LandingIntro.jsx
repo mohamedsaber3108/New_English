@@ -4,7 +4,7 @@
 // the intro starts. Skip, Esc or the timer end it; focus moves to the page h1 only if it was still on Skip (UX review).
 import React, {useEffect, useRef, useState} from 'react';
 import './intro.css';
-import {INTRO_MS, markIntroSeen, prefersReducedMotion, shouldShowIntro} from './intro.js';
+import {INTRO_MS, inertSiblings, markIntroSeen, prefersReducedMotion, shouldShowIntro, supportsInert, trapTab} from './intro.js';
 
 const store = () => { try { return window.sessionStorage; } catch { return null; } };
 
@@ -17,26 +17,37 @@ function focusPageHeading() {
 
 export default function LandingIntro() {
   const [show, setShow] = useState(() => shouldShowIntro({page: 'landing', storage: store(), reducedMotion: prefersReducedMotion(window)}));
-  const skipRef = useRef(null);
-  // Ends the intro. Focus moves to the page h1 only when it was still on the Skip button; otherwise the visitor has
-  // already moved on (for example tabbed into the page) and we leave their focus where it is.
+  const skipRef = useRef(null), rootRef = useRef(null), restoreRef = useRef(() => {}), activeRef = useRef(false);
+  // Ends the intro. The page under it stops being inert first, so focus can move there. Focus moves to the page h1
+  // when it is on Skip, or nowhere (body / null, e.g. the browser took it): the visitor never chose a place in the page.
   const finish = () => {
-    const onSkip = document.activeElement === skipRef.current;
+    const a = document.activeElement, toHeading = a === skipRef.current || !a || a === document.body;
+    activeRef.current = false;
+    restoreRef.current();
     setShow(false);
-    if (onSkip) requestAnimationFrame(focusPageHeading);
+    if (toHeading) requestAnimationFrame(focusPageHeading);
   };
   useEffect(() => {
     if (!show) return undefined;
     markIntroSeen(store()); // counted as seen as soon as it starts: leaving mid-intro does not replay it in this visit
-    skipRef.current?.focus({preventScroll: true});
+    activeRef.current = true;
+    // Inert on the page under the intro when the browser has it, and always the Tab loop and focus guards: with every
+    // sibling inert, Skip is the only focusable element, so a plain Tab would leave the document (UX review, FE-10b).
+    if (supportsInert(window)) restoreRef.current = inertSiblings(rootRef.current);
+    const skip = () => skipRef.current, back = () => { if (activeRef.current) skip()?.focus({preventScroll: true}); };
+    back();
     const end = finish;
     const timer = setTimeout(end, INTRO_MS);
-    const onKey = e => { if (e.key === 'Escape') end(); };
+    const onKey = e => { if (e.key === 'Escape') end(); else trapTab(e, skip()); };
+    const onFocusIn = e => { if (rootRef.current && !rootRef.current.contains(e.target)) back(); };
+    const onFocusOut = e => { if (!e.relatedTarget || !rootRef.current?.contains(e.relatedTarget)) setTimeout(back, 0); };
     addEventListener('keydown', onKey);
-    return () => { clearTimeout(timer); removeEventListener('keydown', onKey); };
+    document.addEventListener('focusin', onFocusIn);
+    const s = skip(); s?.addEventListener('focusout', onFocusOut);
+    return () => { activeRef.current = false; clearTimeout(timer); removeEventListener('keydown', onKey); document.removeEventListener('focusin', onFocusIn); s?.removeEventListener('focusout', onFocusOut); restoreRef.current(); };
   }, [show]);
   if (!show) return null;
-  return <div className="m-intro" data-intro="on">
+  return <div className="m-intro" data-intro="on" ref={rootRef}>
     <button type="button" className="m-intro-skip" ref={skipRef} onClick={finish}>تخطي المقدمة</button>
     <div className="m-intro-stage" aria-hidden="true">
       <svg className="m-intro-wave" viewBox="0 0 120 24" focusable="false">{[8, 16, 10, 20, 12, 18, 9, 15, 11].map((h, i) => <rect key={i} x={i * 13 + 2} y={12 - h / 2} width="6" height={h} rx="3"/>)}</svg>
