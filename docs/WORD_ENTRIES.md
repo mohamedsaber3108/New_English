@@ -43,8 +43,17 @@ merges.
 ## Seed
 
 `seedWordEntries()` loads the content sources and the entries in one transaction. It is idempotent (running it again
-adds no row) and safe in parallel (4 seeds at once leave one row per entry and field). Tested on the embedded
-database, and on PostgreSQL in CI.
+adds no row) and safe in parallel (4 seeds at once leave one row per entry and field). On a fresh database an invalid
+entry stops it with 0 rows written. Tested on the embedded database, and on PostgreSQL in CI.
+
+- **The code is the source of truth.** Each seed resets every content source (name, licence, tier, **status**,
+  notice, URL, fetch date) and every entry from the code. A status changed by hand in the database (for example
+  WordNet set to approved) is put back on the next seed; change it in `server/words.js` instead.
+- `updated_at` moves only when a row's content changes; a re-seed of the same content keeps it.
+- `scripts/seed-word-entries.mjs` uses `DATABASE_URL` (PostgreSQL in production) and the embedded database only when
+  it is not set; it loads nothing unless `WORD_ENTRIES=true`.
+- `licenses/wordnet.txt` reaches the server: `scripts/deploy.sh` unpacks `git archive` of the release, and the file is
+  tracked and not export-ignored (tested). It is not copied into `dist/licenses` while the source is not "in use".
 
 ## Not done here
 

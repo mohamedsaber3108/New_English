@@ -28,7 +28,8 @@ export const SYNONYM_SOURCE = 'wordnet';
 
 const AR = /[\u0600-\u06FF]/;
 const text2 = t => t && typeof t.en === 'string' && t.en.trim() && !AR.test(t.en) && typeof t.ar === 'string' && AR.test(t.ar);
-const words = s => s.toLowerCase().replace(/[^a-z\s]/g, ' ');
+// Whole-word match of the lemma (all its words, in order): "result" is in "as a result", not in "results".
+const usesWord = (text, lemma) => new RegExp(`(^|[^a-z])${lemma.toLowerCase().replace(/\s+/g, '\\s+')}([^a-z]|$)`).test(String(text).toLowerCase());
 
 // The source rows of one entry: one per filled field.
 export const sourcesFor = entry => [...OWN_FIELDS.map(field => ({field, sourceId: 'usam-lessons'})), ...(entry.synonyms?.length ? [{field: 'synonyms', sourceId: SYNONYM_SOURCE}] : [])];
@@ -41,8 +42,8 @@ export function validateEntry(e, rows = sourcesFor(e)) {
   if (!LEVELS.includes(e?.cefr)) at('bad CEFR level');
   if (!text2(e?.gloss)) at('gloss needs English and Arabic');
   if (!Array.isArray(e?.synonyms) || !e.synonyms.every(s => typeof s === 'string')) at('synonyms must be a list of words');
-  if (!Array.isArray(e?.collocations) || e.collocations.length < 1 || !e.collocations.every(c => typeof c === 'string' && words(c).includes(e.lemma.split(' ')[0]))) at('collocations must use the word');
-  if (!Array.isArray(e?.examples) || e.examples.length < 1 || !e.examples.every(x => typeof x === 'string' && words(x).includes(e.lemma.split(' ')[0]))) at('examples must use the word');
+  if (!Array.isArray(e?.collocations) || e.collocations.length < 1 || !e.collocations.every(c => typeof c === 'string' && usesWord(c, e.lemma))) at('collocations must use the word');
+  if (!Array.isArray(e?.examples) || e.examples.length < 1 || !e.examples.every(x => typeof x === 'string' && usesWord(x, e.lemma))) at('examples must use the word');
   if (!Array.isArray(e?.mistakes) || e.mistakes.length < 1 || !e.mistakes.every(m => m.wrong && m.right && m.wrong !== m.right && text2(m.why))) at('mistakes need wrong, right and a reason in English and Arabic');
   // every filled field has a source row; every source row names a known source
   for (const f of FIELDS) {
@@ -66,13 +67,17 @@ export async function seedWordEntries(db, entries = WORD_ENTRIES) {
   return db.tx(async q => {
     for (const s of CONTENT_SOURCES) {
       await q.query(`INSERT INTO content_sources (id, name, licence, tier, status, notice, url, fetched_on, note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, licence = EXCLUDED.licence, tier = EXCLUDED.tier, status = EXCLUDED.status, notice = EXCLUDED.notice, url = EXCLUDED.url, fetched_on = EXCLUDED.fetched_on, note = EXCLUDED.note`,
+        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, licence = EXCLUDED.licence, tier = EXCLUDED.tier, status = EXCLUDED.status, notice = EXCLUDED.notice, url = EXCLUDED.url, fetched_on = EXCLUDED.fetched_on, note = EXCLUDED.note,
+          updated_at = CASE WHEN (content_sources.name, content_sources.licence, content_sources.tier, content_sources.status, content_sources.notice, content_sources.url, content_sources.fetched_on, content_sources.note)
+            IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.licence, EXCLUDED.tier, EXCLUDED.status, EXCLUDED.notice, EXCLUDED.url, EXCLUDED.fetched_on, EXCLUDED.note) THEN now() ELSE content_sources.updated_at END`,
         [s.id, s.name, s.licence, s.tier, s.status, s.notice, s.url, s.fetchedOn, s.note]);
     }
     let added = 0;
     for (const e of entries) {
       const r = await q.query(`INSERT INTO word_entries (id, lemma, pos, cefr, gloss_en, gloss_ar, synonyms, collocations, examples, mistakes) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb)
-        ON CONFLICT (lemma) DO UPDATE SET pos = EXCLUDED.pos, cefr = EXCLUDED.cefr, gloss_en = EXCLUDED.gloss_en, gloss_ar = EXCLUDED.gloss_ar, synonyms = EXCLUDED.synonyms, collocations = EXCLUDED.collocations, examples = EXCLUDED.examples, mistakes = EXCLUDED.mistakes
+        ON CONFLICT (lemma) DO UPDATE SET pos = EXCLUDED.pos, cefr = EXCLUDED.cefr, gloss_en = EXCLUDED.gloss_en, gloss_ar = EXCLUDED.gloss_ar, synonyms = EXCLUDED.synonyms, collocations = EXCLUDED.collocations, examples = EXCLUDED.examples, mistakes = EXCLUDED.mistakes,
+          updated_at = CASE WHEN (word_entries.pos, word_entries.cefr, word_entries.gloss_en, word_entries.gloss_ar, word_entries.synonyms, word_entries.collocations, word_entries.examples, word_entries.mistakes)
+            IS DISTINCT FROM (EXCLUDED.pos, EXCLUDED.cefr, EXCLUDED.gloss_en, EXCLUDED.gloss_ar, EXCLUDED.synonyms, EXCLUDED.collocations, EXCLUDED.examples, EXCLUDED.mistakes) THEN now() ELSE word_entries.updated_at END
         RETURNING id, (xmax = 0) AS inserted`,
         [randomUUID(), e.lemma, e.pos, e.cefr, e.gloss.en, e.gloss.ar, JSON.stringify(e.synonyms), JSON.stringify(e.collocations), JSON.stringify(e.examples), JSON.stringify(e.mistakes)]);
       const id = r.rows[0].id;
@@ -97,3 +102,4 @@ export async function entryByLemma(q, lemma) {
 export const storedNotice = async (q, sourceId) => (await q.query('SELECT notice, url, fetched_on FROM content_sources WHERE id = $1', [sourceId])).rows[0] || null;
 
 export const wordEntriesEnabled = (env = process.env) => env.WORD_ENTRIES === 'true';
+export {usesWord};

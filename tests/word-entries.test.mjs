@@ -27,6 +27,12 @@ console.log('-- entries and source rows');
   const withSyn = {...structuredClone(WORD_ENTRIES[1]), synonyms: ['baggage']};
   ok(W.sourcesFor(withSyn).some(r => r.field === 'synonyms' && r.sourceId === 'wordnet') && W.validateEntry(withSyn).some(p => /wordnet, which waits for owner approval/.test(p)), 'schema-ready: a synonym gets a WordNet source row, and is refused while WordNet waits for owner approval');
   ok(Object.isFrozen(W.CONTENT_SOURCES) && W.CONTENT_SOURCES.every(Object.isFrozen), 'the content sources are frozen');
+  ok(W.usesWord('As a result, sales went up.', 'result') && !W.usesWord('Good results matter.', 'result') && W.usesWord('Show your boarding pass.', 'boarding pass') && !W.usesWord('the boarding of passengers', 'boarding pass') && !W.usesWord('Ordering is easy.', 'order'), '"uses the word" matches whole words (all of the lemma), not parts of words');
+  const by = l => WORD_ENTRIES.find(e => e.lemma === l).mistakes[0];
+  ok(by('revenue').wrong === 'our revenue growed' && by('revenue').right === 'our revenue grew' && by('revenue').why.ar === 'الماضي من «grow» هو «grew».'
+    && by('please').wrong === 'Give me a coffee.' && by('please').right === 'Could I have a coffee, please?' && /polite/.test(by('please').why.en) && /مهذب/.test(by('please').why.ar)
+    && by('project').right === 'I worked on a project at a company' && by('project').why.en.includes('At work we usually say “work on a project”')
+    && by('boarding pass').wrong === 'bording pass' && by('boarding pass').right === 'boarding pass', 'the reviewed common mistakes: grew, a polite request, work on a project, a real spelling error');
 }
 
 console.log('-- the WordNet notice');
@@ -55,11 +61,32 @@ async function dbChecks(db, tag) {
   // parallel seeds: still one row per entry and field
   await Promise.all([...Array(4)].map(() => W.seedWordEntries(db)));
   ok(await count('SELECT count(*) AS n FROM word_entries') === WORD_ENTRIES.length && await count('SELECT count(*) AS n FROM word_entry_sources') === WORD_ENTRIES.length * W.OWN_FIELDS.length, t('4 parallel seeds leave exactly one row per entry and per field'));
+  // updated_at moves only when the content changes
+  const iso = v => v instanceof Date ? v.toISOString() : String(v);
+  const at = async lemma => iso((await db.query('SELECT updated_at FROM word_entries WHERE lemma = $1', [lemma])).rows[0].updated_at);
+  const srcAt = async () => iso((await db.query("SELECT updated_at FROM content_sources WHERE id = 'wordnet'")).rows[0].updated_at);
+  const g0 = await at('gate'), s0 = await srcAt();
+  await new Promise(r => setTimeout(r, 20));
+  await W.seedWordEntries(db);
+  const g1 = await at('gate'), s1 = await srcAt();
+  const changed = WORD_ENTRIES.map(e => e.lemma === 'gate' ? {...structuredClone(e), gloss: {en: 'the door at an airport where you board the plane', ar: e.gloss.ar}} : e);
+  await new Promise(r => setTimeout(r, 20));
+  await W.seedWordEntries(db, changed);
+  const g2 = await at('gate'), other = await at('luggage');
+  ok(g1 === g0 && s1 === s0 && g2 !== g1 && Date.parse(g2) > Date.parse(g1), t('a re-seed with the same content keeps updated_at; changed content moves it'));
+  await W.seedWordEntries(db);
+  ok(other === await at('luggage'), t('an unchanged entry keeps its updated_at when another one changes'));
+}
+// an invalid entry stops the seed on a fresh database: nothing at all is written
+async function freshInvalid(db, tag) {
   let refused = false;
-  try { await W.seedWordEntries(db, [{...structuredClone(WORD_ENTRIES[0]), examples: []}]); } catch { refused = true; }
-  ok(refused && await count('SELECT count(*) AS n FROM word_entries') === WORD_ENTRIES.length, t('an invalid entry stops the seed before anything is written'));
+  try { await W.seedWordEntries(db, [...WORD_ENTRIES, {...structuredClone(WORD_ENTRIES[0]), lemma: 'gatex', examples: []}]); } catch { refused = true; }
+  const n = async table => Number((await db.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
+  ok(refused && await n('word_entries') === 0 && await n('word_entry_sources') === 0 && await n('content_sources') === 0, `${tag}: on a fresh database, an invalid entry stops the seed and leaves 0 rows`);
 }
 {
+  const fresh = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  try { await freshInvalid(fresh, 'embedded'); } finally { await fresh.close(); }
   const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
   try { await dbChecks(db, 'embedded'); } finally { await db.close(); }
   // the down file
@@ -78,7 +105,7 @@ if (process.env.DATABASE_URL) {
   await admin.query(`CREATE DATABASE ${name}`);
   const u = new URL(process.env.DATABASE_URL); u.pathname = '/' + name;
   const pgdb = await createDb({databaseUrl: u.toString()});
-  try { await dbChecks(pgdb, 'postgres'); }
+  try { await freshInvalid(pgdb, 'postgres'); await dbChecks(pgdb, 'postgres'); }
   finally { await pgdb.close(); await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await admin.end(); }
 } else console.log('  (DATABASE_URL not set: the database checks also run on PostgreSQL in CI)');
 
@@ -91,6 +118,16 @@ console.log('-- flag, seed script, docs');
     const off = await run({WORD_ENTRIES: ''}), on1 = await run({WORD_ENTRIES: 'true'}), on2 = await run({WORD_ENTRIES: 'true'});
     ok(off.code === 0 && /nothing loaded/.test(off.o) && on1.code === 0 && new RegExp(`${WORD_ENTRIES.length} new`).test(on1.o) && /, 0 new/.test(on2.o), `the seed script loads nothing with the flag off, then ${WORD_ENTRIES.length} entries, then none again`);
   } finally { await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200}); }
+  // the seed script uses the production database: createDb takes DATABASE_URL when no URL is passed
+  const script = await readFile(new URL('../scripts/seed-word-entries.mjs', import.meta.url), 'utf8'), dbIndex = await readFile(new URL('../server/db/index.js', import.meta.url), 'utf8');
+  ok(/createDb\(\{dataDir: pgliteDirFromEnv\(root\)\}\)/.test(script) && !/databaseUrl/.test(script) && /export async function createDb\(\{databaseUrl = process\.env\.DATABASE_URL/.test(dbIndex), 'the seed script reads DATABASE_URL (PostgreSQL in production), else the embedded database');
+  // the deploy ships licenses/: scripts/deploy.sh unpacks `git archive`, and the notice file is tracked and not export-ignored
+  const {execFileSync} = await import('node:child_process');
+  const repo = new URL('..', import.meta.url).pathname;
+  let tracked = '', attr = '';
+  try { tracked = execFileSync('git', ['-C', repo, 'ls-files', 'licenses/wordnet.txt'], {encoding: 'utf8'}).trim(); attr = execFileSync('git', ['-C', repo, 'check-attr', 'export-ignore', '--', 'licenses/wordnet.txt'], {encoding: 'utf8'}); } catch {}
+  const deploy = await readFile(new URL('../scripts/deploy.sh', import.meta.url), 'utf8');
+  ok(/git -C repo archive "\$sha" \| tar -x -C "\$rel"/.test(deploy) && (tracked === '' || tracked === 'licenses/wordnet.txt') && !/export-ignore: set/.test(attr), `the deploy release (git archive) includes licenses/wordnet.txt (tracked: ${tracked || 'not yet committed'}; ${attr.trim() || 'no attributes'})`);
   const doc = await readFile(new URL('../docs/WORD_ENTRIES.md', import.meta.url), 'utf8');
   ok(/WORD_ENTRIES=true/.test(doc) && /015_word_entries/.test(doc) && /owner approval pending/.test(doc) && /Princeton/.test(doc) && /every entry has a source row/i.test(doc) && /no route and no screen/i.test(doc), 'docs/WORD_ENTRIES.md: the flag, the migration, the WordNet status and notice, source rows, no route');
 }
