@@ -165,13 +165,23 @@ const after = [];
   ok(outside === false && inside === true, 'fromUserGesture: false without user activation, true inside a click');
   const mainJsx = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8'), mkt = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
   ok(/const say=\(text,rate=1\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const listen=\(onText,onEnd\)=>\{const R=[^;]*;if\(!R\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const play=\(\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return;/.test(mkt), 'read-aloud, voice typing and the landing demo start only from a user gesture');
+  // every say(...) / listen(...) / play call sits in a click handler, with no await before it in that handler
+  const callers = [...(mainJsx + mkt).matchAll(/onClick=\{(\(\)=>\{?[^}]*?\b(?:say|listen)\(|play\})/g)].length;
+  const afterAwait = /await[^;{}]{0,200}\b(say|listen)\(/.test(mainJsx) || /await[^;{}]{0,200}\bplay\(/.test(mkt);
+  ok(callers >= 8 && !afterAwait, `voice calls are made straight from click handlers (${callers}), never after an await`);
   const speakSites = [...(mainJsx + mkt).matchAll(/speechSynthesis\.speak\(|\br\.start\(\)/g)].length;
   ok(speakSites === 3, `speech starts in exactly the three guarded places (${speakSites})`);
 
   // scan: no optional send outside the gate (with a positive control)
-  const FORBIDDEN = [/\/api\/events/, /sendBeacon/, /fetch\(\s*['"`][^'"`]*\/events/];
+  // any string literal that is the events path or ends in it ('events', '/events', 'api/events', `${base}/events`,
+  // 'events?x'), so a call through any helper (api('events'), customerApi('events'), genericApi('/events')) is caught
+  const EVENTS_PATH = /['"`](?:[^'"`\s]*\/)?events(?:[/?][^'"`]*)?['"`]/;
+  const FORBIDDEN = [/\/api\/events/, /sendBeacon/, /fetch\(\s*['"`][^'"`]*\/events/, EVENTS_PATH];
   const offenders = src => FORBIDDEN.filter(r => r.test(src));
-  ok(offenders("navigator.sendBeacon('/x')").length === 1 && offenders("fetch('/api/events',{})").length === 2 && offenders('const a = 1').length === 0, 'the scan catches a beacon and an events fetch (positive control)');
+  ok(offenders("navigator.sendBeacon('/x')").length === 1 && offenders("fetch('/api/events',{})").length >= 2 && offenders('const a = 1').length === 0, 'the scan catches a beacon and an events fetch (positive control)');
+  const helperCalls = ["api('events',{name:'cta'})", 'customerApi("events","POST",{})', 'genericApi(`/events`,{method:"POST"})', "post(base+'/events')", "x('api/events?x=1')", 'y(`${root}/events`)'];
+  ok(helperCalls.every(s => offenders(s).length >= 1), `the scan catches calls through any helper that reach the events path (${helperCalls.length} forms)`);
+  ok(['data.js: "Dynamic events"', 'options={events}', "'myevents'", "'/eventsx'", 'const events = 1'].every(s => offenders(s).length === 0), 'and does not flag the word "events" in text, a variable named events, or another path');
   const files = (await readdir(new URL('../client/src/', import.meta.url), {recursive: true})).filter(f => /\.(jsx?|mjs)$/.test(f)).map(f => f.split('\\').join('/'));
   const bad = []; for (const f of files) { if (f === 'send.js') continue; if (offenders(await readFile(new URL('../client/src/' + f, import.meta.url), 'utf8')).length) bad.push(f); }
   ok(files.includes('send.js') && bad.length === 0, `no client file except send.js sends events or beacons (${bad.join(', ') || 'none'}; ${files.length} files scanned)`);
@@ -205,8 +215,23 @@ for (const f of after) f(); // the real fetch again, for the server checks below
     ok(await post({}) === 403, 'POST /api/events without X-Consent-Analytics: 403, nothing stored');
     ok(await post({'X-Consent-Analytics': '0'}) === 403 && await post({'X-Consent-Analytics': 'yes'}) === 403, 'any other flag value: 403');
     ok(await post({'X-Consent-Analytics': '1'}) === 202, 'with X-Consent-Analytics: 1 (what the gate sends): 202');
+    // order: no consent is refused before the body is looked at
+    const raw = (headers, body) => fetch(o + '/api/events', {method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, body}).then(r => r.status);
+    ok(await raw({}, JSON.stringify({name: 'not-an-event'})) === 403, 'no consent and a bad event name: 403, not 400 (consent is checked first)');
+    ok(await raw({}, '{broken json') === 403, 'no consent and a malformed body: 403, before the JSON parser could answer 400');
+    ok(await raw({'X-Consent-Analytics': '1'}, '{broken json') === 400, 'with consent and a malformed body: 400 from the parser');
+    ok(await raw({'X-Consent-Analytics': '1'}, JSON.stringify({name: 'not-an-event'})) === 400, 'with consent and a bad event name: 400');
+    // CORS: the server never allows another origin, so the custom header blocks cross-site sends at the preflight
+    const pre = await fetch(o + '/api/events', {method: 'OPTIONS', headers: {Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-consent-analytics'}});
+    const post2 = await fetch(o + '/api/events', {method: 'POST', headers: {Origin: 'https://evil.example', 'Content-Type': 'application/json', 'X-Consent-Analytics': '1'}, body: JSON.stringify({name: 'page_view'})});
+    ok(!pre.headers.get('access-control-allow-origin') && !pre.headers.get('access-control-allow-headers') && !post2.headers.get('access-control-allow-origin'), `CORS: no Access-Control-Allow-Origin on /api/events (preflight ${pre.status}), so a browser on another site cannot send the consent header`);
+    const serverSrc = (await Promise.all(['index.js', 'operations.js', 'customer.js', 'admin.js'].map(f => readFile(new URL('../server/' + f, import.meta.url), 'utf8')))).join('\n');
+    ok(!/(setHeader|header|set)\(\s*['"]Access-Control-Allow|\bcors\(/i.test(serverSrc), 'no CORS middleware and no code that sets an Access-Control-Allow header anywhere in the server');
+    // the only writer of analytics events is this route
+    const all = []; for (const f of (await readdir(new URL('../server/', import.meta.url), {recursive: true})).filter(x => x.endsWith('.js'))) { const t = await readFile(new URL('../server/' + f.split('\\').join('/'), import.meta.url), 'utf8'); if (/analytics\.add\(/.test(t)) all.push(f); }
+    ok(all.join() === 'operations.js' && (await readFile(new URL('../server/operations.js', import.meta.url), 'utf8')).split('analytics.add(').length === 2, `the only analytics.add caller is POST /api/events (${all.join(', ')})`);
     const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
-    ok(/Default taken, owner may change: it is stored only when the\s*\n?\s*\/\/ request says the learner allowed analytics/.test(ops) || /Default taken, owner may change/.test(ops.slice(ops.indexOf("router.post('/events'"), ops.indexOf("router.post('/events'") + 800)), 'the server rule is labelled default taken, owner may change');
+    ok(/every event at POST \/api\/events is optional analytics\. Default taken, owner may change/.test(ops) && /export const requireAnalyticsConsent/.test(ops), 'the server rule is labelled default taken, owner may change');
   } finally { await stopServer(child); await rm(dir, {recursive: true, force: true}); }
 }
 
