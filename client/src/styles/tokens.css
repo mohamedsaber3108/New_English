@@ -1,0 +1,44 @@
+/* USAM design tokens (SHC-1): semantic colour roles in light and dark, and a type scale. Motion tokens are in motion-tokens.css.
+   These values are the ones the screens already used (the legacy names --surface, --text, --muted, --mint, --coral, --teal and
+   --gold in styles.css now point at the roles), so adding them changes no screen. tests/design-tokens.test.mjs checks that.
+   Dark is the default; light applies under :root[data-theme=light], like the legacy variables. Use a role, not a hex value,
+   in new CSS. Roles:
+     surface  the card / panel background          text     body text on a surface
+     muted    secondary text                       accent   links, icons and highlights (the brand green)
+     danger   errors and destructive actions       success  confirmations and "done" states
+     warning  cautions and attention               focus    the keyboard focus ring
+   shortcut: `focus` has the same value in both themes (it is what the admin console already used); pick a light-theme
+   value in a contrast pass, and change it here once. */
+:root {
+  --usam-color-surface: #0d2925;
+  --usam-color-text: #eef6f2;
+  --usam-color-muted: #9cb9b0;
+  --usam-color-accent: #8fd6c2;
+  --usam-color-danger: #efa899;
+  --usam-color-success: #22a687;
+  --usam-color-warning: #e2b953;
+  --usam-color-focus: #8de5b9;
+
+  /* type scale (px), the sizes the screens already use; larger display sizes stay as they are */
+  --usam-text-2xs: 9px;
+  --usam-text-xs: 10px;
+  --usam-text-sm: 11px;
+  --usam-text-base: 12px;
+  --usam-text-md: 13px;
+  --usam-text-lg: 14px;
+  --usam-text-xl: 16px;
+  --usam-text-2xl: 18px;
+  --usam-text-3xl: 20px;
+  --usam-text-4xl: 22px;
+  --usam-text-5xl: 24px;
+}
+:root[data-theme=light] {
+  --usam-color-surface: #fff;
+  --usam-color-text: #0a2c27;
+  --usam-color-muted: #59756c;
+  --usam-color-accent: #087c65;
+  --usam-color-danger: #b55746;
+  --usam-color-success: #0f846d;
+  --usam-color-warning: #b88727;
+  --usam-color-focus: #8de5b9;
+}
