@@ -27,7 +27,7 @@ export const SOURCES = [
     id: 'usam-lessons', name: 'USAM lesson content', kind: 'word lists, example sentences, scenes, exercises, story',
     licence: 'unconfirmed (no outside source is named in the repo)', tier: 'A', tierNote: 'intent, unconfirmed', commercial: 'unconfirmed', redistribution: 'unconfirmed',
     attribution: '', used: 'learning workspace, guided scenes, review cards, starting check',
-    files: ['client/src/data.js', 'server/engine.js', 'client/src/main.jsx', 'server/scenarios/data.js'], packages: [],
+    files: ['client/src/data.js', 'server/engine.js', 'client/src/main.jsx', 'server/scenarios/data.js', 'client/src/pronunciationLab.js'], packages: [],
     source: 'written in this repo (first commit 6c6023a)', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
