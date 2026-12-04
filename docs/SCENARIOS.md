@@ -1,19 +1,30 @@
-# Scenario schema and engine (FEA-12, row 53a)
+# Scenario schema and engine (FEA-12, rows 53a and 53b)
 
 The six practice scenes are data: `server/scenarios/data.js`, in the schema of `server/scenarios/schema.js`, run by
 `server/scenarios/engine.js`. Default taken, owner may change: English owns its own scenario engine; no code is shared
 with another project.
 
-Row 53a adds the schema, the data and the engine, with tests. Nothing uses them yet: `SCENARIO_ENGINE=true` will turn
-them on for `/api/simulation` and `/api/report` in row 53b, together with Simulation inside Practice. Until then the
-app runs as before.
+It is **off by default**. `SCENARIO_ENGINE=true` turns it on:
+
+- `/api/simulation`: guided turns (no live AI, AI switched off, daily cap reached, or an AI error) come from the scene
+  data: the reply is the scene's line for that turn (`reply`, `replyAr`), with the facts it cites (`facts`), the hint
+  by the hint policy (`hint`, `hintAr`) and the scene evaluation (`evaluation`). A live turn gets the scene's fact
+  list in its prompt and must state no other fact; it also returns the evaluation.
+- `/api/report`: the old report plus `evaluation`, the scene `rubric` and the `objective` (English and Arabic).
+- `/api/health` says `scenarioEngine: true`, and the Practice page then lists the six scenes ("Simulations"); a
+  scene opens the simulation. Tested in `tests/e2e/practice-simulation.e2e.mjs`.
+
+Without the flag both routes, the health answer and the Practice page are exactly as before (tested). The app sends
+the new reply both as the last turn and as `text`; the server counts it once.
 
 ## The core rule: no invented facts
 
 The partner states only the facts listed in the scene. Every partner line names the facts it states; `validateScenario()`
 refuses a line that holds a number no cited fact holds, in English or in Arabic, and a fact that no line uses. The
 guided engine says only scene lines (events in order, then follow-ups), so it cannot add a fact. For the live AI
-(row 53b), `allowedFacts()` gives the prompt the scene's fact list, and nothing else. The facts are our own scene
+`allowedFacts()` gives the prompt the scene's fact list, the situation to introduce is the scene's own event line, and
+the prompt says: "Do not state any other time, price, number, name, place or rule; if the learner asks for one you do
+not have, say you will check." A live model can still break a prompt rule; the guided engine cannot. The facts are our own scene
 details for practice; they describe no real airline, hotel or company.
 
 ## Schema
@@ -191,7 +202,8 @@ Success: asksQuestion 2, usesWords 2, minTurns 3. Failure: maxTurnsWithoutSucces
 | interaction | Asked and answered questions | طرح الأسئلة وأجاب عنها |
 | clarity | Gave clear, complete answers | قدّم إجابات واضحة وكاملة |
 
-## Not done here (row 53b)
+## Not done here
 
-- Wiring into `/api/simulation` and `/api/report` behind `SCENARIO_ENGINE` (live AI prompt with `allowedFacts()`).
-- Simulation inside Practice on the learner screen, with an e2e test.
+- The learner screen shows the English reply only; `replyAr`, `hintAr` and the evaluation are in the API for a later
+  screen change.
+- No check of live AI replies against the facts after they are written (the prompt rule only).
