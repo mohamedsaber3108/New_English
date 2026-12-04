@@ -22,7 +22,9 @@ export class AiError extends Error { constructor(message, kind) { super(message)
 let liveOff = null;
 export const setLiveOffCheck = fn => { liveOff = fn; };
 
-export async function chat({messages, temperature = 0.7, feature = 'chat', userId = null}) {
+// `signal` (optional, SHC-6 adapter): aborting it cancels the request in flight and stops the retry. Without it the
+// call is exactly as before (only the per-attempt AI_TIMEOUT_MS).
+export async function chat({messages, temperature = 0.7, feature = 'chat', userId = null, signal}) {
   if (!aiConfigured()) throw new AiError('AI provider not configured', 'not_configured');
   if (liveOff && await liveOff()) { inc('ai_requests_total', {feature, outcome: 'switched_off'}); throw new AiError('Live AI is switched off by an administrator', 'switched_off'); }
   const timeout = Number(process.env.AI_TIMEOUT_MS || 20000), maxTokens = Number(process.env.AI_MAX_TOKENS || 300);
@@ -30,9 +32,10 @@ export async function chat({messages, temperature = 0.7, feature = 'chat', userI
   let last;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await new Promise(r => setTimeout(r, 400));
+    if (signal?.aborted) throw new AiError('AI call cancelled', 'timeout');
     const t0 = Date.now();
     try {
-      const r = await fetch(base() + '/chat/completions', {method: 'POST', headers: {Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json'}, body, signal: AbortSignal.timeout(timeout)});
+      const r = await fetch(base() + '/chat/completions', {method: 'POST', headers: {Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json'}, body, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)});
       let data = {}; try { data = await r.json(); } catch {}
       if (!r.ok) {
         inc('ai_requests_total', {feature, outcome: 'http_' + r.status});
@@ -53,6 +56,7 @@ export async function chat({messages, temperature = 0.7, feature = 'chat', userI
       if (usageSink && userId) { try { await usageSink({userId, route: feature, tokensIn, tokensOut, costMicro}); } catch (e) { log('warn', 'ai usage not recorded', {error: e.message}); } }
       return {text, usage: data.usage || null};
     } catch (e) {
+      if (signal?.aborted) { inc('ai_requests_total', {feature, outcome: 'cancelled'}); throw new AiError('AI call cancelled', 'timeout'); }
       if (e instanceof AiError && e.kind !== 'unavailable' && e.kind !== 'rate_limited') throw e;
       if (!(e instanceof AiError)) { inc('ai_requests_total', {feature, outcome: e.name === 'TimeoutError' ? 'timeout' : 'network'}); last = new AiError('AI provider unreachable', 'unavailable'); }
       else last = e;
