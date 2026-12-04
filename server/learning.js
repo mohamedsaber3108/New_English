@@ -3,6 +3,7 @@
 // records; the browser can no longer set XP, streaks or review state directly.
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
+import {review as fsrsReview, schedulerName} from './fsrs.js';
 
 // ---------------------------------------------------------------- rules (pure)
 export const KINDS = ['simulation', 'coach', 'story', 'writing', 'pronunciation'];
@@ -53,7 +54,18 @@ export function parseActivity(body = {}) {
   return {ref, kind, title, words, clientId, summary: cleanText(body.summary, 400), metrics, skill: SKILL_BY_KIND[kind]};
 }
 
-const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses});
+// FSRS state is carried only when the card has it, so an SM-2 card keeps exactly its old shape.
+const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses,
+  ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty, fsrsState: c.fsrsState, fsrsStep: c.fsrsStep ?? null} : {})});
+// FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
+export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
+// What the learner gets back: with the flag off, a card keeps its old shape even when its row holds FSRS state
+// (from an earlier FSRS run); the state stays in the row. The data export still returns the whole row.
+export const learnerCard = (card, env = process.env) => {
+  if (schedulerName(env) === 'fsrs') return card;
+  const {stability, difficulty, fsrsState, fsrsStep, ...old} = card;
+  return old;
+};
 
 // ---------------------------------------------------------------- services (database)
 // repo: server/db/repo.js; q: db or transaction handle.
@@ -96,7 +108,7 @@ export function createLearning(repo) {
     const latest = await L.latestAssessment(q, user.id);
     const out = {
       xp, streak: streakFrom(days), lastActive: last ? new Date(last).toDateString() : '',
-      evidence, completed, reviews: cards,
+      evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),
     };
     if (latest) Object.assign(out, {level: latest.result.level, skills: latest.result.skills, assessmentDone: true, assessedAt: latest.createdAt});
@@ -128,7 +140,7 @@ export function createLearning(repo) {
     return {...res, progress: await progress(db, user)};
   }
 
-  // Grades one review card with SM-2 and stores the new state.
+  // Grades one review card (SM-2, or FSRS-6 under SCHEDULER=fsrs) and stores the new state.
   async function gradeReview(db, user, body) {
     const word = cleanText(body?.word, 40).toLowerCase();
     if (word.length < 2 || typeof body?.good !== 'boolean') throw Object.assign(Error('Send {word, good: true|false}.'), {status: 400});
@@ -137,11 +149,12 @@ export function createLearning(repo) {
     const card = await db.tx(async t => {
       const current = await L.cardForUpdate(t, user.id, word);
       if (!current) throw Object.assign(Error('This word is not in your review list.'), {status: 404});
-      const next = sm2(current, gradeFromBinary(body.good), now);
-      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true});
+      const next = scheduleReview(current, gradeFromBinary(body.good), now);
+      // An SM-2 step after FSRS state: empty the FSRS columns (stale once SM-2 moves the card); FSRS converts afresh.
+      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true, clearFsrs: Number.isFinite(current.stability) && !Number.isFinite(next.stability)});
       return next;
     });
-    return {card: toCardRow(card), reviews: await L.cards(db, user.id)};
+    return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c))};
   }
 
   async function recordAssessment(db, userId, answers, result) {

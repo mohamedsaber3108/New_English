@@ -49,6 +49,8 @@ ok(uncA.every(s => s.tierNote === 'intent, unconfirmed') && SOURCES.filter(s => 
 const badVerify = [];
 for (const s of SOURCES) {
   if (s.verified === 'unconfirmed') { if (!/unconfirmed/.test(s.licence)) badVerify.push(s.id + ' (licence stated but not confirmed)'); continue; }
+  // a licence confirmed online names the LICENSE URL (checked by a person, not fetched here); a local record must exist
+  if (/^https:\/\/[^\s]+\/LICENSE$/.test(s.verified)) continue;
   if (!(await exists(s.verified))) badVerify.push(s.id + ' (' + s.verified + ' missing)');
 }
 ok(badVerify.length === 0, `each confirmed licence points to a file that exists (${badVerify.join(', ') || 'all found'})`);
@@ -123,6 +125,16 @@ else {
   ok(licenseFiles().length === ATTRIBUTIONS.length && wrong.length === 0, `dist/licenses holds the licence of every credited package, identical to its LICENSE (${licenseFiles().map(f => f.to).join(', ')}; wrong: ${wrong.join(', ') || 'none'})`);
   ok(ATTRIBUTIONS.every(a => distLic.includes(a.license.split('/').pop())), 'every licence link points to a file the build produced');
   ok(/OFL|Open Font License/.test(await readFile(join(ROOT, 'dist/licenses/font-dm-sans.txt'), 'utf8')), 'the shipped font licence is the OFL text');
+}
+// FEA-8: fsrs-6 has no package, so its MIT notice is a file in this repo; once the row is "in use" the build ships it
+// as dist/licenses/fsrs-6.txt and the credit links to it
+{
+  const fsrs = SOURCES.find(s => s.id === 'fsrs-6');
+  const text = await readFile(join(ROOT, fsrs.licenseFile), 'utf8');
+  ok(/^MIT License$/m.test(text) && text.includes('Copyright (c) 2022 Open Spaced Repetition') && text.includes('Permission is hereby granted, free of charge') && text.includes('THE SOFTWARE IS PROVIDED "AS IS"'), 'licenses/fsrs-6.txt holds the full MIT notice with "Copyright (c) 2022 Open Spaced Repetition"');
+  const on = [{...fsrs, status: 'in use'}];
+  ok(JSON.stringify(licenseFiles(on)) === JSON.stringify([{id: 'fsrs-6', from: 'licenses/fsrs-6.txt', to: 'licenses/fsrs-6.txt'}]) && attributions(on)[0].license === '/licenses/fsrs-6.txt', 'with fsrs-6 "in use", the build ships its notice as dist/licenses/fsrs-6.txt and the credit links to it');
+  ok(fsrs.lastVerified === '2026-12-04', 'fsrs-6 was checked on 2026-12-04 (the day the Lead fetched it)');
 }
 const vite = await readFile(join(ROOT, 'vite.config.js'), 'utf8');
 ok(/shipLicenses\(\)/.test(vite) && /licenseFiles/.test(vite), 'vite.config.js copies the licence files at build time');

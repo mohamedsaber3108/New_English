@@ -46,12 +46,17 @@ the owner records an approval its note must say "owner approval pending". The te
 | font-ibm-plex-sans-arabic | IBM Plex Sans Arabic | OFL-1.1 | B | in use | `node_modules/@fontsource/ibm-plex-sans-arabic/LICENSE` |
 | font-manrope | Manrope | OFL-1.1 | B | not used | `node_modules/@fontsource/manrope/LICENSE` |
 | icons-lucide | Lucide icons | ISC (parts MIT, Feather) | B | in use | `node_modules/lucide-react/LICENSE` |
+| fsrs-6 | FSRS-6 formulas and default parameters (Open Spaced Repetition, py-fsrs), our own code in `server/fsrs.js` | MIT | B | not used | https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE |
 | cefr-descriptors | USAM CEFR can-do descriptors (`server/content/cefr-descriptors.js`) | unconfirmed (written by us; owner confirmation pending) | A (intent, unconfirmed) | not used | unconfirmed |
 | coe-cefr-descriptors | CEFR (Council of Europe, 2001; Companion Volume 2020) descriptors, reference only | unconfirmed | C | not used | unconfirmed |
 | staff-content | content entered in the console (curriculum, landing CMS) | unconfirmed | A (intent, unconfirmed) | in use | unconfirmed |
 | ai-replies | AI coach and live scene replies (OpenAI) | unconfirmed | C | runtime | unconfirmed |
 | browser-speech | browser speech voices | unconfirmed | C | runtime | unconfirmed |
 | wordnet | WordNet (PRS row 55) | unconfirmed | C | planned | unconfirmed |
+
+Credit for `fsrs-6`: "FSRS algorithm by Open Spaced Repetition (MIT licence)",
+https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE. The about page shows it once the scheduler is in
+use (`SCHEDULER=fsrs`); while the flag is off the row stays "not used".
 
 ## Unconfirmed (needs the owner)
 

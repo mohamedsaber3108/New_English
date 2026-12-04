@@ -361,7 +361,9 @@ export const audit = {
 
 // ---------------------------------------------------------------- learning records
 const toActivity = r => r && {id: r.id, ref: r.ref, kind: r.kind, title: r.title, skill: r.skill, words: r.words || [], summary: r.summary, metrics: r.metrics || {}, xp: num(r.xp), day: r.day, createdAt: iso(r.created_at)};
-const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed)});
+// FSRS state (migration 013) is added only when the card has it, so an SM-2 card has exactly the shape it always had.
+const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed),
+  ...(r.stability != null && r.difficulty != null ? {stability: Number(r.stability), difficulty: Number(r.difficulty), fsrsState: r.fsrs_state == null ? 2 : Number(r.fsrs_state), fsrsStep: r.fsrs_step == null ? null : Number(r.fsrs_step)} : {})});
 export const learning = {
   // Row lock on the learner: serializes one learner's learning writes (daily caps, card limits stay exact).
   async lockUser(q, userId) { await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]); },
@@ -403,10 +405,27 @@ export const learning = {
   async cardCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0].n); },
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.
-  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
-    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
-      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+  // stability/difficulty (FSRS, migration 013): written when the card carries them; an SM-2 write (no FSRS state) keeps
+  // whatever FSRS state the row already has (it does not name those columns), so switching schedulers never drops data.
+  // A card without FSRS state is written with the original SQL, which names only the SM-2 columns: it works before
+  // migration 013 and after its down script, and never touches stability or difficulty (any FSRS state stays).
+  // clearFsrs: an SM-2 write to a row that holds FSRS state also empties the four FSRS columns, so a later FSRS review
+  // converts the current SM-2 card instead of reusing a stale stability. Only that case names the 013 columns; every
+  // other SM-2 write is the original statement, so it works before migration 013 too.
+  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false, clearFsrs = false} = {}) {
+    const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
+    if (!fs) {
+      const reset = clearFsrs && !onlyIfMissing ? ', stability = NULL, difficulty = NULL, fsrs_state = NULL, fsrs_step = NULL' : '';
+      const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed' + reset}`,
+        [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+      return r.rowCount > 0;
+    }
+    // FSRS state (migration 013): only a card that has it uses the wider statement
+    const st = [1, 2, 3].includes(c.fsrsState) ? c.fsrsState : 2, sp = Number.isInteger(c.fsrsStep) && c.fsrsStep >= 0 ? c.fsrsStep : null;
+    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at, stability, difficulty, fsrs_state, fsrs_step) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, fsrs_state = EXCLUDED.fsrs_state, fsrs_step = EXCLUDED.fsrs_step'}`,
+      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty, st, sp]);
     return r.rowCount > 0;
   },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },

@@ -125,7 +125,7 @@ console.log('-- reads existing rows only (embedded database)');
   } finally { await db.close(); }
 }
 const migrations = await readdir(new URL('../server/db/migrations/', import.meta.url));
-ok(!migrations.some(f => f.startsWith('013')), 'no migration 013 was added');
+ok(!migrations.some(f => /learner|pattern|mistake|coach/.test(f)) && migrations.filter(f => f.startsWith('013')).every(f => f === '013_review_cards_fsrs.sql'), 'the learner model adds no migration (013 is the FSRS card state of FEA-8)');
 
 console.log('-- not wired yet');
 const index = await readFile(new URL('../server/index.js', import.meta.url), 'utf8'), learning = await readFile(new URL('../server/learning.js', import.meta.url), 'utf8');
