@@ -43,9 +43,9 @@ try {
       }
       try { const b = navigator.sendBeacon?.bind(navigator); if (b) navigator.sendBeacon = (...a) => { calls.beacon++; return b(...a); }; } catch {}
     }, [KEY, stored]);
-    const page = await ctx.newPage();
     const seen = [];
-    page.on('request', r => seen.push(r.url()));
+    ctx.on('request', r => seen.push(r.url())); // on the context, so service-worker requests count too
+    const page = await ctx.newPage();
     return {ctx, page, seen};
   };
   const outside = seen => seen.filter(u => !u.startsWith(o + '/') && !/^(data|blob|about):/.test(u));
@@ -62,6 +62,14 @@ try {
     await settle(a.page);
     ok(await banner(a.page).isVisible(), `no choice yet, ${route || 'landing'}: the consent banner shows`);
   }
+  // the workspace and the coach load too (no banner there: it belongs to the public pages), still with no choice made
+  for (const route of ['#home', '#coach']) {
+    await a.page.goto(o + '/' + route);
+    await settle(a.page);
+    ok(await a.page.evaluate(() => document.body.innerText.trim().length > 0), `no choice yet, ${route}: the screen loads`);
+  }
+  await a.page.goto(o + '/#privacy');
+  await settle(a.page);
   ok(outside(a.seen).length === 0, `no choice yet: no request leaves the site's own origin (${a.seen.length} requests; outside: ${outside(a.seen).join(', ') || 'none'})`);
   ok(events(a.seen).length === 0, 'no choice yet: no usage event is sent (/api/events)');
   const c0 = await counts(a.page);
@@ -106,6 +114,31 @@ try {
     ok(!(await banner(b.page).isVisible()), `an older stored value (${old}) still counts: no banner`);
     await b.ctx.close();
   }
+
+  // ---- 5. positive controls: the counters and the outside() filter really see a call when one is made ----
+  const p = await open(null);
+  await p.page.goto(o + '/#pricing');
+  await settle(p.page);
+  const before = await counts(p.page);
+  const made = await p.page.evaluate(() => {
+    const has = {speak: !!window.speechSynthesis, recognition: !!(window.webkitSpeechRecognition || window.SpeechRecognition), beacon: !!navigator.sendBeacon};
+    try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
+    try { new (window.webkitSpeechRecognition || window.SpeechRecognition)(); } catch {}
+    try { navigator.sendBeacon('/api/health', ''); } catch {}
+    return has;
+  });
+  const after = await counts(p.page);
+  ok(before.speak === 0 && after.speak === 1, `control: speechSynthesis.speak is counted (${before.speak} -> ${after.speak}; API present: ${made.speak})`);
+  ok(before.recognition === 0 && after.recognition === 1, `control: new webkitSpeechRecognition() is counted (${before.recognition} -> ${after.recognition}; API present: ${made.recognition})`);
+  ok(before.beacon === 0 && after.beacon === 1, `control: navigator.sendBeacon is counted (${before.beacon} -> ${after.beacon})`);
+  const other = o.replace('127.0.0.1', 'localhost'); // same server, another origin
+  // A fetch() to another origin never reaches the network: the CSP (connect-src 'self') stops it first, a second layer.
+  // So the control is a top-level visit to the other origin, which the context listener must record.
+  const blocked = await p.page.evaluate(u => fetch(u + '/api/health', {mode: 'no-cors'}).then(() => false, () => true), other);
+  ok(blocked, 'a fetch() to another origin is refused by the page CSP (connect-src self)');
+  await p.page.goto(other + '/api/health');
+  ok(outside(p.seen).some(u => u.startsWith(other + '/')), `control: a request to another origin is seen by the check (${outside(p.seen).join(', ') || 'none'})`);
+  await p.ctx.close();
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }
 finally {
   try { await browser?.close(); } catch {}

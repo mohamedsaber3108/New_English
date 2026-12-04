@@ -53,10 +53,50 @@ ok(rows.length === c.PROVIDERS.length, `docs/PRIVACY_RETENTION.md lists as many 
 ok(c.PROVIDERS.every(p => DOC_NAME[p.id] && rows.some(r => DOC_NAME[p.id].test(r))), 'each provider in consent.js has its row in the doc');
 ok(/## Consent purposes/.test(doc) && /hasConsent\('analytics'\)/.test(doc), 'the doc describes the purposes and the hasConsent rule');
 
+// content, not only names: the doc's "Our logs" and "Off when" cells equal the English `doc` text in consent.js
+const cells = Object.fromEntries(section.split('\n').filter(l => /^\| (?!Provider|---)/.test(l)).map(l => { const c = l.split('|').slice(1, -1).map(s => s.trim()); return [c[0], c]; }));
+const header = section.split('\n').find(l => /^\| Provider/.test(l)).split('|').slice(1, -1).map(s => s.trim());
+ok(header.join(',') === 'Provider,When,What is sent,Not sent,Our logs,Off when', `the doc table has the "Our logs" and "Off when" columns (${header.join(', ')})`);
+for (const p of c.PROVIDERS) {
+  const row = Object.entries(cells).find(([name]) => DOC_NAME[p.id].test(name))?.[1] || [];
+  ok(row[4] === p.doc.logs && row[5] === p.doc.off, `${p.id}: the doc's "Our logs" and "Off when" cells match consent.js`);
+}
+// the Arabic cells carry the same key facts
+const FACTS = {
+  openai: {logs: [/أعدادًا فقط/, /بدون نص/], off: [/مفتاح/, /مشرف/]},
+  paymob: {logs: [/رد البوابة كما وصل/, /اسمك وبريدك وهاتفك/, /يُحذف مع حسابك/], off: [/مفاتيح البوابة/, /رابط آمن/]},
+  resend: {logs: [/لا تحفظ نص الرسالة/], off: [/مفتاح/, /المرسل/]},
+  speech: {logs: [/لا شيء/], off: [/زر الصوت/]},
+};
+ok(c.PROVIDERS.every(p => FACTS[p.id] && FACTS[p.id].logs.every(r => r.test(p.logs)) && FACTS[p.id].off.every(r => r.test(p.off))), 'the Arabic "our logs" and "when off" text states the same facts as the doc');
+ok(!/متوقف اليوم/.test(c.PROVIDERS.find(p => p.id === 'paymob').when), 'Paymob is described as "when turned on", not "off today"');
+
+// and the code still does what the claims say
+const src = async f => readFile(new URL('../' + f, import.meta.url), 'utf8');
+const ai = await src('server/ai.js'), ops = await src('server/operations.js'), mig = await src('server/db/migrations/003_money_hardening.sql'), adminJs = await src('server/admin.js'), indexJs = await src('server/index.js'), cust = await src('server/customer.js');
+const logCalls = t => [...t.matchAll(/\blog\(\s*'(?:info|warn|error)'[^;]*/g)].map(m => m[0]);
+ok(logCalls(ai).every(l => !/messages|text|content|body/.test(l)) && /usageSink\(\{userId, route: feature, tokensIn, tokensOut, costMicro\}\)/.test(ai), 'OpenAI: server/ai.js logs no message text and records only counts (tokens, cost)');
+ok(/aiSwitch\.set\(/.test(adminJs) && /aiSwitch\.isOff\(\)/.test(indexJs) && /setLiveOffCheck/.test(ai), 'OpenAI: an administrator can turn live AI off (the ADM-13 switch is checked on the AI routes)');
+ok(/raw_body\s+text NOT NULL/.test(mig) && /includes the customer's billing data/.test(mig), 'Paymob: payment_events keeps the provider reply as received (raw_body, with billing data)');
+ok(/if \(!process\.env\.RESEND_API_KEY \|\| !process\.env\.EMAIL_FROM\) return \{sent: false\}/.test(ops) && logCalls(ops).every(l => !/email|to\b|body|subject/.test(l)), 'Resend: off without RESEND_API_KEY and EMAIL_FROM, and operations.js logs no address or message');
+
+// one number for "180 days": consent.js, the server default and the privacy page agree
+const serverDefault = Number(/ANALYTICS_RETENTION_DAYS \|\| (\d+)/.exec(cust)?.[1]);
+const page = await src('client/src/Customer.jsx');
+const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+ok(c.ANALYTICS_RETENTION_DAYS === serverDefault, `consent.js ANALYTICS_RETENTION_DAYS (${c.ANALYTICS_RETENTION_DAYS}) equals the server default (${serverDefault})`);
+ok(c.PURPOSES.find(p => p.id === 'analytics').text.includes(toAr(serverDefault) + ' يومًا') && page.includes('سجل استخدام الصفحات: ' + toAr(serverDefault) + ' يومًا'), 'the banner text and the privacy page state the same number of days');
+ok(doc.includes('deleted after 180 days') && /client\/src\/consent\.js/.test(doc.slice(doc.indexOf('deleted after 180 days'), doc.indexOf('deleted after 180 days') + 200)), 'the doc sentence about 180 days names consent.js');
+ok(/لا يشمل المدرب والدفع والبريد/.test(c.FEATURES_NOTE) && /Default taken, owner may change/.test(doc), 'the analytics choice is said not to cover the coach, checkout and email (default taken, owner may change)');
+
 // wiring: the banner and the privacy page read the lists, and nothing else writes the key by hand
 const extras = await readFile(new URL('../client/src/PortalExtras.jsx', import.meta.url), 'utf8');
 const marketing = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
 ok(/PURPOSES\.map/.test(extras) && /PROVIDERS\.map/.test(extras), 'the banner and the privacy page render the two lists');
+ok(/addEventListener\('storage'/.test(extras) && /e\.key===CONSENT_KEY/.test(extras), 'a choice made in another tab is picked up (storage event)');
+const bannerSrc = extras.slice(extras.indexOf('export function ConsentBanner'), extras.indexOf('export function ConsentChoices'));
+const bannerButtons = [...bannerSrc.matchAll(/<button([^]*?)>(?:الضروري فقط|السماح بالقياس)<\/button>/g)].map(m => m[1].replace(/\s*onClick=\{\(\)=>saveConsent\((true|false)\)\}/, '').trim());
+ok(bannerButtons.length === 2 && bannerButtons[0] === bannerButtons[1], `the two banner buttons have equal weight (same attributes: ${bannerButtons.join(' | ')})`);
 ok(!/localStorage\.setItem\('usam\.language\.consent'/.test(extras), 'the banner saves through saveConsent, not a raw localStorage write');
 ok(/<ConsentChoices\/>/.test(marketing) && /<DataFlowNotice\/>/.test(marketing) && /<ConsentBanner\/>/.test(marketing), 'the privacy page shows the choices and the data-flow table; the banner stays mounted');
 

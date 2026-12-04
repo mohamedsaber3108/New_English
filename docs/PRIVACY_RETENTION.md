@@ -55,21 +55,31 @@ One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and th
   values (`necessary`, `analytics`, or `{necessary, analytics}`) still read correctly. There is no server-side record.
 - Any code that sends analytics must check `hasConsent('analytics')` first. No stored choice means no. Today the client
   sends no analytics events at all.
-- The learner can change the choice at any time on the privacy page.
-- Nothing leaves the site's own origin before a choice is made: no third-party request, no speech-service call
-  (`tests/e2e/consent.e2e.mjs`). The speech service only starts when the learner presses a voice button.
+- The learner can change the choice at any time on the privacy page. A choice made in another tab is picked up too.
+- The analytics text says events are deleted after 180 days. That number lives once in `client/src/consent.js`
+  (`ANALYTICS_RETENTION_DAYS`, the default of the server setting); `tests/consent.test.mjs` fails if it, the server
+  default in `server/customer.js` or the privacy page text in `client/src/Customer.jsx` disagree.
+- Page loads send nothing out: before a choice, loading the public pages, the workspace (`#home`) and the coach
+  (`#coach`) makes no request to another origin (service-worker requests included), no usage event, no speech-service
+  call and no beacon (`tests/e2e/consent.e2e.mjs`, with positive controls that prove each counter works).
+- The coach, checkout and email send data only when the learner uses them. The coach has its line under the message
+  box and checkout says it moves to Paymob's page (`Customer.jsx`). The email screens (verify, password reset) do not
+  name Resend yet; the privacy page does. **Default taken, owner may change:** the
+  analytics choice does not cover those features; the privacy page says so.
 
 ## Providers
 
 The learner-facing data-flow table on the privacy page comes from `PROVIDERS` in `client/src/consent.js`: when each provider
-runs, what is sent, what is not, what our own logs keep, and when it is off. Keep it and this table in step
-(`tests/consent.test.mjs` checks both name the same providers). The legal wording stays with the owner.
+runs, what is sent, what is not, what our own logs keep, and when it is off. Keep it and this table in step:
+`tests/consent.test.mjs` checks that the "Our logs" and "Off when" cells below equal the `doc` text in `consent.js`, that
+the Arabic cells carry the same key facts, and that the code still does what each claim says. The legal wording stays
+with the owner.
 
-| Provider | When | What is sent | Not sent |
-|---|---|---|---|
-| OpenAI (or the endpoint in `OPENAI_BASE_URL`) | coach and live scenes, only when `OPENAI_API_KEY` is set | message text, level, goal, scene text | name, email, phone, user id |
-| Paymob | checkout, only when all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set (off today) | order reference, amount, and the billing name, email and phone Paymob requires; the card is typed on Paymob's page | card data never reaches this server |
-| Resend | verification and password-reset email, only when `RESEND_API_KEY` is set | the email address and the message | password |
-| The browser's speech service | voice typing and read-aloud (Web Speech API) | the voice, processed by the browser's own provider (in Chrome that is Google); this server never receives audio | - |
+| Provider | When | What is sent | Not sent | Our logs | Off when |
+|---|---|---|---|---|---|
+| OpenAI (or the endpoint in `OPENAI_BASE_URL`) | coach and live scenes, only when `OPENAI_API_KEY` is set | message text, level, goal, scene text | name, email, phone, user id | counts only (requests, tokens, cost) in the metrics and `ai_usage`; no message text | without `OPENAI_API_KEY`, or when an administrator turns live AI off (ADM-13 switch) |
+| Paymob | checkout, only when all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set | order reference, amount, and the billing name, email and phone Paymob requires; the card is typed on Paymob's page | card data never reaches this server | the provider reply as received (`payment_events.raw_body`, it includes the billing data), linked to the order and deleted with the account; logs keep only event and order ids | until all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set |
+| Resend | verification and password-reset email, only when `RESEND_API_KEY` is set | the email address and the message | password | no message text and no address in the logs | without `RESEND_API_KEY` and `EMAIL_FROM` |
+| The browser's speech service | voice typing and read-aloud (Web Speech API) | the voice, processed by the browser's own provider (in Chrome that is Google); this server never receives audio | - | nothing (this server never receives audio) | until the learner presses a voice button |
 
 The coach and the live scene show a line under the message box, in English and Arabic (`lang="ar" dir="rtl"`): messages go to OpenAI, voice uses the browser's speech service, do not share names, phone numbers or passwords.
