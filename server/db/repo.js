@@ -382,7 +382,8 @@ export const learning = {
   async lastActivityAt(q, userId) { return (await q.query("SELECT max(created_at) AS t FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy'", [userId])).rows[0].t; },
   // FEA-10: one session of one learner (null when it is not theirs), and their sessions before it (newest first).
   async activityById(q, userId, id) { return toActivity((await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND id = $2 AND kind <> 'legacy'", [userId, id])).rows[0]) || null; },
-  async activitiesBefore(q, userId, createdAt, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' AND created_at < $2 ORDER BY created_at DESC, id LIMIT $3", [userId, createdAt, limit])).rows.map(toActivity); },
+  // ordered by (created_at, id), so two sessions with the same time are still one before the other
+  async activitiesBefore(q, userId, createdAt, id, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' AND (created_at, id) < ($2::timestamptz, $3) ORDER BY created_at DESC, id DESC LIMIT $4", [userId, createdAt, id, limit])).rows.map(toActivity); },
   async recentActivities(q, userId, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY created_at DESC, id LIMIT $2", [userId, limit])).rows.map(toActivity); },
   async history(q, userId, {page: p, pageSize} = {}) {
     const pg = page(p, pageSize);
