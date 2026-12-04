@@ -87,6 +87,8 @@ export async function adjust(q, {userId, delta, reason, actor, day, now = Date.n
   return {id, before, after: before + delta};
 }
 
+// The note loses control characters (C0, DEL, C1) and invisible or direction characters (U+061C, U+200B-U+200F,
+// U+202A-U+202E, U+2060-U+206F, U+FEFF), the same list as the placement override note.
 // Validates a manual change body: a whole delta (not 0, at most MANUAL_MAX either way), a reason from the list, and a
 // 3-200 character note only with 'other'.
 export function manualFrom(body = {}) {
@@ -94,7 +96,7 @@ export function manualFrom(body = {}) {
   if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > MANUAL_MAX) return {error: `Points must be a whole number from -${MANUAL_MAX} to ${MANUAL_MAX}, not 0.`};
   const reason = String(body?.reason ?? '').trim();
   if (!MANUAL_REASONS.includes(reason)) return {error: `Choose a reason: ${MANUAL_REASONS.join(', ')}.`};
-  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
   if (reason !== 'other' && note) return {error: 'A note is only for the reason "other".'};
   if (reason === 'other' && (note.length < 3 || note.length > 200)) return {error: 'With "other", add a note of 3 to 200 characters.'};
   return {delta, reason, ...(reason === 'other' ? {note} : {})};

@@ -22,6 +22,8 @@ console.log('-- rules');
   const o = Pt.rulesFrom({POINTS_RULES: JSON.stringify({practice: {points: 5, dailyCap: 3}, retrieval: {points: -1, dailyCap: 'x'}, madeUp: {points: 99}})});
   ok(o.practice.points === 5 && o.practice.dailyCap === 3 && o.retrieval.points === 2 && o.retrieval.dailyCap === 50 && !('madeUp' in o) && Pt.rulesFrom({POINTS_RULES: '{bad'}).practice.points === 10, 'POINTS_RULES changes known rules with positive whole numbers only; bad values and unknown rules are ignored');
   ok(Pt.pointsLedgerEnabled({}) === false && Pt.pointsLedgerEnabled(ON) === true, 'POINTS_LEDGER is off by default');
+  const stripped = Pt.manualFrom({delta: 3, reason: 'other', note: 'a\u061Cb\u0085c\u2060d\u206Fe\u202Ef\u0007g'}).note;
+  ok(stripped === 'a b c d e f g', `the note loses U+061C, C1 controls, U+2060-U+206F, bidi and C0 characters (${JSON.stringify(stripped)})`);
   ok(Pt.manualFrom({delta: 50, reason: 'goodwill'}).delta === 50 && Pt.manualFrom({delta: 0, reason: 'goodwill'}).error && Pt.manualFrom({delta: 2.5, reason: 'goodwill'}).error && Pt.manualFrom({delta: 20000, reason: 'goodwill'}).error && Pt.manualFrom({delta: 5, reason: 'because'}).error && Pt.manualFrom({delta: 5, reason: 'goodwill', note: 'x y z'}).error && Pt.manualFrom({delta: 5, reason: 'other'}).error && Pt.manualFrom({delta: -5, reason: 'other', note: 'typo \u202Efix'}).note === 'typo fix',
     'a manual change: a whole delta (not 0, at most 10000), a reason from the list, a note only with "other" (control characters removed)');
 }
