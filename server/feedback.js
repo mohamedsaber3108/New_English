@@ -82,7 +82,12 @@ export function validatePolicy(table = TABLE, levels = LEVEL_POLICY) {
 // Decides the feedback for one learner turn. `patterns`: the pattern ids found in the turn (strings; repeats and
 // unknown ids are allowed and reported). Returns which errors to raise now, in order (at most maxPerTurn), which to keep
 // for later, which to ignore, and the explanation language and tone. Throws on an unknown level.
+// A learner with no level yet (null, undefined or '') gets the A2 policy (default taken, owner may change), and the
+// answer says so (levelFallback). Any other unknown level is a bug and still throws.
+export const FALLBACK_LEVEL = 'A2';
 export function feedbackPolicy(level, patterns = [], {table = TABLE, levels = LEVEL_POLICY} = {}) {
+  const levelFallback = level == null || level === '';
+  if (levelFallback) level = FALLBACK_LEVEL;
   if (!LEVELS.includes(level)) throw new Error(`unknown level "${level}"`);
   const lp = levels[level], row = table[level];
   const ids = [...new Set((Array.isArray(patterns) ? patterns : []).map(String))];
@@ -96,5 +101,5 @@ export function feedbackPolicy(level, patterns = [], {table = TABLE, levels = LE
   const raised = new Set(raise.map(e => e.pattern));
   // the rest are not lost: they go to the summary at the end (DELAY), most important first
   const later = candidates.filter(e => !raised.has(e.pattern)).map(e => ({...e, action: row[e.pattern].timing === 'later' ? e.action : 'DELAY'}));
-  return {level, explain: lp.explain, tone: lp.tone, maxPerTurn: lp.maxPerTurn, raise, later, ignored, unknown};
+  return {level, levelFallback, explain: lp.explain, tone: lp.tone, maxPerTurn: lp.maxPerTurn, raise, later, ignored, unknown};
 }
