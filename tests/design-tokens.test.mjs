@@ -79,8 +79,11 @@ ok(ROLES.every(r => get(dark, 'usam-color-' + r) === GOLD_DARK[r] && get(light, 
 const styles = await read('../client/src/styles.css'), admin = await read('../client/src/admin.css');
 // admin.css has ONE rule that is new since the tokens: the pale focus value on the console's fixed-dark panels (checked below).
 // The "nothing else changed" comparisons use admin.css without it.
-const PANEL_RULE = /\/\* SHC-1 focus ring in the light theme\.[^\n]*\*\/\n\.x-card,\.ad-table-wrap,\.ad-pal\{--usam-color-focus:#8de5b9\}\n/;
-const adminBase = admin.replace(PANEL_RULE, '');
+const PANEL_RULE = /\/\* SHC-1 focus ring in the light theme\.[^\n]*\*\/\n\.x-card,\.ad-table-wrap,\.ad-pal,\.ad-search\{--usam-color-focus:#8de5b9\}\n/;
+// The follow-up rule that lets console controls outrank `.marketing button:focus-visible` (lime ring, 2.9:1 on the light
+// page) and use the focus role. It is new, not a changed value, so it is checked on its own and left out of the comparison.
+const ROLE_WINS_RULE = /\/\* The console sits inside \.marketing[^]*?\*\/\n\.marketing :is\(\.ad-page,\.ad-modal-back\) :is\(button,a\[href\],input,select,textarea\):focus-visible\{outline:2px solid var\(--usam-color-focus, #8de5b9\);outline-offset:2px\}\n/;
+const adminBase = admin.replace(PANEL_RULE, '').replace(ROLE_WINS_RULE, '');
 {
   const first = styles.split('\n').slice(0, 2);
   ok(first[0].includes('/motion-tokens.css') && first[1].includes('/styles/tokens.css') && first.every(l => l.startsWith('@')), 'styles.css loads the motion tokens and then the design tokens first');
@@ -127,6 +130,7 @@ console.log('-- the roles are used');
   ok(ringBefore >= 3 && ringAfter === ringBefore && (adminBase.match(/#8de5b9/g) || []).length - ringAfter === (oldAdmin.match(/#8de5b9/g) || []).length - ringBefore, `admin.css: its ${ringBefore} focus rings use the focus role (with the old colour as the fallback); every other colour in admin.css is still the value it was`);
   const adminDiff = adminBase.split('\n').filter((l, i) => l !== oldAdmin.split('\n')[i]).length, ringLines = oldAdmin.split('\n').filter(l => /outline:\d+px solid #8de5b9/.test(l)).length;
   ok(PANEL_RULE.test(admin) && admin.length > adminBase.length && !/\.ad-page\s*\{[^}]*--usam-color-focus/.test(admin) && !/:root[^{]*\{[^}]*--usam-color-focus:#8de5b9/.test(admin), 'admin.css: the pale focus value is set on the fixed-dark panels (.x-card, .ad-table-wrap, .ad-pal) and NOT on the whole console, because in light mode the page behind the console is light and controls on it need the darker ring');
+  ok(ROLE_WINS_RULE.test(admin), 'admin.css: console controls (inside .ad-page and the step-up dialog) outrank the marketing focus ring and use the focus role');
   ok(adminDiff === ringLines, `admin.css differs from before only on the lines that hold a focus ring (${adminDiff} of ${ringLines})`);
 }
 
