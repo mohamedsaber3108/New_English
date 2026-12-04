@@ -14,9 +14,13 @@ It is **off by default**. `SCENARIO_ENGINE=true` turns it on:
 - `/api/health` says `scenarioEngine: true`, and the Practice page then lists the six scenes under "Simulations" /
   «المحاكاة», with the line "Pick a scene. The partner keeps to the facts of the scene." / «اختر مشهدًا. يلتزم الشريك
   بحقائق المشهد.» (the Arabic in `lang="ar" dir="rtl"`); a scene opens the simulation.
-- The live prompt has one situation line: with the engine on, the scene's turn-2 line; without it, the app's event text. Tested in `tests/e2e/practice-simulation.e2e.mjs`.
+- The live prompt has one situation line: with the engine on, the scene's twist line (`eventTurn`, default 2; the
+  café uses turn 1, "no more tea"); without it, the app's event text. Tested in `tests/e2e/practice-simulation.e2e.mjs`.
 
-Without the flag both routes, the health answer and the Practice page are exactly as before (tested). The app sends
+Without the flag both routes, the health answer and the Practice page are exactly as before, except the investor
+scene's word list (new B2 words: market, revenue, growth, traction, in `client/src/data.js`). `simulationTurn` and
+`reportSession` in `server/engine.js` hold no word of their own; they read the scene's words from that list, so with
+the flag off the investor scene's target words (in the live prompt and the report's `targetWords`) are the new ones. The app sends
 the new reply both as the last turn and as `text`; the server counts it once.
 
 ## The core rule: no invented facts
@@ -46,6 +50,7 @@ details for practice; they describe no real airline, hotel or company.
 | `facts` | the only facts the partner may state (`id`, English, Arabic) |
 | `events` | the partner's lines by learner turn (turn 0 is the opening), each citing its facts |
 | `followUps` | lines after the last event; they state no fact |
+| `eventTurn` | optional: the turn of the scene's twist (default 2), used as the live prompt's situation line |
 | `success` | rules that all must hold: `usesWords` (min different target words), `asksQuestion` (min questions), `minTurns`, `longAnswer` (one answer of min words) |
 | `failure` | `maxTurnsWithoutSuccess` (n turns), `noTargetWords` (no target word after n turns) |
 | `hintPolicy` | the hint (English and Arabic), from turn `afterTurns`, at most `maxHints` times, never once the scene is won |
@@ -204,10 +209,10 @@ Success: asksQuestion 2, usesWords 2, minTurns 3. Failure: maxTurnsWithoutSucces
 
 | Criterion | English | Arabic |
 |---|---|---|
-| task | Reached the goal of the scene | حَقَّقَ هدفَ المشهد |
-| vocabulary | Used the target words | استَخدَمَ الكلماتِ المستهدفة |
+| task | Reached the goal of the scene | حَقَّقَ هدفَ المشهدِ |
+| vocabulary | Used the target words | اِسْتَخْدَمَ الكلماتِ المستهدفةَ |
 | interaction | Asked and answered questions | طَرَحَ الأسئلةَ وأجابَ عنها |
-| clarity | Gave clear, complete answers | قَدَّمَ إجاباتٍ واضحةً وكاملة |
+| clarity | Gave clear, complete answers | قَدَّمَ إجاباتٍ واضحةً وكاملةً |
 
 ## Not done here
 

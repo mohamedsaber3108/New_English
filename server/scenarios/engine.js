@@ -51,6 +51,9 @@ export function guidedTurn(scenarioOrId, learnerTexts = []) {
   return {reply: line, facts, evaluation, hint: hintFor(s, evaluation.turns, evaluation.status), turn: evaluation.turns};
 }
 
+// The turn of the scene's twist (eventTurn, default 2).
+export const eventTurnOf = scenario => scenario.eventTurn ?? 2;
+
 // The only facts the partner may state in a scene, for a live AI prompt (row 53b): listed, never added to.
 export const allowedFacts = scenario => scenario.facts.map(f => f.en);
 

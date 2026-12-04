@@ -34,7 +34,7 @@ export const SCENARIOS = [
     rubric: ['task', 'vocabulary', 'interaction'],
   },
   {
-    id: 'cafe', level: 'A1',
+    id: 'cafe', level: 'A1', eventTurn: 1, // the twist (no more tea) comes at turn 1
     title: T('At the café', 'في المقهى'),
     place: T('The little corner café', 'المقهى الصغير عند الزاوية'),
     objective: T('Order a drink and check the price.', 'اطلب مشروبًا واسأل عن السعر.'),

@@ -8,7 +8,7 @@ import {freePort, stopServer} from './helpers.mjs';
 import {simulationTurn} from '../server/engine.js';
 import {validateScenario, RUBRIC, LEVELS, asciiDigits} from '../server/scenarios/schema.js';
 import {SCENARIOS, scenarioById} from '../server/scenarios/data.js';
-import {evaluate, guidedTurn, partnerLine, hintFor, allowedFacts, scenarioEngineEnabled} from '../server/scenarios/engine.js';
+import {evaluate, guidedTurn, partnerLine, hintFor, allowedFacts, scenarioEngineEnabled, eventTurnOf} from '../server/scenarios/engine.js';
 import {scenarios as CLIENT} from '../client/src/data.js';
 
 let failures = 0;
@@ -43,12 +43,13 @@ console.log('-- converted from client/src/data.js');
 {
   const same = CLIENT.every(c => {
     const s = scenarioById(c.id);
+    if (!s) return false; // a missing scene fails the assertion, it does not throw
     const [learner, partner] = c.roles.split('↔').map(x => x.trim());
     const factNums = new Set(s.facts.flatMap(f => f.en.match(/\d+/g) || []));
-    const eventOk = typeof c.event === 'string' && c.event.length > 10 && s.events.some(e => e.turn === 2) && (c.event.match(/\d+/g) || []).every(d => factNums.has(d));
+    const eventOk = typeof c.event === 'string' && c.event.length > 10 && s.events.some(e => e.turn === eventTurnOf(s)) && (c.event.match(/\d+/g) || []).every(d => factNums.has(d));
     return s && eventOk && s.title.en === c.title && s.level === c.level && s.place.en === c.place && s.objective.en === c.goal && s.vocabulary.map(v => v.word).join() === c.words.join() && s.events[0].line.en === c.opening && s.hintPolicy.hint.en === c.hint && s.roles.learner.en === learner && s.roles.partner.en === partner;
   });
-  ok(CLIENT.length === 6 && same && SCENARIOS.map(s => s.id).join() === CLIENT.map(c => c.id).join(), 'all six scenes match the app\'s list: id, title, level, place, goal, words, opening, hint, roles, and the event (it has a turn-2 line, and its numbers are scene facts)');
+  ok(CLIENT.length === 6 && same && SCENARIOS.map(s => s.id).join() === CLIENT.map(c => c.id).join(), 'all six scenes match the app\'s list: id, title, level, place, goal, words, opening, hint, roles, and the event (it has a twist line at eventTurn, and its numbers are scene facts)');
 }
 
 console.log('-- English and Arabic');
@@ -56,6 +57,10 @@ console.log('-- English and Arabic');
   const texts = SCENARIOS.flatMap(s => [s.title, s.place, s.objective, s.roles.learner, s.roles.partner, s.hintPolicy.hint, ...s.facts, ...s.events.map(e => e.line), ...s.followUps.map(f => f.line)]);
   ok(texts.every(t => t.en && t.ar && AR.test(t.ar) && !AR.test(t.en)) && SCENARIOS.every(s => s.vocabulary.every(v => AR.test(v.ar))), `every scene text has English and Arabic (${texts.length} texts, plus word glosses)`);
   ok(scenarioById('cafe').facts.find(f => f.id === 'menu').ar === 'لدينا قهوة وعصير وماء.' && scenarioById('cafe').facts.find(f => f.id === 'price').ar === 'القهوة الصغيرة بـ 30 جنيهًا مصريًا.' && scenarioById('interview').roles.partner.ar === 'القائم بالمقابلة' && !SCENARIOS.some(s => s.events.some(e => e.line.ar.includes('آسف'))) && scenarioById('investor').vocabulary.map(v => v.word).join() === 'market,revenue,growth,traction', 'scene wording: عذرًا, لدينا, 30 جنيهًا مصريًا, القائم بالمقابلة, B2 words market, revenue, growth');
+  ok(eventTurnOf(scenarioById('cafe')) === 1 && partnerLine(scenarioById('cafe'), 1).line.en.includes('no more tea') && eventTurnOf(scenarioById('airport')) === 2, 'the café twist (no more tea) is its situation line (eventTurn 1); other scenes use turn 2');
+  const badTurn = structuredClone(scenarioById('cafe')); badTurn.eventTurn = 7;
+  ok(validateScenario(badTurn).some(p => /eventTurn/.test(p)), 'an eventTurn with no event is refused');
+  ok(RUBRIC.vocabulary.ar === 'اِسْتَخْدَمَ الكلماتِ المستهدفةَ' && RUBRIC.clarity.ar === 'قَدَّمَ إجاباتٍ واضحةً وكاملةً', 'the rubric lines carry full vowel marks');
   ok(Object.values(RUBRIC).every(t => /[\u064B-\u0652]/.test(t.ar)), 'the Arabic rubric lines carry vowel marks (past tense, not commands)');
   ok(Object.values(RUBRIC).every(t => t.en && AR.test(t.ar)) && SCENARIOS.every(s => LEVELS.includes(s.level)), 'the rubric criteria have English and Arabic');
 }

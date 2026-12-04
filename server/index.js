@@ -23,7 +23,7 @@ import {createBudget} from './aibudget.js';
 import {learnerLanguages} from './languages.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
-import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,scenarioEngineEnabled,SCENARIOS as SCENES} from './scenarios/engine.js';
+import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,eventTurnOf,scenarioEngineEnabled,SCENARIOS as SCENES} from './scenarios/engine.js';
 import {RUBRIC as SCENE_RUBRIC} from './scenarios/schema.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
@@ -154,15 +154,15 @@ const turnsOf=(req,n)=>Array.isArray(req.body?.turns)?req.body.turns.slice(-n).m
 // No invented facts in the live scene: the partner may state only the scene's facts (server/scenarios/data.js).
 const factsRule=s=>{const sc=scenarioEngineEnabled()&&sceneOf(s);if(!sc)return '';return ` Facts you may state in this scene, and no others: ${allowedFacts(sc).join(' ')} Do not state any other time, price, number, name, place or rule; if the learner asks for one you do not have, say you will check.`};
 const sceneOf=s=>SCENES.find(x=>x.id===s.id)||null;
-// one situation line in the live prompt: the scene's turn-2 line with the engine on, the app's event text without it
-const situationOf=s=>{const sc=scenarioEngineEnabled()&&sceneOf(s);return sc?partnerLine(sc,2).line.en.replace(/[.!?]+$/,''):s.event};
+// one situation line in the live prompt: the scene's twist line (eventTurn) with the engine on, the app's event text without it
+const situationOf=s=>{const sc=scenarioEngineEnabled()&&sceneOf(s);return sc?partnerLine(sc,eventTurnOf(sc)).line.en.replace(/[.!?]+$/,''):s.event};
 // the app sends the new reply both as the last user turn and as `text`; count it once
 const learnerTextsOf=(turns,text)=>{const u=turns.filter(t=>t.role==='user').map(t=>t.text);return text.trim()&&u[u.length-1]!==text?[...u,text]:u};
 const guided=(s,turns,text)=>{
   const sc=scenarioEngineEnabled()&&sceneOf(s);
   if(!sc)return simulationTurn(s,turns,text);
   const g=guidedTurn(sc,learnerTextsOf(turns,text));
-  return {reply:g.reply.en,replyAr:g.reply.ar,facts:g.facts,analysis:assessText(text),hint:g.hint?.en||null,hintAr:g.hint?.ar||null,event:g.turn===2,turn:g.turn,evaluation:g.evaluation};
+  return {reply:g.reply.en,replyAr:g.reply.ar,facts:g.facts,analysis:assessText(text),hint:g.hint?.en||null,hintAr:g.hint?.ar||null,event:g.turn===eventTurnOf(sc),turn:g.turn,evaluation:g.evaluation};
 };
 app.post('/api/simulation',paid(),async(req,res)=>{
   const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});

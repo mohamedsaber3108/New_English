@@ -23,10 +23,10 @@ export const FAILURE_RULES = {
 };
 export const RUBRIC = Object.freeze({
   // past tense with vowel marks, so the lines read as "the learner did", not as commands
-  task: {en: 'Reached the goal of the scene', ar: 'حَقَّقَ هدفَ المشهد'},
-  vocabulary: {en: 'Used the target words', ar: 'استَخدَمَ الكلماتِ المستهدفة'},
+  task: {en: 'Reached the goal of the scene', ar: 'حَقَّقَ هدفَ المشهدِ'},
+  vocabulary: {en: 'Used the target words', ar: 'اِسْتَخْدَمَ الكلماتِ المستهدفةَ'},
   interaction: {en: 'Asked and answered questions', ar: 'طَرَحَ الأسئلةَ وأجابَ عنها'},
-  clarity: {en: 'Gave clear, complete answers', ar: 'قَدَّمَ إجاباتٍ واضحةً وكاملة'},
+  clarity: {en: 'Gave clear, complete answers', ar: 'قَدَّمَ إجاباتٍ واضحةً وكاملةً'},
 });
 
 const AR = /[\u0600-\u06FF]/;
@@ -51,6 +51,8 @@ export function validateScenario(s) {
   const lines = [...(Array.isArray(s.events) ? s.events : []), ...(Array.isArray(s.followUps) ? s.followUps.map(f => ({...f, turn: null})) : [])];
   if (!Array.isArray(s.events) || !s.events.length || s.events[0].turn !== 0 || !s.events.every((ev, i) => Number.isInteger(ev.turn) && (i === 0 || ev.turn > s.events[i - 1].turn))) at('events need turn 0 first, then rising turns');
   if (!Array.isArray(s.followUps) || !s.followUps.length) at('followUps need at least one line');
+  // eventTurn: the turn whose line is the scene's twist (the situation the live prompt introduces); default 2
+  if (s.eventTurn !== undefined && !(Array.isArray(s.events) && s.events.some(e => e.turn === s.eventTurn))) at('eventTurn must be the turn of an event');
   for (const l of lines) {
     if (!isText(l.line)) { at(`a line needs English and Arabic (turn ${l.turn})`); continue; }
     const cited = Array.isArray(l.facts) ? l.facts : [];
