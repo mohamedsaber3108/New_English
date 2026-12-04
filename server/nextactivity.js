@@ -78,8 +78,9 @@ const focusFor = (level, model) => {
 
 // The reason code is the largest part of the winning score: 'due-reviews', 'weak-skill', 'error-pattern' or 'goal'
 // (ties in that order).
+// Starts at 0 with weak-skill, so a score with every part 0 is labelled weak-skill, not due-reviews.
 const WHY = [['due', 'due-reviews'], ['skill', 'weak-skill'], ['pattern', 'error-pattern'], ['goal', 'goal']];
-const whyOf = parts => WHY.reduce((best, [k, code]) => parts[k] > best.v ? {v: parts[k], code} : best, {v: -1, code: 'weak-skill'}).code;
+const whyOf = parts => WHY.reduce((best, [k, code]) => parts[k] > best.v ? {v: parts[k], code} : best, {v: 0, code: 'weak-skill'}).code;
 // The kinds that fit in the learner's daily minutes; when none does, the shortest.
 const fitting = (ranked, minutes) => {
   const fit = ranked.filter(r => DURATION[r.kind] <= minutes);
@@ -123,6 +124,10 @@ export function fitNote({planned, minutes, goalDays, hasGoal, minutesSet = true}
   return {en: en.join(' '), ar: ar.join(' ')};
 }
 
+// Calendar days after a Cairo day label (YYYY-MM-DD), counted on the label itself, so a 23- or 25-hour day at a clock
+// change can never repeat or skip a day.
+export const addDays = (label, n) => new Date(Date.parse(label + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
 // Days between two planned reviews when the learner has cards but none is due yet (our estimate).
 export const REVIEW_EVERY_DAYS = 2;
 
@@ -139,18 +144,22 @@ export function weeklyPlan(model, {due = 0, cards = 0, settings = {}, now = Date
   const goalKinds = GOAL_KINDS[s.goal] || [];
   const days = [];
   let lastReview = -Infinity;
+  const today = learnerDay(now);
   for (let d = 0; d < 7; d++) {
     const items = [];
     let left = s.minutes;
     let review = d === 0 ? due > 0 : cards > 0 && d - lastReview >= REVIEW_EVERY_DAYS;
     const blocksTop = ranked[d % ranked.length] === top && DURATION.review + DURATION[top.kind] > s.minutes;
-    if (review && blocksTop && !(d === 0 && reviewFirst)) review = false;
+    // When the day is too short for both, the review and the top activity take turns: the review keeps the day only
+    // if the top activity had the day before (so at 5 minutes a day with cards, review days alternate with it).
+    const topYesterday = d > 0 && days[d - 1].items.some(i => i.kind === top.kind);
+    if (review && blocksTop && !(d === 0 && reviewFirst) && !topYesterday) review = false;
     if (review && left >= DURATION.review) { items.push({kind: 'review', minutes: DURATION.review}); left -= DURATION.review; lastReview = d; }
     for (let j = 0; j < ranked.length && left > 0; j++) {
       const r = ranked[(d + j) % ranked.length];
       if (DURATION[r.kind] <= left && !items.some(i => i.kind === r.kind)) { items.push({kind: r.kind, minutes: DURATION[r.kind], skill: r.skill}); left -= DURATION[r.kind]; }
     }
-    days.push({day: learnerDay(now + d * 86400000), items, minutes: s.minutes - left});
+    days.push({day: addDays(today, d), items, minutes: s.minutes - left});
   }
   const planned = days.reduce((n, d) => n + d.minutes, 0);
   const goalDays = days.filter(d => d.items.some(i => goalKinds.includes(i.kind))).length;
