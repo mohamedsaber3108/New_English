@@ -10,6 +10,11 @@ ships only `client/src/attributions.js`, with the id, name and attribution of ea
 `tests/sources.test.mjs` fails if that file differs from the registry's `attributions()` or if any client file imports
 the registry.
 
+Each credit is shown in Arabic and in English (the English is the licence's own copyright line), with a link to the
+licence text. The build copies each credited package's `LICENSE` byte for byte to `dist/licenses/<id>.txt`
+(`vite.config.js`, `ship-licenses`; the list is `licenseFiles()` in the registry). The test checks the files exist,
+match the packages and are linked.
+
 Rights are decided by a person, not by code. A licence the repo does not confirm is written as **unconfirmed**. Nothing
 here is a guess.
 
