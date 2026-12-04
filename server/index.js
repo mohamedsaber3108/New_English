@@ -12,6 +12,7 @@ import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter,requireAnalyticsConsent} from './operations.js';
+import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,RATE_LIMIT as PLACEMENT_RATE,INSTRUCTIONS as PLACEMENT_TEXT,fill as fillText} from './placement.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
@@ -94,9 +95,35 @@ app.get('/api/assessment',(_req,res)=>res.json({questions:getAssessment()}));
 // (assessment history; the latest result drives the level and skill estimates shown in the app).
 app.post('/api/assessment',async(req,res)=>{
   const answers=req.body?.answers&&typeof req.body.answers==='object'&&!Array.isArray(req.body.answers)?Object.fromEntries(Object.entries(req.body.answers).slice(0,50).map(([k,v])=>[String(k).slice(0,20),Number(v)])):{};
-  const result=gradeAssessment(answers);
-  try{const s=await customer.sessionFromRequest(req);if(s){const row=await customer.learning.recordAssessment(await customer.db(),s.user.id,answers,result);return res.json({...result,stored:true,assessmentId:row.id})}}catch(e){log('warn','assessment not stored',{error:e.message})}
-  res.json({...result,stored:false});
+  res.json(await storePlacement(req,answers,gradeAssessment(answers)));
+});
+async function storePlacement(req,answers,result){
+  try{const s=await customer.sessionFromRequest(req);if(s){const row=await customer.learning.recordAssessment(await customer.db(),s.user.id,answers,result);return {...result,stored:true,assessmentId:row.id}}}catch(e){log('warn','assessment not stored',{error:e.message})}
+  return {...result,stored:false};
+}
+// FEA-5: placement v2 (server/placement.js), only with PLACEMENT_V2=true. Stateless adaptive steps: the client sends
+// every answer so far ({answers, time}); the reply is the next item per unfinished skill, or the graded result (stored
+// for a signed-in learner, in the shape the app and the learner model read). The answer key stays on the server.
+// Rate limited per learner (per address when signed out) with its own key prefix; one stored attempt per learner per
+// RETAKE_DAYS (429 with retryAt, nothing stored). docs/PLACEMENT_V2.md.
+app.post('/api/assessment/v2',async(req,res)=>{
+  if(!placementV2Enabled())return res.status(404).json({error:'Not found.'});
+  let s=null;try{s=await customer.sessionFromRequest(req)}catch{}
+  const rl=await limiter.consume(`${PLACEMENT_RATE.prefix}:${s?'u:'+s.user.id:'ip:'+(req.ip||'local')}`,Number(process.env.PLACEMENT_V2_RATE_LIMIT||PLACEMENT_RATE.limit),PLACEMENT_RATE.windowMs);
+  if(!rl.allowed){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((rl.retryAfterMs||1000)/1000))));return res.status(429).json({error:'Too many requests. Please wait a few minutes and try again.',errorAr:'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'})}
+  const blocked=retryAt=>{res.setHeader('Retry-After',String(Math.max(1,Math.ceil((Date.parse(retryAt)-Date.now())/1000))));return res.status(429).json({error:'retake_too_soon',retryAt,message:fillText(PLACEMENT_TEXT.retake,{date:retryAt.slice(0,10)})})};
+  try{
+    const db=s?await customer.db():null;
+    if(s){const retryAt=await customer.learning.placementV2RetryAt(db,s.user.id,RETAKE_DAYS);if(retryAt)return blocked(retryAt)}
+    const time=TIME_CHOICES.includes(req.body?.time)?req.body.time:'default';
+    const answers=cleanAnswers(req.body?.answers);
+    const step=placementStep(answers,{time});
+    if(!step.done)return res.json(step);
+    if(!s)return res.json({done:true,...step.result,message:step.message,stored:false});
+    const r=await customer.learning.recordPlacementV2(db,s.user.id,answers,step.result,RETAKE_DAYS);
+    if(!r.stored)return blocked(r.retryAt);
+    res.json({done:true,...step.result,message:step.message,stored:true,assessmentId:r.row.id});
+  }catch(e){log('warn','placement v2 failed',{error:e.message});res.status(503).json({error:'The placement test is not available right now.'})}
 });
 app.post('/api/feedback',paid(),(req,res)=>res.json(assessText(String(req.body.text||'').slice(0,2500))));
 app.post('/api/recommendation',paid(),(req,res)=>res.json(nextActivity(req.body.profile||{})));

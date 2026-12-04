@@ -428,6 +428,8 @@ export const learning = {
       [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty, st, sp]);
     return r.rowCount > 0;
   },
+  // FEA-5: the newest completed placement v2 attempt (kind placement, result version 2) after `since` (ISO time).
+  async lastPlacementV2Since(q, userId, since) { const r = (await q.query("SELECT created_at FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2' AND created_at > $2 ORDER BY created_at DESC LIMIT 1", [userId, since])).rows[0]; return r ? iso(r.created_at) : null; },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
   async latestAssessment(q, userId) { const r = (await q.query('SELECT * FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 1', [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
