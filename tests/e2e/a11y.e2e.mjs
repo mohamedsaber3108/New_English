@@ -35,6 +35,7 @@ const PAGES = [
   ['groups', 'groups', 'ar', {title: 'المجموعات | USAM Language'}],
   ['contact', 'contact', 'ar', {title: 'تواصل معنا | USAM Language'}],
   ['account', 'account', 'ar', {title: 'حسابي | USAM Language'}],
+  ['privacy', 'privacy', 'ar', {selector: '.x-dataflow table'}], // SHC-4: consent choices and the data-flow table
   ['home', 'home-dashboard', 'en', {selector: '.page.dashboard'}],
   ['coach', 'coach', 'en', {selector: '.coach-layout'}],
   ['admin', 'admin-signin', 'ar', {title: 'التشغيل | USAM Language', selector: 'input[type=password]'}],
@@ -57,7 +58,7 @@ try {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, bypassCSP: true, reducedMotion: 'reduce'});
   // consent accepted, and the learner profile marked "placement done" so the onboarding overlay does not cover the workspace
   // screens (the coach and the dashboard are scanned themselves, not the overlay)
-  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Axe Tester', level: 'A2', assessmentDone: true})); sessionStorage.setItem('usam.language.intro', 'seen'); } catch {} }); // intro already seen: scan the landing page itself
+  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Axe Tester', level: 'A2', assessmentDone: true})); sessionStorage.setItem('usam.language.intro', 'seen'); } catch {} }); // intro already seen: scan the landing page itself
   const page = await ctx.newPage();
   let total = {critical: 0, serious: 0, moderate: 0, minor: 0}, sawSendButton = false;
   // Runs axe on the current page, prints the baseline line, and fails on a critical violation.
