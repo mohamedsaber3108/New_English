@@ -108,7 +108,13 @@ data export), so it never holds the admin or the reason: those are only in the a
   skill and the reason.
 - A learner with no placement result gets 409. An override does not reset the retake rule.
 
-Tested: role checks (also in `tests/route-permissions.test.mjs`), the reason is required, the audit row is written.
+Tested: role checks (also in `tests/route-permissions.test.mjs`), the fixed reason list (free text refused, a note only
+with `other`, 3 to 200 characters), a fresh step-up (and an expired one refused), and the audit row. The audit list
+in the admin console shows the reason and the note as plain text: the note loses control characters (C0, DEL, C1)
+and invisible or direction characters (U+061C, U+200B-U+200F, U+202A-U+202E, U+2060-U+206F, U+FEFF) on input, the
+list drops them again and escapes the text, and a value cut at 200 characters ends with "..."
+(`client/src/auditText.js`). No CSV export reads audit meta (the exports are learners and orders); the CSV cell
+guard puts an apostrophe before a value that starts with = + - @.
 
 ## Key probing (known limit)
 

@@ -6,6 +6,7 @@ import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutD
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {auditMetaText} from './auditText.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
@@ -436,7 +437,7 @@ function AuditScreen({onAuthLost}) {
     {list.data && <><Table rowKey={r => r.id} rows={list.data.items} columns={[
       {key: 'seq', label: '#', render: r => r.seq || '—'}, {key: 'at', label: 'الوقت', render: r => fmtDate(r.at)}, {key: 'event', label: 'الحدث', ltr: true},
       {key: 'actor', label: 'المنفّذ', ltr: true, render: r => r.actorLabel}, {key: 'target', label: 'الهدف', ltr: true, render: r => r.target ? `${r.target.type}:${String(r.target.id).slice(0, 14)}` : '—'},
-      {key: 'meta', label: 'التفاصيل', render: r => <span className="ad-meta" lang="en" dir="ltr">{r.meta?.reason ? `reason: ${r.meta.reason}` : Object.entries(r.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') || '—'}</span>},
+      {key: 'meta', label: 'التفاصيل', render: r => <bdi className="ad-meta" lang="en" dir="ltr">{auditMetaText(r.meta)}</bdi>},
       {key: 'chained', label: 'مرتبط', render: r => r.chained ? <Badge tone="good">نعم</Badge> : <Badge>قديم</Badge>}]}/><Pager data={list.data} onPage={list.setPage}/></>}
   </div>;
 }
