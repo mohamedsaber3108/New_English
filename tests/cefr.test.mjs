@@ -24,10 +24,21 @@ ok(new Set(DESCRIPTORS.map(d => d.en)).size === DESCRIPTORS.length && new Set(DE
 
 console.log('-- source: own wording, registered');
 const own = SOURCES.find(s => s.id === 'cefr-descriptors'), coe = SOURCES.find(s => s.id === 'coe-cefr-descriptors');
-ok(own && own.tier === 'A' && own.verified === 'docs/CEFR.md' && own.files.includes('server/content/cefr-descriptors.js') && /own work/.test(own.licence), 'server/sources.js registers the descriptors as own work (tier A), confirmed by docs/CEFR.md');
+ok(own && own.tier === 'A' && own.tierNote === 'intent, unconfirmed' && own.verified === 'unconfirmed' && own.note === 'owner confirmation pending' && own.files.includes('server/content/cefr-descriptors.js') && /written by us/.test(own.licence), 'server/sources.js registers the descriptors as written by us, owner confirmation pending (not confirmed by our own doc)');
+let pending = ''; try { loadDescriptors(); } catch (e) { pending = e.message; }
+ok(/owner confirmation pending/.test(pending), 'loadDescriptors() refuses to hand them out until the owner confirms the row (no use before that)');
+const confirmedRow = {...own, verified: 'owner note', note: ''};
+const idx = SOURCES.indexOf(own); SOURCES[idx] = confirmedRow;
+let loaded = null; try { loaded = loadDescriptors(); } finally { SOURCES[idx] = own; }
+ok(Array.isArray(loaded) && loaded.length === 48, 'once the row is confirmed, loadDescriptors() returns all 48');
 ok(coe && coe.tier === 'C' && coe.verified === 'unconfirmed' && /unconfirmed/.test(coe.licence) && coe.status === 'not used', 'the Council of Europe text is listed as unconfirmed, tier C, not used');
 const data = await readFile(new URL('../server/content/cefr-descriptors.js', import.meta.url), 'utf8');
-ok(/OUR OWN WORDING/.test(data) && /not Council of Europe text/.test(data), 'the data file says it is our own wording and not Council of Europe text');
+ok(/WRITTEN BY US/.test(data) && /owner should confirm/.test(data), 'the data file says it is written by us and the owner should confirm it before use');
+// the lines the Reviewer named were rewritten around the platform's own scenes
+const REWRITTEN = {'cefr.listening.c2.1': /travel desk/, 'cefr.spoken-production.c2.1': /job interview/, 'cefr.spoken-production.c1.1': /colleague/, 'cefr.reading.c1.1': /new job/, 'cefr.reading.a2.1': /boarding pass/, 'cefr.spoken-interaction.c2.1': /colleague/, 'cefr.reading.a1.1': /lesson task/, 'cefr.writing.a2.1': /colleague/, 'cefr.writing.c1.1': /job interview/, 'cefr.writing.c2.1': /lesson notes/, 'cefr.mediation.a1.1': /travel desk/, 'cefr.mediation.a2.1': /colleague/};
+ok(Object.entries(REWRITTEN).every(([id, re]) => re.test(DESCRIPTORS.find(d => d.id === id)?.en || '')), `the ${Object.keys(REWRITTEN).length} named lines are set in the platform's scenes (travel desk, job interview, colleague, lesson task)`);
+const byId = id => DESCRIPTORS.find(d => d.id === id);
+ok(byId('cefr.spoken-interaction.c2.1').ar.startsWith('أجاري أي محادثة') && /بسلاسة/.test(byId('cefr.spoken-interaction.c2.1').ar) && /عبارات تملأ الوقت/.test(byId('cefr.strategies.b2.1').ar) && /أنني سأتأخر/.test(byId('cefr.writing.a2.1').ar) && !DESCRIPTORS.some(d => /بطبيعية|كلمات الحشو|أثبت حضوري/.test(d.ar)), 'the Arabic fixes: أجاري أي محادثة, بسلاسة, عبارات تملأ الوقت, أنني سأتأخر');
 // a guard against the best-known Council of Europe self-assessment phrases slipping in
 const COE_PHRASES = ['provided the other person is prepared to repeat', 'enter unprepared into conversation', 'without much obvious searching for expressions', 'appreciating distinctions of style', 'virtually all forms of the written language', 'specific, predictable information', 'so smoothly that other people are hardly aware', 'whether live or broadcast', 'rounding off with an appropriate conclusion', 'high frequency everyday or job-related language'];
 const hit = COE_PHRASES.filter(p => DESCRIPTORS.some(d => d.en.toLowerCase().includes(p)));
@@ -56,8 +67,8 @@ let threw = false; try { loadDescriptors(drop('writing', 'B1')); } catch (e) { t
 ok(threw, 'loadDescriptors() throws on a broken list, so it fails at start');
 
 console.log('-- lookups');
-ok(descriptorsFor('reading', 'B1').length === 1 && descriptorsFor('reading', 'B1')[0].id === 'cefr.reading.b1.1', 'descriptorsFor(reading, B1)');
-ok(SKILL_GROUPS.speaking.join() === 'spoken-interaction,spoken-production' && descriptorsFor('speaking', 'A2').map(d => d.skill).join() === 'spoken-interaction,spoken-production', 'the speaking group returns interaction and production');
+ok(descriptorsFor('reading', 'B1', DESCRIPTORS).length === 1 && descriptorsFor('reading', 'B1', DESCRIPTORS)[0].id === 'cefr.reading.b1.1', 'descriptorsFor(reading, B1)');
+ok(SKILL_GROUPS.speaking.join() === 'spoken-interaction,spoken-production' && descriptorsFor('speaking', 'A2', DESCRIPTORS).map(d => d.skill).join() === 'spoken-interaction,spoken-production', 'the speaking group returns interaction and production');
 
 console.log('-- not wired into a screen yet');
 const clientFiles = (await readdir(new URL('../client/src/', import.meta.url), {recursive: true})).filter(f => /\.(jsx?|mjs)$/.test(f));
@@ -66,7 +77,7 @@ const index = await readFile(new URL('../server/index.js', import.meta.url), 'ut
 ok(users.length === 0 && !/cefr\.js|cefr-descriptors/.test(index), `no client file and no route uses the descriptors yet (${users.join(', ') || 'none'})`);
 
 const doc = await readFile(new URL('../docs/CEFR.md', import.meta.url), 'utf8');
-ok(/own wording/i.test(doc) && /unconfirmed/.test(doc) && SKILLS.every(s => doc.includes('`' + s + '`')) && /validateDescriptors/.test(doc), 'docs/CEFR.md explains the source, the skills and the validator');
+ok(/written by us/i.test(doc) && /owner should confirm the wording before it is used/.test(doc) && /catches only those exact phrases/.test(doc) && /unconfirmed/.test(doc) && SKILLS.every(s => doc.includes('`' + s + '`')) && /validateDescriptors/.test(doc), 'docs/CEFR.md explains the source, the skills and the validator');
 
 if (failures) { console.error(`\nCEFR tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nCEFR tests passed.');

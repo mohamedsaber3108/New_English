@@ -4,19 +4,25 @@
 Arabic. `server/cefr.js` loads and checks them. No screen uses them yet; the learner model (FEA-6) and placement v2
 (FEA-5) are the planned readers.
 
-## Source: our own wording
+## Source: written by us, owner confirmation pending
 
-Every descriptor is **written by USAM for this platform**, as concrete tasks from its own scenes (travel, work, study,
-chat). The data uses the CEFR level names (A1 to C2) and the skill areas the CEFR names, and nothing else from it:
+Every descriptor is **written by us for this platform**, as concrete tasks from its own scenes (a travel desk, a job
+interview, a chat with a colleague, a lesson task). The data uses the CEFR level names (A1 to C2) and the skill areas
+the CEFR names. After the Reviewer flagged lines that echoed the Council of Europe self-assessment grid, those lines
+were rewritten from scratch around these scenes.
 
-- no Council of Europe descriptor is copied, paraphrased line by line or translated;
-- the Council of Europe's terms of use for its descriptor text are **unconfirmed** in this repo, so its text is not
+- The aim is that no Council of Europe descriptor is copied, paraphrased or translated. That is our intent, not a
+  checked fact. **The owner should confirm the wording before it is used.**
+- The test's guard lists 10 well-known Council of Europe phrases. It catches only those exact phrases; it cannot prove
+  that no other wording echoes the grid.
+- The Council of Europe's terms of use for its descriptor text are **unconfirmed** in this repo, so its text is not
   used. It is listed in the source registry as `coe-cefr-descriptors` (tier C, not used, reference only).
 
-The descriptors are registered as `cefr-descriptors` (tier A, own work) in `server/sources.js`; this file is the
-record that confirms it. Each descriptor carries `source: 'usam-own'`, and the validator accepts only a source that maps
-to a registry row whose licence allows the text (tier A confirmed, or tier B with attribution). An unconfirmed or tier C
-source is refused.
+The descriptors are registered as `cefr-descriptors` in `server/sources.js`: tier A as intent, licence and `verified`
+**unconfirmed**, note "owner confirmation pending". This doc does not confirm the row. Each descriptor carries
+`source: 'usam-own'`. The validator accepts only a registered tier A or tier B source (tier C and unknown sources are
+refused), and `loadDescriptors()` refuses to hand the list out while the row is unconfirmed. When the owner confirms,
+set `verified` to the record of that confirmation and clear the note.
 
 Note: own wording describes the same levels as the CEFR, but the descriptors are not an official CEFR mapping and are
 not validated against learners. Results built on them must not be called an official CEFR certificate.
@@ -53,7 +59,8 @@ reading, writing, online interaction, mediation, strategies).
 - `validateDescriptors(list)` returns `{ok, errors}`. It refuses: a malformed or duplicate id, an id that does not match
   its skill and level, an unknown level or skill, missing or wrong-language English or Arabic text, a source the
   registry does not allow, and any skill and level pair with no descriptor (8 skills x 6 levels = 48 at least).
-- `loadDescriptors()` returns the list or throws, so a broken data file fails at start.
+- `loadDescriptors()` returns the list or throws: when the data is broken (it fails at start), and while the source row
+  says "owner confirmation pending".
 - `descriptorsFor(skill, level)` returns the descriptors of one skill, or of the `speaking` group, at one level.
 
 Tests: `tests/cefr.test.mjs`.

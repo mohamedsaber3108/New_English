@@ -12,10 +12,13 @@ const ID = /^cefr\.([a-z-]+)\.(a1|a2|b1|b2|c1|c2)\.(\d+)$/;
 const ARABIC = /[\u0600-\u06FF]/;
 const LATIN = /[A-Za-z]/;
 
-// A descriptor's source must be a row of the source registry whose licence lets us use the text: our own wording
-// (tier A, confirmed), or a tier B row with attribution. Unconfirmed or tier C sources are refused.
+// A descriptor's source must be a row of the source registry of tier A (own work) or tier B with attribution; tier C
+// and unknown sources are refused by the validator. Before USE, the row must also be confirmed by the owner:
+// loadDescriptors() refuses while the row is still unconfirmed ("owner confirmation pending").
 export const SOURCE_IDS = {'usam-own': 'cefr-descriptors'};
-const sourceAllowed = s => { const row = SOURCES.find(r => r.id === SOURCE_IDS[s]); return !!row && row.verified !== 'unconfirmed' && (row.tier === 'A' || (row.tier === 'B' && row.attribution)); };
+const rowOf = s => SOURCES.find(r => r.id === SOURCE_IDS[s]);
+const sourceAllowed = s => { const row = rowOf(s); return !!row && (row.tier === 'A' || (row.tier === 'B' && row.attribution)); };
+export const sourceConfirmed = list => list.every(d => { const row = rowOf(d.source); return !!row && row.verified !== 'unconfirmed'; });
 
 export function validateDescriptors(list) {
   const errors = [];
@@ -40,12 +43,15 @@ export function validateDescriptors(list) {
   return {ok: errors.length === 0, errors};
 }
 
-// Returns the checked list, or throws when it is not valid (so a broken data file fails at start, not in a screen).
+// Returns the checked list, or throws when it is not valid (so a broken data file fails at start, not in a screen),
+// or when its source still waits for the owner's confirmation (the text must not be used before that).
 export function loadDescriptors(list = DESCRIPTORS) {
   const r = validateDescriptors(list);
   if (!r.ok) throw new Error('CEFR descriptors are not valid: ' + r.errors.slice(0, 5).join('; '));
+  if (!sourceConfirmed(list)) throw new Error('CEFR descriptors: owner confirmation pending (server/sources.js cefr-descriptors)');
   return list;
 }
 
-// The descriptors of one skill (or skill group, such as 'speaking') at one level.
+// The descriptors of one skill (or skill group, such as 'speaking') at one level. Without a list it loads (and so
+// needs the owner's confirmation first).
 export const descriptorsFor = (skill, level, list = loadDescriptors()) => { const skills = SKILL_GROUPS[skill] || [skill]; return list.filter(d => skills.includes(d.skill) && d.level === level); };

@@ -88,10 +88,10 @@ export const SOURCES = [
   },
   {
     id: 'cefr-descriptors', name: 'USAM CEFR can-do descriptors', kind: 'can-do statements per skill and level (English and Arabic)',
-    licence: 'own work (USAM wording, written in this repo for FEA-4; no Council of Europe text)', tier: 'A', tierNote: '', commercial: 'yes (own work)', redistribution: 'yes (own work)',
+    licence: 'unconfirmed (written by us in this repo for FEA-4, meant as own work; owner confirmation pending that no outside text was used)', tier: 'A', tierNote: 'intent, unconfirmed', commercial: 'unconfirmed', redistribution: 'unconfirmed',
     attribution: '', used: 'not wired into a screen yet; for the learner model and placement v2',
     files: ['server/content/cefr-descriptors.js'], packages: [],
-    source: 'written in this repo (docs/CEFR.md)', verified: 'docs/CEFR.md', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
+    source: 'written in this repo (docs/CEFR.md)', verified: 'unconfirmed', lastVerified: '2026-12-04', status: 'not used', approval: '', note: 'owner confirmation pending',
   },
   {
     id: 'coe-cefr-descriptors', name: 'Council of Europe CEFR descriptors', kind: 'reference only: level names and skill areas',
