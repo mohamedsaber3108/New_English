@@ -49,6 +49,11 @@ The shared token is disabled by default. If staff still depend on it while accou
 Guards: nobody can change their own role or status; the last active owner cannot be removed; disabling an admin or
 changing their role ends their sessions immediately.
 
+A role is valid only when it is one of the roles in `server/admin.js` (`isRole`, an own key of `ROLES`). An account
+whose stored role is anything else (an old role name, or a value such as `constructor`) fails closed: the right
+password gets 403 "no valid role" with no session (audited as `admin_login_failed`, reason `unknown_role`), and an
+existing session gets 403 on every route. An owner fixes it by giving the account a valid role.
+
 ## 4. Common procedures
 
 - **Manual payment (bank transfer, cash):** reconcile the amount in the bank/merchant records first. Orders →
