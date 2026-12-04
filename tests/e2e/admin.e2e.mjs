@@ -68,12 +68,95 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 11, `owner sees all 11 sections (${tabs.length})`);
+  ok(tabs.length === 15, `owner sees all 15 sections (${tabs.length})`);
 
+  // ---- SHC-1 focus ring in the LIGHT theme (the console can be shown in light: the page header has the theme switch) ----
+  // The console sits on the page background, which is LIGHT in the light theme, but its cards, tables, palette and dialog have fixed DARK
+  // fills in both themes. So the ring must be dark on the page and pale inside those panels. This measures every focusable control it
+  // can reach that uses the focus role and checks the ring against the opaque background right behind it (at least 3:1).
+  const FOCUS_ROLE = {pale: 'rgb(141, 229, 185)', dark: 'rgb(8, 124, 101)'};
+  const lightRings = async (scope, all = false) => {
+    await page.keyboard.press('Shift'); await page.keyboard.press('Shift'); // keyboard modality, so a programmatic focus() shows :focus-visible
+    return page.evaluate(({scope, all, pale, dark}) => {
+      const root = scope ? document.querySelector(scope) : document;
+      const lum = rgb => { const c = rgb.match(/[\d.]+/g).slice(0, 3).map(n => n / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const behind = el => { for (let n = el.parentElement; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor, m = c.match(/[\d.]+/g); if (m && (m.length < 4 || Number(m[3]) > 0.9)) return c; } return 'rgb(255, 255, 255)'; };
+      const out = {checked: 0, pale: 0, dark: 0, other: [], bad: []};
+      for (const el of root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])')) {
+        if (!(el.offsetWidth || el.offsetHeight)) continue;
+        el.focus();
+        const cs = getComputedStyle(el);
+        if (cs.outlineStyle === 'none' || (!all && cs.outlineColor !== pale && cs.outlineColor !== dark)) continue;
+        out.checked++; if (cs.outlineColor === pale) out.pale++; else if (cs.outlineColor === dark) out.dark++; else out.other.push(cs.outlineColor);
+        const bg = behind(el), a = lum(cs.outlineColor), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 3) out.bad.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} ring ${cs.outlineColor} on ${bg} = ${ratio.toFixed(2)}:1`);
+      }
+      document.activeElement?.blur?.();
+      return out;
+    }, {scope, all, ...FOCUS_ROLE});
+  };
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.waitForTimeout(300);
+  // every ring is measured (all = true), whatever its colour, so a ring from another stylesheet cannot slip past
+  const ringLine = r => `${r.checked} checked: ${r.dark} dark, ${r.pale} pale, other ${[...new Set(r.other)].join(', ') || 'none'}; failing: ${r.bad.join(' | ') || 'none'}`;
+  const onOverview = await lightRings('.ad-page', true);
+  ok(onOverview.checked >= 8 && onOverview.dark >= 1 && onOverview.other.length === 0 && onOverview.bad.length === 0, `light theme, overview (section tabs, header buttons, cards): every ring uses the focus role and has at least 3:1 against what is behind it (${ringLine(onOverview)})`);
+  await page.locator('.ad-kpi-grid').first().waitFor({timeout: 10000});
+  const onKpi = await lightRings('.ad-kpi-grid', true);
+  ok(onKpi.checked >= 1 && onKpi.other.length === 0 && onKpi.bad.length === 0, `light theme, KPI section: every ring uses the focus role, at least 3:1 (${ringLine(onKpi)})`);
+  await page.getByRole('button', {name: /بحث سريع/}).focus();
+  await page.keyboard.press('Control+k');
+  const palLight = page.getByRole('combobox', {name: 'ابحث عن قسم أو إجراء'});
+  await palLight.waitFor({timeout: 5000});
+  const palRing = await palLight.evaluate(el => ({ring: getComputedStyle(el).outlineColor, width: getComputedStyle(el).outlineWidth, bg: getComputedStyle(el.closest('.ad-pal')).backgroundColor}));
+  ok(palRing.ring === FOCUS_ROLE.pale && palRing.width === '3px' && palRing.bg === 'rgb(16, 46, 38)', `light theme, quick search (it is drawn outside the page root, on a dark panel): the ring is the pale #8de5b9 (${palRing.ring} on ${palRing.bg})`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name: /المتعلمون/}).first().click();
+  await page.locator('.ad-table tbody tr').first().waitFor({timeout: 10000});
+  const onTable = await lightRings('.ad-page', true);
+  ok(onTable.pale >= 1 && onTable.other.length === 0 && onTable.bad.length === 0, `light theme, a table screen: rows and controls inside the dark table panel have the pale ring, every ring uses the role, none under 3:1 (${ringLine(onTable)})`);
+  await page.getByRole('button', {name: /المشرفون والأدوار/}).click();
+  await page.locator('.ad-matrix').first().waitFor({timeout: 10000});
+  const onMatrix = await lightRings('.ad-page', true);
+  ok(onMatrix.checked >= 3 && onMatrix.other.length === 0 && onMatrix.bad.length === 0, `light theme, admins and the permissions matrix: every ring uses the focus role, at least 3:1 (${ringLine(onMatrix)})`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(300);
   // ---- ADM-14 price book: the owner sees the prices in force (from the book) and the change form ----
   await page.getByRole('button', {name: /الأسعار والباقات/}).click();
   await page.getByRole('heading', {name: 'سجل الأسعار'}).waitFor({timeout: 10000});
   ok((await page.getByText('300 EGP').count()) >= 1 && (await page.getByText('4,500 EGP').count()) >= 1 && await page.getByRole('button', {name: 'حفظ السعر'}).isVisible(), 'price book: prices from the book and the owner change form are shown');
+
+  // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
+  await page.getByRole('button', {name: /تصدير البيانات/}).click();
+  await page.getByRole('heading', {name: 'تصدير البيانات (CSV)'}).waitFor({timeout: 10000});
+  ok(await page.getByRole('button', {name: 'تنزيل المتعلمون (CSV)'}).isVisible() && await page.getByRole('button', {name: 'تنزيل الطلبات (CSV)'}).isVisible(), 'export: the owner sees both CSV downloads');
+  // ---- ADM-19 win-back: the list loads, says sending is off, and has no send button ----
+  await page.getByRole('button', {name: /استعادة المتعلمين/}).click();
+  await page.getByRole('heading', {name: 'نص الرسالة (مسودة)'}).waitFor({timeout: 10000});
+  ok(await page.getByText('الإرسال متوقف').first().isVisible() && !(await page.getByRole('button', {name: /إرسال|أرسل/}).count()), 'win-back: the section loads, says sending is off, and has no send button');
+
+  // ---- ADM-16 inbox: alerts load with the rule view, no error ----
+  await page.getByRole('button', {name: /التنبيهات/}).click();
+  await page.getByRole('heading', {name: 'قواعد التنبيه'}).waitFor({timeout: 10000});
+  ok(await page.getByText('النسخ الاحتياطي يحتاج متابعة').first().isVisible() && await page.getByRole('button', {name: 'تمت المتابعة'}).first().isVisible(), 'inbox: the backup alert (no report in the test) shows with an acknowledge button');
+
+  // ---- ADM-18 quick search: Ctrl+K opens it, Esc closes it and focus returns; Arabic search opens a section ----
+  const opener = page.getByRole('button', {name: /بحث سريع/});
+  await opener.focus();
+  await page.keyboard.press('Control+k');
+  const palInput = page.getByRole('combobox', {name: 'ابحث عن قسم أو إجراء'});
+  await palInput.waitFor({timeout: 5000});
+  ok(await palInput.evaluate(el => el === document.activeElement), 'quick search: Ctrl+K opens it with focus in the search box');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('ad-pal-open'), null, {timeout: 3000}).catch(() => {});
+  ok(!(await palInput.count()) && await opener.evaluate(el => el === document.activeElement) && await page.evaluate(() => !document.getElementById('root').inert), 'quick search: Esc closes it, the page is no longer inert, and focus returns to where it was');
+  await page.keyboard.press('Control+k');
+  await palInput.fill('التدقيق');
+  await page.keyboard.press('Enter');
+  await page.locator('.ad-tabs button[aria-current="page"]', {hasText: 'سجل التدقيق'}).waitFor({timeout: 5000});
+  ok(!(await palInput.count()), 'quick search: typing "التدقيق" and Enter opens the audit section and closes the dialog');
+  await page.waitForFunction(() => document.activeElement?.matches('.ad-tabs button[aria-current="page"]'), null, {timeout: 3000}).catch(() => {});
+  ok(await page.evaluate(() => document.activeElement?.matches('.ad-tabs button[aria-current="page"]') && /سجل التدقيق/.test(document.activeElement.textContent)), 'quick search: after Enter, focus is on the opened section tab');
 
   // ---- orders: activate the manual payment ----
   await page.getByRole('button', {name: /الطلبات والاشتراكات/}).click();
@@ -90,6 +173,15 @@ try {
   const su = page.getByRole('dialog', {name: 'تأكيد إجراء حساس'});
   await su.waitFor({timeout: 10000});
   ok(true, 'a sensitive action opens the step-up dialog (labelled dialog)');
+  // the same dialog in the LIGHT theme: admin.css makes console controls outrank `.marketing button:focus-visible`, so its
+  // controls use the focus role (pale, because the dialog is a dark .x-card). Every ring is measured, whatever its colour.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.waitForTimeout(300);
+  await su.locator('input[type=password]').focus(); await page.keyboard.press('Tab'); // a real Tab: the last input was a mouse click, so Chrome would not show :focus-visible on a programmatic focus
+  const suRings = await lightRings('.ad-modal', true);
+  ok(suRings.checked >= 2 && suRings.pale === suRings.checked && suRings.bad.length === 0, `light theme, step-up dialog: its controls use the pale focus role on the dark card, at least 3:1 (${ringLine(suRings)})`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await su.locator('input[type=password]').focus();
   ok(await su.locator('input[type=password]').evaluate(el => el === document.activeElement), 'focus moves into the dialog (password field)');
   for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
   ok(await su.evaluate(el => el.contains(document.activeElement)), 'focus stays inside the dialog while tabbing');

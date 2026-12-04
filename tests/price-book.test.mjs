@@ -192,6 +192,7 @@ const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.ur
     text.forEach((line, i) => { const m = line.match(PRICE); if (m && !/setTimeout|timeout|ms\b|duration|delay|\bdebounce|tick,|, ?\d{3,4}\)/i.test(line.slice(Math.max(0, m.index - 40), m.index + 20))) hits.push(`${f.replace('../client/', '')}:${i + 1}: ${m[2]}`); });
   }
   ok(['monthly:450', 'يبدأ من ٣٠٠ جنيه', 'EGP 4,500', '٣٠٠٠ ج/سنة', '<b>3000</b>'].every(s => PRICE.test(s)) && !['30000', '1300', '3001', '4501', '٣٠٠١'].some(s => PRICE.test(s)), 'the scan catches real prices (Latin and Arabic) and not other numbers');
+  ok(['Customer.jsx', 'Marketing.jsx', 'landingContent.js'].every(f => files.includes('../client/src/' + f)), 'the scan covers Customer.jsx, Marketing.jsx and landingContent.js (the fixed billing FAQ answers)');
   ok(hits.length === 0, `no seed price (300, 450, 3000, 4500, Latin or Arabic digits) in client/src or index.html${hits.length ? ' - FOUND: ' + hits.join('; ') : ''}`);
   ok(!/monthly:\s*\d|yearly:\s*\d/.test(cust + mkt), 'no plan object with a number price');
 }

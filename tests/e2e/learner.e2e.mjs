@@ -33,7 +33,7 @@ try {
 
   browser = await chromium.launch({executablePath: exe, headless: true});
   const ctx = await browser.newContext({viewport: {width: 1366, height: 900}, acceptDownloads: true});
-  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); } catch {} });
+  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); } catch {} });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
@@ -111,7 +111,7 @@ try {
 
   // ---- progress follows the account to a NEW browser profile (no localStorage) ----
   const ctx2 = await browser.newContext({viewport: {width: 1366, height: 900}});
-  await ctx2.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); } catch {} });
+  await ctx2.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); } catch {} });
   const p2 = await ctx2.newPage();
   await p2.goto(o + '/#account');
   const f2 = p2.locator('.c-auth form');
