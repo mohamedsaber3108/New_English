@@ -166,6 +166,15 @@ try {
   ok(await page.$eval('.usam-toasts', el => { const r = el.getBoundingClientRect(); return r.left < 100; }), 'the toast stack sits at the inline-end: bottom-left in right-to-left');
 
   ok(errors.length === 0, `no browser console or page errors (${errors.length}${errors.length ? ': ' + errors[0] : ''})`);
+
+  // reduced motion: in a browser that asks for it, the dialog animation and the button transition are (near) zero
+  const calm = await (await browser.newContext({viewport: {width: 1000, height: 800}, reducedMotion: 'reduce'})).newPage();
+  await calm.goto(url);
+  await calm.click('#open-dialog'); await calm.waitForSelector('[role=dialog]');
+  const sec = v => Math.max(...v.split(',').map(s => parseFloat(s) * (s.trim().endsWith('ms') ? 0.001 : 1)));
+  const calmTimes = await calm.evaluate(() => { const d = getComputedStyle(document.querySelector('[role=dialog]')), b = getComputedStyle(document.querySelector('#open-dialog')); return {dialog: d.animationDuration, button: b.transitionDuration, token: getComputedStyle(document.documentElement).getPropertyValue('--usam-motion-duration-dialog').trim()}; });
+  ok(calm && sec(calmTimes.dialog) <= 0.00001 && sec(calmTimes.button) <= 0.00001 && sec(calmTimes.token) <= 0.00001, `prefers-reduced-motion: the dialog animation and the button transition are 0.01ms or less (dialog ${calmTimes.dialog}, button ${calmTimes.button}, token ${calmTimes.token})`);
+  await calm.context().close();
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally { if (browser) await browser.close(); if (server) server.close(); await rm(out, {recursive: true, force: true}); }
 
