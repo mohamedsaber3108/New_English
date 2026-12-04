@@ -55,6 +55,11 @@ console.log('-- fixed learners give a fixed next activity');
   ok(a1.kind === 'writing' && b1.kind === 'story' && JSON.stringify(a1) === JSON.stringify(a2), 'two learners get different picks, and asking for one does not change the other');
 }
 
+{
+  const zero = N.nextBestActivity(model(100));
+  ok(zero.reason.why === 'weak-skill' && zero.kind !== 'review', `every part of the score is 0 (no weak skill, no due cards): why is weak-skill, not due-reviews (${zero.kind})`);
+}
+
 console.log('-- settings and levels');
 {
   ok(JSON.stringify(N.settingsFrom({})) === '{"goal":null,"minutes":10,"minutesSet":false,"level":"A2"}' && N.settingsFrom({minutes: 10}).minutesSet === true, 'defaults: no goal, 10 minutes (marked as not set), level A2');
@@ -82,6 +87,16 @@ console.log('-- weekly plan');
   ok(new Set(w.days.map(d => d.items.map(i => i.kind).join())).size > 1, 'the days vary');
   const short = N.weeklyPlan(model(60), {settings: {minutes: 5}, now: NOW});
   ok(short.days.every(d => d.items.length === 1 && d.items[0].minutes === 5) && short.planned === 35, 'with 5 minutes a day, each day holds one 5-minute activity');
+  const five = N.weeklyPlan(model(60), {due: 2, cards: 8, settings: {minutes: 5}, now: NOW});
+  const fiveKinds = five.days.map(d => d.items.map(i => i.kind).join('+'));
+  ok(five.days.every(d => d.minutes <= 5) && fiveKinds.filter(k => k === 'review').length >= 3 && fiveKinds.filter(k => k !== 'review').length >= 3 && fiveKinds.every((k, j) => j === 0 || k !== 'review' || fiveKinds[j - 1] !== 'review'),
+    `at 5 minutes a day with cards, review days alternate with the top activity (${fiveKinds.join(' | ')})`);
+  // the 7 days follow the Cairo day label, so a 25- or 23-hour day at a clock change neither repeats nor skips a day
+  for (const [at, what] of [['2025-10-29T21:30:00Z', 'autumn: 25-hour day'], ['2025-04-24T21:30:00Z', 'spring: 23-hour day']]) {
+    const t = Date.parse(at), labels = N.weeklyPlan(model(60), {now: t}).days.map(d => d.day);
+    const consecutive = labels.every((l, j) => j === 0 || Date.parse(l) - Date.parse(labels[j - 1]) === 86400000);
+    ok(labels[0] === learnerDay(t) && new Set(labels).size === 7 && consecutive, `Cairo clock change (${what}): 7 different consecutive days from ${labels[0]} to ${labels[6]}`);
+  }
   ok(JSON.stringify(N.weeklyPlan(model(60), {due: 2, cards: 3, now: NOW})) === JSON.stringify(N.weeklyPlan(model(60), {due: 2, cards: 3, now: NOW})), 'the same learner on the same day always gets the same plan');
   const none = N.weeklyPlan(model(60), {due: 0, cards: 0, now: NOW});
   ok(none.days.every(d => !d.items.some(i => i.kind === 'review')), 'no review in the plan when the learner has no cards');
@@ -147,6 +162,14 @@ console.log('-- API');
 
     const on = await start({NEXT_ACTIVITY_PLAN: 'true'});
     ok((await call(on.o, '/api/customer/learning/plan')).status === 401, 'flag on: the plan needs sign-in');
+    // two real accounts: learner A's practice does not change learner B's plan
+    const A = await register(on.o), B = await register(on.o);
+    const b1 = await call(on.o, '/api/customer/learning/plan', {cookie: B});
+    const a1 = await call(on.o, '/api/customer/learning/plan', {cookie: A});
+    for (const ref of ['story', 'airport']) await call(on.o, '/api/customer/learning/activities', {method: 'POST', cookie: A, body: {ref, title: 'Practice ' + ref, words: ['gate', 'ticket', 'platform']}});
+    const a2 = await call(on.o, '/api/customer/learning/plan', {cookie: A});
+    const b2 = await call(on.o, '/api/customer/learning/plan', {cookie: B});
+    ok(b1.status === 200 && JSON.stringify(b1.data) === JSON.stringify(b2.data) && JSON.stringify(a1.data) !== JSON.stringify(a2.data), "learner A's activities change A's plan and leave B's plan unchanged");
     const nobody = await register(on.o);
     const n0 = await call(on.o, '/api/customer/learning/plan', {cookie: nobody});
     ok(n0.status === 200 && n0.data.next.kind !== 'review' && n0.data.next.minutes <= 10 && n0.data.week.days.every(d => d.items.length > 0 && !d.items.some(i => i.kind === 'review')) && n0.data.week.fit.ar.includes('يوميًا'),

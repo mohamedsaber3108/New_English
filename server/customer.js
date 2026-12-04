@@ -182,10 +182,10 @@ export function customerRouter() {
   router.get('/customer/learning/plan', (req, res, next) => nextActivityPlanEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
     const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
     const model = await learnerModel(db, repo, id, {now});
-    const cards = await repo.learning.cards(db, id), due = cards.filter(c => c.due <= now).length;
+    const {total, due} = await repo.learning.cardCounts(db, id, now); // counts only, the cards are not read
     const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
     res.setHeader('Cache-Control', 'no-store');
-    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: cards.length, settings, now})});
+    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
   }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
