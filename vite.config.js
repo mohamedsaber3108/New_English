@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Gives every build its own service-worker cache name: $RELEASE_ID if set (e.g. the git sha), else the build time.
@@ -18,4 +19,20 @@ const swRelease = () => ({
   }
 });
 
-export default defineConfig({plugins:[react(),swRelease()],root:'client',build:{outDir:'../dist',emptyOutDir:true},server:{port:4173,allowedHosts:['terminal.local'],proxy:{'/api':{target:'http://localhost:4100',ws:true}}}});
+// SHC-5: ships the licence text of every credited package (the OFL fonts, Lucide) as dist/licenses/<id>.txt, copied
+// byte for byte from node_modules/<package>/LICENSE. The list comes from the source registry; a missing file fails the build.
+const shipLicenses = () => ({
+  name: 'ship-licenses',
+  apply: 'build',
+  async closeBundle() {
+    const {licenseFiles} = await import('./server/sources.js');
+    const root = fileURLToPath(new URL('./', import.meta.url));
+    mkdirSync(join(root, 'dist/licenses'), {recursive: true});
+    for (const f of licenseFiles()) {
+      let text; try { text = readFileSync(join(root, f.from)); } catch { throw new Error(`ship-licenses: ${f.from} is missing`); }
+      writeFileSync(join(root, 'dist', f.to), text);
+    }
+  }
+});
+
+export default defineConfig({plugins:[react(),swRelease(),shipLicenses()],root:'client',build:{outDir:'../dist',emptyOutDir:true},server:{port:4173,allowedHosts:['terminal.local'],proxy:{'/api':{target:'http://localhost:4100',ws:true}}}});

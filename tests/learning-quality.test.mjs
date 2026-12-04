@@ -115,7 +115,9 @@ ok(/\{d\.minDropOffDays\} يومًا أو أكثر/.test(screen), 'the screen no
 ok(/r\.stopped == null \? '--'/.test(screen) && /!d\.dropOffAvailable \? '--'/.test(screen) && /!d\.dropOffAvailable && <p>/.test(screen) && /r\.shareSuppressed \?/.test(screen), 'the screen shows "--" with a note when drop-off is not available, and a hidden question share as hidden');
 const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
 ok(/AT TIME ZONE 'Africa\/Cairo'\)\) \* 1000\)::bigint/.test(repoSrc) && /jsonb_typeof\(a\.result->'detail'\) = 'array'/.test(repoSrc) && !/\+02:00/.test(await readFile(new URL('../server/quality.js', import.meta.url), 'utf8')), 'the review period start is computed in SQL for Cairo (no fixed +02:00); the detail array is type-checked');
-ok(/\{id: 'learning', label: 'جودة التعلّم', icon: GraduationCap, perm: 'users\.read'\}/.test(jsx), 'the console has a learning-quality section (users.read)');
+// the section list lives in client/src/adminTabs.js; Admin.jsx gives each id its icon
+const tabsSrc = await readFile(new URL('../client/src/adminTabs.js', import.meta.url), 'utf8');
+ok(/\{id: 'learning', label: 'جودة التعلّم', perm: 'users\.read'\}/.test(tabsSrc) && /learning: GraduationCap/.test(jsx), 'the console has a learning-quality section (users.read)');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Learning quality \(ADM-12\)/.test(doc) && /<5/.test(doc), 'docs/ADMIN_OPERATIONS.md documents the report');
 
