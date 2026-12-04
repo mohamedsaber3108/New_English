@@ -11,7 +11,7 @@ import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
-import {operationsRouter} from './operations.js';
+import {operationsRouter,requireAnalyticsConsent} from './operations.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
@@ -29,7 +29,7 @@ if(configFindings.some(f=>f.level==='fatal')){log('error','refusing to start: fi
 const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 // SEC-6: deployed git sha (REVISION written by scripts/deploy.sh, or APP_REVISION), read once; 'unknown' when absent.
 const revision=readRevision({root});const port=Number(process.env.PORT||4100);
-app.disable('x-powered-by');app.use(requestMiddleware());app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+app.disable('x-powered-by');app.use(requestMiddleware());app.post('/api/events',requireAnalyticsConsent);app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
 // CSP: scripts only from this origin (no inline/eval) — the main XSS defence. Inline style attributes are needed by
 // React style props (progress bars). Fonts are self-hosted. Paymob checkout is a top-level navigation (not framed).
 res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:","worker-src 'self'","manifest-src 'self'","frame-ancestors 'none'","base-uri 'self'","form-action 'self'","object-src 'none'"].join('; '));
