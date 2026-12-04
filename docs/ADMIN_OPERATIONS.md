@@ -167,14 +167,22 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   block (title 80, subtitle 300, button 40, question 150, answer 600 characters) and refuses unknown block names. The page
   prints the text as text (React escapes it); nothing is inserted as HTML. It also removes the bidi embedding, override
   and isolate controls (U+202A to U+202E and U+2066 to U+2069), which can make text read differently from what was
-  checked. The plain direction marks U+200E and U+200F stay.
+  checked. It also removes the zero-width characters U+200B, U+200C, U+2060 and U+FEFF (before the price check, so a price
+  split by one of them is still refused). The plain direction marks U+200E and U+200F stay.
 - **No prices.** An amount next to جنيه, EGP or ج.م (Latin or Arabic-Indic digits, either order) is refused with the
   message "Prices are not allowed in landing text: they live on the pricing page." Only digits next to a currency are
   caught; an amount written in words is not.
 - **FAQ.** Each question may appear once: a repeat (same text after trimming, spaces and letter case) is refused. The page
   uses the position in the list as the item key. The Pricing page FAQ and the Home FAQ read the same published list.
-- **Visitors** get the published version from `GET /api/landing-content` (public, `Cache-Control: no-store`, so a restore
-  shows at the next visit; the page shows its built-in text first and swaps when the answer arrives). A block that is
+- **Fixed billing items.** The two built-in answers «هل فيه نسخة مجانية؟» and «كيف أسجل أو أدفع؟» say that the contact form
+  charges nothing and where online payment appears. They are not in the console form and a published list cannot remove or
+  edit them: they are always shown after the published items, on Home, Pricing and the FAQ page. On Home and Pricing (4
+  items at most) the published items give way, never these two. A published question that repeats one of them is replaced
+  by the fixed item. The console help text says so. Their wording lives in `client/src/landingContent.js` (`BILLING_FAQS`).
+- **Visitors** get the published version from `GET /api/landing-content` (public, `Cache-Control: public, max-age=30`: a
+  restore or a switch back to the built-in text shows within 30 seconds; the failure answer is `no-store`. The route sits
+  under the global per-IP limit, `API_RATE_LIMIT_PER_MIN`, default 120 a minute, set in `server/index.js`. The page shows
+  its built-in text first and swaps when the answer arrives). A block that is
   empty or missing keeps the built-in text, and so does the whole page when nothing is published or the read fails. A
   failed read is logged as `landing content read failed` with the error code only.
 - **Way back.** Publishing keeps the previous published text in full. Two buttons, each needing the password again, a
