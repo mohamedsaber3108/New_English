@@ -6,9 +6,16 @@ import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutD
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {auditMetaText} from './auditText.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {ADMIN_TABS} from './adminTabs.js';
+import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
+import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
+import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
+import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -40,18 +47,9 @@ const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualifie
 const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'التعلم', technical: 'تقني', other: 'أخرى'};
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
-const TABS = [
-  {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
-  {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
-  {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
-  {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
-  {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
-  {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
-  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
-  {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
-  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
-  {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
-];
+// id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
+const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
 
@@ -442,7 +440,7 @@ function AuditScreen({onAuthLost}) {
     {list.data && <><Table rowKey={r => r.id} rows={list.data.items} columns={[
       {key: 'seq', label: '#', render: r => r.seq || '—'}, {key: 'at', label: 'الوقت', render: r => fmtDate(r.at)}, {key: 'event', label: 'الحدث', ltr: true},
       {key: 'actor', label: 'المنفّذ', ltr: true, render: r => r.actorLabel}, {key: 'target', label: 'الهدف', ltr: true, render: r => r.target ? `${r.target.type}:${String(r.target.id).slice(0, 14)}` : '—'},
-      {key: 'meta', label: 'التفاصيل', render: r => <span className="ad-meta" lang="en" dir="ltr">{r.meta?.reason ? `reason: ${r.meta.reason}` : Object.entries(r.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') || '—'}</span>},
+      {key: 'meta', label: 'التفاصيل', render: r => <bdi className="ad-meta" lang="en" dir="ltr">{auditMetaText(r.meta)}</bdi>},
       {key: 'chained', label: 'مرتبط', render: r => r.chained ? <Badge tone="good">نعم</Badge> : <Badge>قديم</Badge>}]}/><Pager data={list.data} onPage={list.setPage}/></>}
   </div>;
 }
@@ -742,9 +740,10 @@ export default function AdminConsole() {
   const overlay = suReq && <StepUpDialog request={suReq.req} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
   const idleBanner = idleWarn && <div className="ad-notice info ad-idle" role="alert"><span>ستنتهي جلستك قريبًا بسبب عدم النشاط (أقل من دقيقتين).</span> <button type="button" className="ad-btn primary" onClick={extend}>تمديد الجلسة</button></div>;
   if (session === undefined) return <section className="x-page"><div className="x-card">جاري التحقق من الجلسة…</div></section>;
-  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions)); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
+  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions) && (!Array.isArray(d.modules) || d.modules.includes(t.id))); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
   const perms = session.permissions || [];
-  const tabs = TABS.filter(t => allowed(t, perms));
+  // ADM-8: only sections the server reports as working for this role (session.modules); permission check kept as well.
+  const tabs = TABS.filter(t => allowed(t, perms) && (!Array.isArray(session.modules) || session.modules.includes(t.id)));
   const current = tabs.find(t => t.id === tab) ? tab : tabs[0]?.id;
   const logout = async () => { try { await adminApi('auth/logout', {method: 'POST'}); } catch {} clearSwCaches(); setSession(null); setExpired(false); };
   const refresh = () => adminApi('auth/me').then(setSession).catch(onAuthLost);
@@ -771,6 +770,7 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
+    <CommandPalette tabs={tabs} perms={perms} onGo={setTab}/>
     <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
       <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
       {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
@@ -778,15 +778,22 @@ export default function AdminConsole() {
     {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
+      : current === 'landing' ? <LandingScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
+      : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
     {overlay}
   </section>;
 }
+
+// Shared console pieces for screens kept in their own files (AdminInbox.jsx), so this file needs no more edits.
+export {adminApi, useAction, Table, Notice, Badge, fmtDate};

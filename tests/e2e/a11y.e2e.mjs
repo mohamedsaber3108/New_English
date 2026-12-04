@@ -35,6 +35,7 @@ const PAGES = [
   ['groups', 'groups', 'ar', {title: 'المجموعات | USAM Language'}],
   ['contact', 'contact', 'ar', {title: 'تواصل معنا | USAM Language'}],
   ['account', 'account', 'ar', {title: 'حسابي | USAM Language'}],
+  ['privacy', 'privacy', 'ar', {selector: '.x-dataflow table'}], // SHC-4: consent choices and the data-flow table
   ['home', 'home-dashboard', 'en', {selector: '.page.dashboard'}],
   ['coach', 'coach', 'en', {selector: '.coach-layout'}],
   ['admin', 'admin-signin', 'ar', {title: 'التشغيل | USAM Language', selector: 'input[type=password]'}],
@@ -57,7 +58,7 @@ try {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, bypassCSP: true, reducedMotion: 'reduce'});
   // consent accepted, and the learner profile marked "placement done" so the onboarding overlay does not cover the workspace
   // screens (the coach and the dashboard are scanned themselves, not the overlay)
-  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Axe Tester', level: 'A2', assessmentDone: true})); sessionStorage.setItem('usam.language.intro', 'seen'); } catch {} }); // intro already seen: scan the landing page itself
+  await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Axe Tester', level: 'A2', assessmentDone: true})); sessionStorage.setItem('usam.language.intro', 'seen'); } catch {} }); // intro already seen: scan the landing page itself
   const page = await ctx.newPage();
   let total = {critical: 0, serious: 0, moderate: 0, minor: 0}, sawSendButton = false;
   // Runs axe on the current page, prints the baseline line, and fails on a critical violation.
@@ -91,7 +92,14 @@ try {
   await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
   ok(await page.evaluate(() => document.documentElement.lang) === 'ar', 'admin-console: page language is ar');
   await scan('admin-console');
-  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length + 1} pages`);
+  // ADM-18: the quick-search dialog open, with a query that lists results
+  await page.locator('.ad-pal-open').click();
+  await page.locator('.ad-pal-input').fill('سجل');
+  await page.locator('.ad-pal-list [role=option]').first().waitFor({timeout: 5000});
+  ok(await page.evaluate(() => document.getElementById('root').inert === true && document.activeElement?.classList.contains('ad-pal-input')), 'admin-palette: the page behind is inert and focus is in the search box');
+  await scan('admin-palette');
+  await page.keyboard.press('Escape');
+  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length + 2} pages`);
   // the coach scan must have looked at the coach screen itself (with its send button), not at the onboarding overlay
   ok(PAGES.some(p => p[1] === 'coach') && sawSendButton, 'the coach screen was scanned with its send button present (no onboarding overlay on top)');
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }

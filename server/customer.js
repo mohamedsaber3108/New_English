@@ -11,12 +11,17 @@ import {autoImport} from './db/legacy-import.js';
 import * as repo from './db/repo.js';
 import {log} from './observability.js';
 import {arCount} from './aiusage.js';
-import {createLearning} from './learning.js';
+import {createLearning, learnerCard} from './learning.js';
+import {learnerModel} from './learnermodel.js';
+import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
+import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
+import {exportRows as pointsExport} from './points.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacyFile = process.env.CUSTOMER_DB_FILE || join(root, 'data', 'customers.json');
 const prices = {essential: {monthly: 300, yearly: 3000}, plus: {monthly: 450, yearly: 4500}};
+const PLANS = ['essential', 'plus'], TERMS = ['monthly', 'yearly'];
 const maxAge = 30 * 24 * 60 * 60 * 1000;
 
 // Database: opened once per process, migrations applied, legacy document imported on first start.
@@ -65,6 +70,9 @@ function active(user, language = 'English', plan = 'essential') { const e = user
 // Brute-force protection for auth endpoints (shared across instances when REDIS_URL is set):
 //   10 attempts / 15 min per IP, and 20 attempts / 15 min per target email (blocks distributed guessing).
 const authLimiter = createRateLimiter();
+// FEA-10: session report rate limit, its own key prefix; SESSION_REPORT_RATE_LIMIT counts only as a positive whole number.
+const REPORT_RATE = {prefix: 'session-report', limit: 60, windowMs: 10 * 60 * 1000};
+const reportLimit = () => /^\s*[1-9]\d*\s*$/.test(String(process.env.SESSION_REPORT_RATE_LIMIT ?? '')) ? Number(process.env.SESSION_REPORT_RATE_LIMIT) : REPORT_RATE.limit;
 const AUTH_WINDOW = 900000;
 // Delete-account limit window: its own setting, so the sign-in window above is never changed by it.
 const deleteWindowMs = () => Number(process.env.AUTH_DELETE_WINDOW_MS) > 0 ? Number(process.env.AUTH_DELETE_WINDOW_MS) : 900000;
@@ -170,9 +178,38 @@ export function customerRouter() {
   }));
   router.get('/customer/learning/reviews', requireUser, (req, res) => send(res, async () => {
     const db = await getDb(); await learning.ensureImported(db, req.customer);
-    res.json({cards: req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)});
+    res.json({cards: (req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)).map(c => learnerCard(c))});
   }));
   router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
+  // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
+  // model and the review cards and writes nothing (no legacy import here either); nothing is stored.
+  // The flag is checked first, so with it off the route is 404 for everyone, signed in or not.
+  router.get('/customer/learning/plan', (req, res, next) => nextActivityPlanEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
+    const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
+    const model = await learnerModel(db, repo, id, {now});
+    const {total, due} = await repo.learning.cardCounts(db, id, now); // counts only, the cards are not read
+    const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
+  }));
+  // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
+  // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
+  // Every answer of this route is no-store, the 404s too. Rate limited per learner with its own key prefix.
+  router.get('/customer/learning/sessions/:id/report', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); return sessionReportEnabled() ? next() : res.status(404).json({error: 'Not found.'}); }, requireUser, (req, res) => send(res, async () => {
+    const rl = await authLimiter.consume(`${REPORT_RATE.prefix}:${req.customer.id}`, reportLimit(), REPORT_RATE.windowMs);
+    if (!rl.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((rl.retryAfterMs || 1000) / 1000)))); return res.status(429).json({error: 'Too many requests. Please wait a few minutes and try again.', errorAr: 'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'}); }
+    const sid = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) throw Object.assign(Error('Not found.'), {status: 404});
+    const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
+    const activity = await repo.learning.activityById(db, id, sid);
+    if (!activity) throw Object.assign(Error('Not found.'), {status: 404});
+    const earlier = await repo.learning.activitiesBefore(db, id, activity.createdAt, activity.id, 500);
+    const model = await learnerModel(db, repo, id, {now});
+    const {due} = await repo.learning.cardCounts(db, id, now); // a count, the cards are not read
+    const next = nextBestActivity(model, {due, settings: {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level}});
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({report: buildSessionReport({activity, earlier, model, next})});
+  }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
   // Full personal-data export (data portability). Everything stored about the learner, minus secrets
@@ -189,6 +226,7 @@ export function customerRouter() {
       progress: await learning.progress(db, u),
       activities: all,
       reviewCards: await repo.learning.cards(db, u.id),
+      points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       assessments: await repo.learning.assessments(db, u.id),
       orders: await repo.orders.listForUser(db, u.id),
       supportTickets: await repo.tickets.listForUser(db, u.id),
@@ -247,7 +285,9 @@ export function customerRouter() {
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
-    if (language !== 'English' || !prices[plan]?.[term]) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
+    // plan and term come from the request: check them against the lists and as own keys before any lookup, so a key
+    // like 'constructor' or 'length' can never select a value from the object prototype (it gave an EGP 1 order).
+    if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term) || !Object.hasOwn(prices, plan) || !Object.hasOwn(prices[plan], term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
     const db = await getDb();
     const amount = prices[plan][term], order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
