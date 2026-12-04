@@ -59,14 +59,15 @@ ok(openaiProvider({}).costMicroPerCall === 0, 'no cost setting: cost 0 (an estim
 console.log('-- budget: reserved before each call, in one locked transaction (embedded database; PostgreSQL in CI)');
 // The same checks run on the embedded database here and, when CI and DATABASE_URL are set, on real PostgreSQL (as
 // wallet.test does). Both use the one repo module (server/db/repo.js) the server uses with either backend.
-const budgetChecks = async (db, tag) => {
+// `created` collects every learner id the checks make, so the caller can remove them afterwards (see cleanUp).
+const budgetChecks = async (db, tag, created) => {
   const okT = (c, m) => ok(c, `${tag}: ${m}`);
   const DAY = '2026-12-04';
   let clock = Date.parse('2026-12-04T10:00:00Z');
   const env = {AI_DAILY_CAP_ESSENTIAL: '5', AI_DAILY_CAP_PLUS: '9'};
   const budget = createBudget({db: async () => db, repo, now: () => clock, env});
   // a fresh learner each run (a CI database is reused): the old row, its usage (cascade) and its reservations go first
-  const user = async id => db.tx(async q => { await q.query('DELETE FROM users WHERE id = $1', [id]); await repo.meta.remove(q, 'ai-budget:' + id); await repo.users.create(q, {id, email: id + '@example.com', name: 'Budget ' + id, password: 'x'}); });
+  const user = async id => { created.add(id); return db.tx(async q => { await q.query('DELETE FROM users WHERE id = $1', [id]); await repo.meta.remove(q, 'ai-budget:' + id); await repo.users.create(q, {id, email: id + '@example.com', name: 'Budget ' + id, password: 'x'}); }); };
   const spend = (id, n, cost = 0) => db.tx(async q => { for (let i = 0; i < n; i++) await repo.aiUsage.add(q, {userId: id, day: DAY, route: 'coach', costMicro: cost}); });
   const adapterFor = (providers, e = env) => createAdapter({providers, budget: createBudget({db: async () => db, repo, now: () => clock, env: e}), day: () => DAY});
 
@@ -136,13 +137,27 @@ const budgetChecks = async (db, tag) => {
   okT((await createAdapter({providers: [anon.provider], budget: never}).chat({feature: 'coach', messages: msgs})).provider === 'anon', 'no learner id: no reservation');
 };
 {
+  // Removes what the checks wrote: the learners (their ai_usage rows go with them, ON DELETE CASCADE) and their
+  // ai-budget:<id> meta keys. Runs in a finally, so the shared CI database is left as it was even after a failure.
+  const cleanUp = async (db, created) => {
+    const ids = [...created];
+    await db.tx(async q => { for (const id of ids) { await repo.meta.remove(q, 'ai-budget:' + id); await q.query('DELETE FROM users WHERE id = $1', [id]); } });
+    const left = ids.length ? (await db.query(`SELECT (SELECT count(*) FROM users WHERE id = ANY($1)) AS u, (SELECT count(*) FROM ai_usage WHERE user_id = ANY($1)) AS a, (SELECT count(*) FROM meta WHERE key = ANY($2)) AS m`, [ids, ids.map(id => 'ai-budget:' + id)])).rows[0] : {u: 0, a: 0, m: 0};
+    return {ids: ids.length, users: Number(left.u), usage: Number(left.a), meta: Number(left.m)};
+  };
+  const run = async (db, tag) => {
+    const created = new Set();
+    let after = null;
+    try { await budgetChecks(db, tag, created); } finally { after = await cleanUp(db, created); }
+    ok(after.ids >= 9 && after.users === 0 && after.usage === 0 && after.meta === 0, `${tag}: afterwards the test's ${after.ids} learners, their ai_usage rows and their ai-budget meta keys are gone (${after.users}, ${after.usage}, ${after.meta} left)`);
+  };
   const mem = await createDb({databaseUrl: '', dataDir: 'memory://'});
-  try { await budgetChecks(mem, 'embedded'); } finally { await mem.close(); }
+  try { await run(mem, 'embedded'); } finally { await mem.close(); }
   const pgUrl = process.env.CI && process.env.DATABASE_URL;
   if (pgUrl) {
     const pg = await createDb({databaseUrl: pgUrl, dataDir: 'memory://'});
     ok(pg.backend === 'postgres', `CI: the second run uses PostgreSQL (backend ${pg.backend})`);
-    try { await budgetChecks(pg, 'postgres'); } finally { await pg.close(); }
+    try { await run(pg, 'postgres'); } finally { await pg.close(); }
   } else console.log('  (the budget checks also run on PostgreSQL in CI, where DATABASE_URL is set)');
 }
 
@@ -151,7 +166,8 @@ console.log('-- the budget uses repo functions that both backends share');
   // server/customer.js builds one repo for either backend: the same module, plain SQL. The budget calls only these.
   const cust = await readFile(new URL('../server/customer.js', import.meta.url), 'utf8'), bsrc = await readFile(new URL('../server/aibudget.js', import.meta.url), 'utf8');
   const used = [...new Set([...bsrc.matchAll(/repo\.(\w+)\.(\w+)\(/g)].map(m => m[1] + '.' + m[2]))].sort();
-  ok(cust.includes('import * as repo fr' + "om './db/repo.js'") && !/pglite/i.test(cust.slice(cust.indexOf('import * as repo'), cust.indexOf('import * as repo') + 60)), 'server/customer.js uses the single repo module for both backends');
+  const repoImports = cust.split('\n').filter(l => /^import\b/.test(l) && /repo/i.test(l)).map(l => /['"]([^'"]+)['"];?\s*$/.exec(l)?.[1]);
+  ok(repoImports.join() === './db/repo.js', `server/customer.js imports one repo module for both backends (${repoImports.join(', ')})`);
   ok(used.join() === 'aiUsage.dayTotal,meta.get,meta.remove,meta.set' && used.every(n => { const [a, b] = n.split('.'); return typeof repo[a]?.[b] === 'function'; }), `the budget uses only ${used.join(', ')}, and each exists on the repo`);
   const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
   const metaSql = repoSrc.slice(repoSrc.indexOf('export const meta'), repoSrc.indexOf('};', repoSrc.indexOf('export const meta')));
@@ -168,11 +184,19 @@ console.log('-- settle and release never throw out of the call');
   ok(r.text === 'A fine reply.', 'a settle that throws: the reply is still returned');
   const q = fake('q'); q.next = {error: http(400)};
   const e = await fails(createAdapter({providers: [q.provider], budget: brokenSettle}).chat({feature: 'coach', messages: msgs, userId: 'u-x'}));
-  ok(e && e.kind !== 'budget' && !/db down/.test(e.message), 'a release that throws: the real error reaches the route, not the release error');
+  ok(e && e.kind === 'unavailable' && e.tried === 1 && e.message === 'AI providers unavailable' && q.calls === 1, `a release that throws: the real error reaches the route (kind ${e?.kind}, tried ${e?.tried}), not the release error`);
   const a1 = fake('a1'), a2 = fake('a2'); a1.next = {error: http(503)};
   ok((await createAdapter({providers: [a1.provider, a2.provider], budget: brokenSettle}).chat({feature: 'coach', messages: msgs, userId: 'u-x'})).provider === 'a2', 'a release that throws does not stop the failover');
-  const src = await readFile(new URL('../server/aiadapter.js', import.meta.url), 'utf8');
-  ok(/log\('warn', 'ai budget reservation not closed', \{code: spent \? 'settle_failed' : 'release_failed'\}\)/.test(src), 'the failure is logged with a fixed code only (settle_failed or release_failed)');
+  // spy on the log line (warn goes to stderr as one JSON line): the fixed code, and nothing else of the learner
+  const lines = [], write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk, ...rest) => { const s = String(chunk); if (s.includes('ai budget reservation not closed')) { lines.push(JSON.parse(s)); return true; } return write(chunk, ...rest); };
+  try {
+    await createAdapter({providers: [fake('s1').provider], budget: brokenSettle}).chat({feature: 'coach', messages: [{role: 'user', content: 'my mail a@b.co'}], userId: 'u-secret'});
+    const z = fake('z'); z.next = {error: http(400)};
+    await createAdapter({providers: [z.provider], budget: brokenSettle}).chat({feature: 'coach', messages: msgs, userId: 'u-secret'}).catch(() => {});
+  } finally { process.stderr.write = write; }
+  ok(lines.length === 2 && lines[0].code === 'settle_failed' && lines[1].code === 'release_failed' && lines.every(l => l.level === 'warn' && Object.keys(l).sort().join() === 'code,level,msg,ts'), `a failed settle or release logs one warn line with only its fixed code (${lines.map(l => l.code).join(', ')})`);
+  ok(lines.every(l => !JSON.stringify(l).includes('u-secret') && !JSON.stringify(l).includes('a@b.co') && !JSON.stringify(l).includes('r1')), 'the line carries no learner id, reservation id or text');
 }
 
 console.log('-- timeout aborts the call, and a late reply is not used');
