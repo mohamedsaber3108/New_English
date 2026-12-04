@@ -11,7 +11,7 @@ import {autoImport} from './db/legacy-import.js';
 import * as repo from './db/repo.js';
 import {log} from './observability.js';
 import {arCount} from './aiusage.js';
-import {createLearning} from './learning.js';
+import {createLearning, learnerCard} from './learning.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -171,7 +171,7 @@ export function customerRouter() {
   }));
   router.get('/customer/learning/reviews', requireUser, (req, res) => send(res, async () => {
     const db = await getDb(); await learning.ensureImported(db, req.customer);
-    res.json({cards: req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)});
+    res.json({cards: (req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)).map(c => learnerCard(c))});
   }));
   router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));

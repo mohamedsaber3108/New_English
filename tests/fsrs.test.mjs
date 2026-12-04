@@ -4,7 +4,7 @@
 import {readFile} from 'node:fs/promises';
 import * as F from '../server/fsrs.js';
 import {newCard, review as sm2, gradeFromBinary} from '../server/scheduler.js';
-import {scheduleReview, createLearning} from '../server/learning.js';
+import {scheduleReview, createLearning, learnerCard} from '../server/learning.js';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 
@@ -124,9 +124,15 @@ const dbChecks = async (db, tag) => {
     ok(Number.isFinite(r2.card.stability) && Number(row.stability) === r2.card.stability && Number(row.difficulty) === r2.card.difficulty && Number(row.ease) === 2.5 && Number(row.reps) === 3, 'flag on: the first review stores FSRS state; ease is kept and reps updated in the SM-2 columns');
     // back to SM-2: the FSRS state stays in the row (COALESCE), nothing is lost
     delete process.env.SCHEDULER;
-    await learning.gradeReview(db, user, {word: 'luggage', good: true});
+    const r3 = await learning.gradeReview(db, user, {word: 'luggage', good: true});
     const row2 = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
     ok(Number(row2.stability) === r2.card.stability && Number(row2.reps) === 4, 'switching back to SM-2 keeps the FSRS state in the row; SM-2 carries on');
+    // fix 3: a card with FSRS state, read with the flag off, comes back in the old shape (the row keeps the state)
+    const FSRS_KEYS = ['stability', 'difficulty', 'fsrsState', 'fsrsStep'];
+    const oldShape = c => FSRS_KEYS.every(k => !(k in c));
+    const prog = await learning.progress(db, user);
+    ok(oldShape(r3.card) && r3.reviews.every(oldShape) && prog.reviews.every(oldShape) && Number.isFinite((await repo.learning.cards(db, uid)).find(c => c.word === 'luggage').stability), 'flag off: a card with FSRS state comes back without stability, difficulty or step fields (gradeReview card and list, progress); the row keeps them');
+    ok(oldShape(learnerCard({word: 'w', reps: 1, interval: 1, ease: 2.5, due: T0, lapses: 0, stability: 3, difficulty: 5, fsrsState: 2, fsrsStep: null}, {})) && 'stability' in learnerCard({word: 'w', stability: 3, difficulty: 5}, {SCHEDULER: 'fsrs'}), 'learnerCard strips FSRS fields only when SCHEDULER is not fsrs');
     // two reviews of one card at the same moment: the row lock (SELECT ... FOR UPDATE in one transaction) makes them
     // run one after the other, so both apply in order and neither update is lost
     for (const sched of ['sm2', 'fsrs']) {

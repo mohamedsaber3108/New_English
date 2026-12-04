@@ -59,6 +59,13 @@ const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease:
   ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty, fsrsState: c.fsrsState, fsrsStep: c.fsrsStep ?? null} : {})});
 // FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
 export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
+// What the learner gets back: with the flag off, a card keeps its old shape even when its row holds FSRS state
+// (from an earlier FSRS run); the state stays in the row. The data export still returns the whole row.
+export const learnerCard = (card, env = process.env) => {
+  if (schedulerName(env) === 'fsrs') return card;
+  const {stability, difficulty, fsrsState, fsrsStep, ...old} = card;
+  return old;
+};
 
 // ---------------------------------------------------------------- services (database)
 // repo: server/db/repo.js; q: db or transaction handle.
@@ -101,7 +108,7 @@ export function createLearning(repo) {
     const latest = await L.latestAssessment(q, user.id);
     const out = {
       xp, streak: streakFrom(days), lastActive: last ? new Date(last).toDateString() : '',
-      evidence, completed, reviews: cards,
+      evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),
     };
     if (latest) Object.assign(out, {level: latest.result.level, skills: latest.result.skills, assessmentDone: true, assessedAt: latest.createdAt});
@@ -146,7 +153,7 @@ export function createLearning(repo) {
       await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true});
       return next;
     });
-    return {card: toCardRow(card), reviews: await L.cards(db, user.id)};
+    return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c))};
   }
 
   async function recordAssessment(db, userId, answers, result) {

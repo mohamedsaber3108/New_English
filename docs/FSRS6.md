@@ -12,7 +12,20 @@ default**: `SCHEDULER=fsrs` turns it on; anything else, or no value, keeps SM-2 
 
 `scheduleReview(card, quality, now)` in `server/learning.js` picks one; `gradeReview` (the review route) calls it.
 With the flag off it returns exactly the SM-2 result, the stored card is the SM-2 card, and the cards the learner gets
-back have their old shape (no new fields). `tests/fsrs.test.mjs` checks all three.
+back have their old shape (no new fields). That holds also for a card FSRS reviewed earlier: with the flag off,
+`learnerCard` in `server/learning.js` strips `stability`, `difficulty`, `fsrsState` and `fsrsStep` from the
+`gradeReview` answer, the card list (`GET /customer/learning/reviews`) and the progress `reviews`. They stay in the
+row; the personal-data export (`/customer/export`) still returns the whole row. `tests/fsrs.test.mjs` checks all of
+this.
+
+## Turning it on (deploy step)
+
+1. In `server/sources.js`, set the `fsrs-6` row's `status` to `"in use"`, so the MIT credit appears in the
+   attributions, and rebuild.
+2. Set `SCHEDULER=fsrs` in the service environment.
+
+The startup configuration check (`server/config.js`) logs a warning when `SCHEDULER=fsrs` is set while the `fsrs-6`
+row is not `"in use"`; `tests/config.test.mjs` checks it.
 
 ## Version choice
 
@@ -36,7 +49,10 @@ Learning steps follow py-fsrs `Scheduler.review_card` (states: 1 learning, 2 rev
 - In review: Again (a lapse) moves to relearning at 10 minutes, `lapses + 1`, `reps` 0, stability from the forget
   formula.
 - Moving to review: interval = the time until predicted recall falls to 90% (desired retention 0.9, as py-fsrs), which
-  equals the stability, rounded, at least 1 day, at most 36,500 (the py-fsrs maximum).
+  equals the stability, rounded, at least 1 day, at most 36,500 (the py-fsrs maximum). Rounding: Python's `round`
+  rounds half to even and JavaScript's `Math.round` rounds half up, so at an exact .5 (for example 2.5 days: Python
+  2, ours 3) an interval can differ by one day. Stability is a floating-point number, so an exact .5 is rare; the
+  reference vectors do not hit one.
 - A second review on the same day uses the FSRS-6 short-term formula (`S * e^(w17 (G - 3 + w18)) * S^-w19`; good and
   easy never lower stability).
 
@@ -89,6 +105,14 @@ given to us by the Lead. All three match:
 The tests also pin a golden snapshot from this implementation (six "good" reviews on time: 0, 2, 11, 46, 163, 498
 days; a lapse after them: stability 6.890412507565337, difficulty 7.383202320049203, state relearning), so a change to
 the formulas or parameters must be deliberate.
+
+## What proves the row lock
+
+`tests/fsrs.test.mjs` sends two reviews of one card at the same moment and checks that both apply in order. Locally
+it runs on the embedded database (PGlite), which serves one query at a time, so it passes there even without the lock.
+**Only the PostgreSQL run proves the row lock** (`SELECT ... FOR UPDATE`): the CI job "suites on Postgres 16 +
+Redis 7" in `.github/workflows/ci.yml` (`CI` and `DATABASE_URL` set). Keep that job a required check, and keep it
+without `continue-on-error`.
 
 ## Card state migration
 
