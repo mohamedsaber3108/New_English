@@ -12,6 +12,8 @@ import * as repo from './db/repo.js';
 import {log} from './observability.js';
 import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
+import {learnerModel} from './learnermodel.js';
+import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -174,6 +176,17 @@ export function customerRouter() {
     res.json({cards: (req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)).map(c => learnerCard(c))});
   }));
   router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
+  // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
+  // model and the review cards and writes nothing (no legacy import here either); nothing is stored.
+  // The flag is checked first, so with it off the route is 404 for everyone, signed in or not.
+  router.get('/customer/learning/plan', (req, res, next) => nextActivityPlanEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
+    const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
+    const model = await learnerModel(db, repo, id, {now});
+    const cards = await repo.learning.cards(db, id), due = cards.filter(c => c.due <= now).length;
+    const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: cards.length, settings, now})});
+  }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
   // Full personal-data export (data portability). Everything stored about the learner, minus secrets
