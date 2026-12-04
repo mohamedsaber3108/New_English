@@ -14,6 +14,7 @@ import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
+import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -186,6 +187,21 @@ export function customerRouter() {
     const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
     res.setHeader('Cache-Control', 'no-store');
     res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
+  }));
+  // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
+  // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
+  router.get('/customer/learning/sessions/:id/report', (req, res, next) => sessionReportEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
+    const sid = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) throw Object.assign(Error('Not found.'), {status: 404});
+    const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
+    const activity = await repo.learning.activityById(db, id, sid);
+    if (!activity) throw Object.assign(Error('Not found.'), {status: 404});
+    const earlier = await repo.learning.activitiesBefore(db, id, activity.createdAt, 500);
+    const model = await learnerModel(db, repo, id, {now});
+    const {due} = await repo.learning.cardCounts(db, id, now); // a count, the cards are not read
+    const next = nextBestActivity(model, {due, settings: {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level}});
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({report: buildSessionReport({activity, earlier, model, next})});
   }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
