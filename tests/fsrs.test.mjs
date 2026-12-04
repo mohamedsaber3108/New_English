@@ -122,16 +122,34 @@ const dbChecks = async (db, tag) => {
     const r2 = await learning.gradeReview(db, user, {word: 'luggage', good: true});
     const row = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
     ok(Number.isFinite(r2.card.stability) && Number(row.stability) === r2.card.stability && Number(row.difficulty) === r2.card.difficulty && Number(row.ease) === 2.5 && Number(row.reps) === 3, 'flag on: the first review stores FSRS state; ease is kept and reps updated in the SM-2 columns');
-    // back to SM-2: the FSRS state stays in the row (COALESCE), nothing is lost
-    delete process.env.SCHEDULER;
-    const r3 = await learning.gradeReview(db, user, {word: 'luggage', good: true});
-    const row2 = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
-    ok(Number(row2.stability) === r2.card.stability && Number(row2.reps) === 4, 'switching back to SM-2 keeps the FSRS state in the row; SM-2 carries on');
     // fix 3: a card with FSRS state, read with the flag off, comes back in the old shape (the row keeps the state)
+    delete process.env.SCHEDULER;
     const FSRS_KEYS = ['stability', 'difficulty', 'fsrsState', 'fsrsStep'];
     const oldShape = c => FSRS_KEYS.every(k => !(k in c));
     const prog = await learning.progress(db, user);
-    ok(oldShape(r3.card) && r3.reviews.every(oldShape) && prog.reviews.every(oldShape) && Number.isFinite((await repo.learning.cards(db, uid)).find(c => c.word === 'luggage').stability), 'flag off: a card with FSRS state comes back without stability, difficulty or step fields (gradeReview card and list, progress); the row keeps them');
+    ok(prog.reviews.every(oldShape) && Number.isFinite((await repo.learning.cards(db, uid)).find(c => c.word === 'luggage').stability), 'flag off: a card with FSRS state comes back without stability, difficulty or step fields (progress list); the row keeps them');
+    // back to SM-2: an SM-2 step on a row with FSRS state empties the four FSRS columns (they would be stale)
+    const r3 = await learning.gradeReview(db, user, {word: 'luggage', good: true});
+    const row2 = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
+    ok(oldShape(r3.card) && r3.reviews.every(oldShape) && Number(row2.reps) === 4 && ['stability', 'difficulty', 'fsrs_state', 'fsrs_step'].every(k => row2[k] === null), 'switching back to SM-2: the SM-2 step is stored and the four FSRS columns are NULL; the answer has the old shape');
+    // round trip SM-2 -> FSRS -> SM-2 (a lapse) -> FSRS: the second FSRS review starts from the converted SM-2 card,
+    // not from the stability the first FSRS review left behind
+    {
+      const w = 'ticket';
+      await db.tx(q => repo.learning.upsertCard(q, uid, {word: w, reps: 3, interval: 15, ease: 2.5, due: T0, lapses: 0}, T0 - 15 * DAY, {reviewed: true}));
+      process.env.SCHEDULER = 'fsrs';
+      const f1 = await learning.gradeReview(db, user, {word: w, good: true});
+      delete process.env.SCHEDULER;
+      await learning.gradeReview(db, user, {word: w, good: false});
+      const sm2Card = (await repo.learning.cards(db, uid)).find(c => c.word === w);
+      process.env.SCHEDULER = 'fsrs';
+      const now = Date.now();
+      const fromSm2 = F.review(sm2Card, GOOD, now), fromStale = F.review({...sm2Card, stability: f1.card.stability, difficulty: f1.card.difficulty, fsrsState: f1.card.fsrsState, fsrsStep: f1.card.fsrsStep}, GOOD, now);
+      const f2 = await learning.gradeReview(db, user, {word: w, good: true});
+      delete process.env.SCHEDULER;
+      ok(!('stability' in sm2Card) && sm2Card.lapses === 1 && f2.card.stability === fromSm2.stability && f2.card.difficulty === fromSm2.difficulty && f2.card.stability !== fromStale.stability,
+        `round trip SM-2 -> FSRS -> SM-2 lapse -> FSRS: the second FSRS review starts from the converted SM-2 card (stability ${f2.card.stability}; from the stale state it would be ${fromStale.stability})`);
+    }
     ok(oldShape(learnerCard({word: 'w', reps: 1, interval: 1, ease: 2.5, due: T0, lapses: 0, stability: 3, difficulty: 5, fsrsState: 2, fsrsStep: null}, {})) && 'stability' in learnerCard({word: 'w', stability: 3, difficulty: 5}, {SCHEDULER: 'fsrs'}), 'learnerCard strips FSRS fields only when SCHEDULER is not fsrs');
     // two reviews of one card at the same moment: the row lock (SELECT ... FOR UPDATE in one transaction) makes them
     // run one after the other, so both apply in order and neither update is lost
@@ -171,6 +189,12 @@ console.log('-- migration 013: up and down');
     const cols = async () => (await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'review_cards' ORDER BY ordinal_position")).rows.map(r => r.column_name);
     const up = await cols();
     ok(up.includes('stability') && up.includes('difficulty') && db.applied.includes('013_review_cards_fsrs.sql'), 'up: review_cards has stability and difficulty, and 013 is recorded');
+    const checks = (await db.query("SELECT conname, convalidated FROM pg_constraint WHERE conname IN ('review_cards_fsrs_state_check', 'review_cards_fsrs_step_check') ORDER BY conname")).rows;
+    const mig = await readFile(new URL('../server/db/migrations/013_review_cards_fsrs.sql', import.meta.url), 'utf8');
+    ok(checks.length === 2 && checks.every(c => c.convalidated) && (mig.match(/NOT VALID;/g) || []).length === 2 && (mig.match(/VALIDATE CONSTRAINT/g) || []).length === 2, 'up: the two CHECK constraints are added NOT VALID, then validated in separate statements');
+    let badState = false;
+    try { await db.tx(async q => { await repo.users.create(q, {id: 'u-chk', email: 'chk@example.com', name: 'Chk', password: 'x'}); await q.query("INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, created_at, fsrs_state) VALUES ('u-chk', 'gate', 0, 0, 2.5, 0, 0, 0, 7)"); }); } catch (e) { badState = /review_cards_fsrs_state_check/.test(e.message); }
+    ok(badState, 'up: the CHECK constraint refuses fsrs_state 7');
     // an SM-2 write must work on a database without the two columns (before 013, or after its down script)
     const plain = await createDb({databaseUrl: '', dataDir: 'memory://'});
     try {
@@ -188,7 +212,9 @@ console.log('-- migration 013: up and down');
     } finally { await plain.close(); }
     const repoSrc2 = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
     const upsert = repoSrc2.slice(repoSrc2.indexOf('async upsertCard'), repoSrc2.indexOf('async insertAssessment'));
-    ok(/if \(!fs\) \{[^]*?INSERT INTO review_cards \(user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at\) VALUES/.test(upsert) && !/if \(!fs\) \{[^]*?stability[^]*?return r\.rowCount > 0;\s*\}/.test(upsert.slice(0, upsert.indexOf('// FSRS state'))), 'the SM-2 path uses the original SQL, which does not name the FSRS columns');
+    const sm2Path = upsert.slice(0, upsert.indexOf('// FSRS state'));
+    ok(/if \(!fs\) \{[^]*?INSERT INTO review_cards \(user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at\) VALUES/.test(sm2Path) && /const reset = clearFsrs && !onlyIfMissing \? ', stability = NULL, difficulty = NULL, fsrs_state = NULL, fsrs_step = NULL' : '';/.test(sm2Path) && sm2Path.split('stability').length === 3,
+      'the SM-2 path uses the original SQL; it names the FSRS columns only to empty them when clearFsrs is set (a row with FSRS state)');
     await db.tx(q => repo.users.create(q, {id: 'u-mig', email: 'mig@example.com', name: 'Mig', password: 'x'}));
     await db.tx(q => repo.learning.upsertCard(q, 'u-mig', {word: 'gate', reps: 3, interval: 15, ease: 2.4, due: T0, lapses: 1, stability: 12.5, difficulty: 6}, T0, {reviewed: true}));
     await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/013_review_cards_fsrs.down.sql', import.meta.url), 'utf8')));

@@ -409,11 +409,15 @@ export const learning = {
   // whatever FSRS state the row already has (it does not name those columns), so switching schedulers never drops data.
   // A card without FSRS state is written with the original SQL, which names only the SM-2 columns: it works before
   // migration 013 and after its down script, and never touches stability or difficulty (any FSRS state stays).
-  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
+  // clearFsrs: an SM-2 write to a row that holds FSRS state also empties the four FSRS columns, so a later FSRS review
+  // converts the current SM-2 card instead of reusing a stale stability. Only that case names the 013 columns; every
+  // other SM-2 write is the original statement, so it works before migration 013 too.
+  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false, clearFsrs = false} = {}) {
     const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
     if (!fs) {
+      const reset = clearFsrs && !onlyIfMissing ? ', stability = NULL, difficulty = NULL, fsrs_state = NULL, fsrs_step = NULL' : '';
       const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
+        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed' + reset}`,
         [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
       return r.rowCount > 0;
     }

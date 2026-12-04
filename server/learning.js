@@ -150,7 +150,8 @@ export function createLearning(repo) {
       const current = await L.cardForUpdate(t, user.id, word);
       if (!current) throw Object.assign(Error('This word is not in your review list.'), {status: 404});
       const next = scheduleReview(current, gradeFromBinary(body.good), now);
-      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true});
+      // An SM-2 step after FSRS state: empty the FSRS columns (stale once SM-2 moves the card); FSRS converts afresh.
+      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true, clearFsrs: Number.isFinite(current.stability) && !Number.isFinite(next.stability)});
       return next;
     });
     return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c))};

@@ -20,9 +20,16 @@ this.
 
 ## Turning it on (deploy step)
 
-1. In `server/sources.js`, set the `fsrs-6` row's `status` to `"in use"`, so the MIT credit appears in the
-   attributions, and rebuild.
-2. Set `SCHEDULER=fsrs` in the service environment.
+1. Check the client's offline scheduler first. The client still runs its own local SM-2 scheduler for offline use;
+   with FSRS on the server, the client could show SM-2 intervals that differ from the server's. Decide how the client
+   shows the server's due dates before turning FSRS on. Not checked or changed in this PR.
+2. In `server/sources.js`, set the `fsrs-6` row's `status` to `"in use"`, copy its credit into
+   `client/src/attributions.js` (`tests/sources.test.mjs` checks the two match), and rebuild. The build then ships
+   the full MIT notice (`licenses/fsrs-6.txt`, with "Copyright (c) 2022 Open Spaced Repetition") as
+   `dist/licenses/fsrs-6.txt`, and the credit links to it, as for the fonts.
+3. Set `SCHEDULER=fsrs` in the service environment.
+
+Rollback: unset `SCHEDULER` first; run the 013 down file only with the flag off.
 
 The startup configuration check (`server/config.js`) logs a warning when `SCHEDULER=fsrs` is set while the `fsrs-6`
 row is not `"in use"`; `tests/config.test.mjs` checks it.
@@ -61,7 +68,7 @@ Learning steps follow py-fsrs `Scheduler.review_card` (states: 1 learning, 2 rev
 Source: **py-fsrs** by Open Spaced Repetition (https://github.com/open-spaced-repetition/py-fsrs), file
 `fsrs/scheduler.py`, `DEFAULT_PARAMETERS` (FSRS-6). Licence: **MIT** (py-fsrs: "Copyright (c) 2022 Open Spaced
 Repetition"; ts-fsrs is MIT too: "Copyright (c) 2026 Open Spaced Repetition"). The values and the licence were fetched
-from GitHub by the Lead on 2026-12-05 and given to us. We wrote our own implementation; no code was copied and **no
+from GitHub by the Lead on 2026-12-04 and given to us. We wrote our own implementation; no code was copied and **no
 package was added** (so no 7-day age check applies). Registered in `server/sources.js` as `fsrs-6`: tier B,
 attribution "FSRS algorithm by Open Spaced Repetition (MIT licence)" with the LICENSE URL, verified by that URL, status "not used"
 while the flag is off.
@@ -118,9 +125,16 @@ without `continue-on-error`.
 
 Migration 013 (`013_review_cards_fsrs.sql`) adds four nullable columns to `review_cards`: `stability`,
 `difficulty`, `fsrs_state` (1 learning, 2 review, 3 relearning) and `fsrs_step` (the learning or relearning step,
-NULL in review). Every SM-2 card has them NULL; SM-2 never writes them. Why a migration: stability and difficulty are
+NULL in review). Every SM-2 card has them NULL; SM-2 writes them only to set them back to NULL (below). Why a migration: stability and difficulty are
 fractional values, and the state and step carry the 1- and 10-minute steps between reviews; none fits the existing
 columns without overwriting SM-2 data.
+
+The two CHECK constraints (`fsrs_state` 1..3, `fsrs_step` >= 0) are added `NOT VALID` and then checked with
+`VALIDATE CONSTRAINT` in separate statements; the down file drops them before the columns. Limit: the app's
+migration runner wraps each file in one transaction, so the lock taken by `ADD COLUMN` is held until the file
+commits, including the validate scan. The new columns are all NULL, so the scan finds nothing to refuse, but it still
+reads `review_cards` once. On a large table, run the `VALIDATE CONSTRAINT` lines by hand outside the migration, or
+move them to a later migration.
 
 A card without FSRS state is written with the original SQL, which names only the SM-2 columns, so SM-2 keeps working
 on a database where 013 has not run yet or was rolled back (tested). Only a card with FSRS state uses the wider
@@ -135,10 +149,17 @@ The first time FSRS reviews an SM-2 card, it converts it (`toFsrs`). Default tak
 - elapsed time comes from `last_reviewed`, or the interval when there is none.
 
 Nothing is lost: `ease` is kept as it was, and `reps`, `interval`, `due` and `lapses` are updated the way SM-2 reads
-them. Switching back to SM-2 keeps the FSRS state in the row (an SM-2 write never clears it), so switching again
-continues from it. The down script removes only the four columns.
+them. Switching back to SM-2 resets the FSRS state: an SM-2 review of a card that has FSRS state sets the four
+FSRS columns to NULL in the same write (only this write names them; every other SM-2 write is the original
+statement). Next time FSRS reviews the card, it starts fresh from the SM-2 card (`toFsrs`), not from a stability
+that SM-2 has since made stale (for example after a lapse). `normalizeCard` and the SM-2 `review` build the card
+from the SM-2 fields only, so they never carry old FSRS values into the write. `tests/fsrs.test.mjs` runs
+SM-2, FSRS, SM-2 with a lapse, then FSRS, and checks the last review starts from the converted SM-2 card; it fails on
+the old code. A card FSRS reviewed but SM-2 has not touched since keeps its state, and with the flag off the learner
+gets it back without the FSRS fields. The down script removes only the two constraints and the four columns.
 
 ## Not done here
 
 - Per-learner parameter optimisation (FSRS can fit parameters to a learner's history).
-- Showing predicted recall in the review screen; the client still runs its own local scheduler for offline use.
+- Showing predicted recall in the review screen; the client still runs its own local scheduler for offline use
+  (check it before turning FSRS on, step 1 above).

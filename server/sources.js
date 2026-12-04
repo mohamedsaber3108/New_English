@@ -90,8 +90,8 @@ export const SOURCES = [
     id: 'fsrs-6', name: 'FSRS-6 algorithm and default parameters (Open Spaced Repetition)', kind: 'scheduling formulas and 21 default parameters (no code copied)',
     licence: 'MIT (py-fsrs: Copyright (c) 2022 Open Spaced Repetition; ts-fsrs: Copyright (c) 2026 Open Spaced Repetition)', tier: 'B', tierNote: '', commercial: 'yes (MIT)', redistribution: 'yes, with the MIT notice',
     attribution: 'FSRS algorithm by Open Spaced Repetition (MIT licence): https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE', attributionAr: 'خوارزمية FSRS من مشروع Open Spaced Repetition، مرخّصة بموجب رخصة MIT.', used: 'server/fsrs.js, only when SCHEDULER=fsrs (off by default); our own implementation of the FSRS-6 formulas with the py-fsrs default parameters',
-    files: ['server/fsrs.js'], packages: [],
-    source: 'https://github.com/open-spaced-repetition/py-fsrs (fsrs/scheduler.py DEFAULT_PARAMETERS, FSRS-6)', verified: 'https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE', lastVerified: '2026-12-05', status: 'not used', approval: '', note: '',
+    files: ['server/fsrs.js'], packages: [], licenseFile: 'licenses/fsrs-6.txt',
+    source: 'https://github.com/open-spaced-repetition/py-fsrs (fsrs/scheduler.py DEFAULT_PARAMETERS, FSRS-6)', verified: 'https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
   },
   {
     id: 'cefr-descriptors', name: 'USAM CEFR can-do descriptors', kind: 'can-do statements per skill and level (English and Arabic)',
@@ -139,6 +139,7 @@ export const SOURCES = [
 
 // What the about page may show: only rows that are shipped or produced at run time and carry attribution text, and only
 // their id, name and attribution. client/src/attributions.js must equal this (tests/sources.test.mjs).
-export const attributions = () => SOURCES.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution).map(({id, name, attribution, attributionAr, packages}) => ({id, name, attribution, attributionAr, ...(packages.length ? {license: licensePath(id)} : {})}));
-// The licence files the build ships: one per shipped row with a package, copied from node_modules/<package>/LICENSE.
-export const licenseFiles = () => SOURCES.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution && s.packages.length).map(s => ({id: s.id, from: `node_modules/${s.packages[0]}/LICENSE`, to: `licenses/${s.id}.txt`}));
+export const attributions = (list = SOURCES) => list.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution).map(({id, name, attribution, attributionAr, packages, licenseFile}) => ({id, name, attribution, attributionAr, ...(packages.length || licenseFile ? {license: licensePath(id)} : {})}));
+// The licence files the build ships: one per shipped row with a package, copied from node_modules/<package>/LICENSE,
+// or, for a row without a package (formulas we implemented ourselves), from its licenseFile in this repo.
+export const licenseFiles = (list = SOURCES) => list.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution && (s.packages.length || s.licenseFile)).map(s => ({id: s.id, from: s.packages.length ? `node_modules/${s.packages[0]}/LICENSE` : s.licenseFile, to: `licenses/${s.id}.txt`}));
