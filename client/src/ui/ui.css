@@ -19,9 +19,9 @@
 .usam-btn-secondary { background: transparent; color: var(--usam-color-text); border-color: color-mix(in srgb, var(--usam-color-text) 30%, transparent); }
 .usam-btn-danger { background: transparent; color: var(--usam-color-danger); border-color: var(--usam-color-danger); }
 .usam-btn-ghost { background: transparent; color: var(--usam-color-accent); }
-.usam-btn:hover:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, var(--usam-color-text) 10%, transparent), color-mix(in srgb, var(--usam-color-text) 10%, transparent)); }
+.usam-btn:hover:not(:disabled):not([aria-disabled=true]) { background-image: linear-gradient(color-mix(in srgb, var(--usam-color-text) 10%, transparent), color-mix(in srgb, var(--usam-color-text) 10%, transparent)); }
 .usam-btn:disabled { opacity: .55; cursor: not-allowed; }
-.usam-btn[aria-busy=true] { cursor: progress; }
+.usam-btn[aria-disabled=true] { opacity: .55; cursor: progress; }
 .usam-btn-icon { display: inline-flex; }
 
 /* Select and its field */

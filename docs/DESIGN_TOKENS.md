@@ -16,10 +16,12 @@ Dark is the default. Light applies under `:root[data-theme=light]`, the same swi
 | `--usam-color-danger` | errors, destructive actions | `#efa899` | `#b55746` |
 | `--usam-color-success` | confirmations, "done" | `#22a687` | `#0f846d` |
 | `--usam-color-warning` | cautions, attention | `#e2b953` | `#b88727` |
-| `--usam-color-focus` | keyboard focus ring | `#8de5b9` | `#8de5b9` |
+| `--usam-color-focus` | keyboard focus ring | `#8de5b9` | `#087c65` |
 
-`focus` has the same value in both themes because that is what the admin console already used. Choose a light value in a
-contrast pass and change it in one place.
+**`focus` in light mode changed on purpose.** The old ring (`#8de5b9`) is about 1.5:1 on white, below the 3:1 that WCAG asks
+for a focus indicator. Light now uses `#087c65`: about 5.2:1 on white and about 4.5:1 on every light surface (checked in
+`tests/design-tokens.test.mjs` with a contrast calculation). Dark keeps `#8de5b9` (about 10:1). **This darkens the focus ring in
+light mode on every screen that uses the role** (today the four focus rings in `admin.css`); the other roles are unchanged.
 
 The older names now point at the roles with the same values: `--surface`, `--text`, `--muted`, `--mint` (accent), `--coral`
 (danger), `--teal` (success), `--gold` (warning). New CSS should use the `--usam-color-*` names.

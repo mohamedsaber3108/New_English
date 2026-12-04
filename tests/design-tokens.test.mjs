@@ -48,13 +48,15 @@ function varsOf(cssTexts) {
 const VAR = /var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)/g;
 function resolve(text, vars) { let t = text; for (let i = 0; i < 12; i++) { const n = t.replace(VAR, (m, name) => vars[name] ?? m); if (n === t) break; t = n; } return t.replace(/\s+/g, ' ').trim().toLowerCase(); }
 // differences between a "before" and an "after" stylesheet, theme by theme
-function compare(before, after, vBefore, vAfter) {
+// `intended`: changes that are meant on purpose, as {theme: [[pattern, replacement]]}, applied to the "before" text of that theme
+function compare(before, after, vBefore, vAfter, intended = {}) {
   const a = parseCss(before), b = parseCss(after), diffs = [];
+  const want = (theme, text) => (intended[theme] || []).reduce((t, [re, to]) => t.replace(re, to), text);
   if (a.length !== b.length) return [`rule count ${a.length} -> ${b.length}`];
   a.forEach((r, i) => {
     const q = b[i];
     if (r.sel.trim() !== q.sel.trim() || r.ctx !== q.ctx) { diffs.push(`rule ${i}: selector changed (${r.sel.trim().slice(0, 50)})`); return; }
-    for (const theme of themesOf(r.sel)) if (resolve(r.body, vBefore[theme]) !== resolve(q.body, vAfter[theme])) diffs.push(`rule ${i} (${theme}): ${r.sel.trim().slice(0, 60)}`);
+    for (const theme of themesOf(r.sel)) if (resolve(want(theme, r.body), vBefore[theme]) !== resolve(q.body, vAfter[theme])) diffs.push(`rule ${i} (${theme}): ${r.sel.trim().slice(0, 60)}`);
   });
   return diffs;
 }
@@ -65,7 +67,7 @@ const block = sel => tRules.find(r => r.sel.trim() === sel)?.body || '';
 const get = (body, name) => body.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
 const ROLES = ['surface', 'text', 'muted', 'accent', 'danger', 'success', 'warning', 'focus'];
 const GOLD_DARK = {surface: '#0d2925', text: '#eef6f2', muted: '#9cb9b0', accent: '#8fd6c2', danger: '#efa899', success: '#22a687', warning: '#e2b953', focus: '#8de5b9'};
-const GOLD_LIGHT = {surface: '#fff', text: '#0a2c27', muted: '#59756c', accent: '#087c65', danger: '#b55746', success: '#0f846d', warning: '#b88727', focus: '#8de5b9'};
+const GOLD_LIGHT = {surface: '#fff', text: '#0a2c27', muted: '#59756c', accent: '#087c65', danger: '#b55746', success: '#0f846d', warning: '#b88727', focus: '#087c65'}; // focus in light is the one intended change: darker, for contrast (checked below)
 const dark = block(':root'), light = block(':root[data-theme=light]');
 ok(ROLES.every(r => /^#[0-9a-f]{3,6}$/i.test(get(dark, 'usam-color-' + r) || '')), 'all 8 roles (surface, text, muted, accent, danger, success, warning, focus) are defined in the dark theme');
 ok(ROLES.every(r => /^#[0-9a-f]{3,6}$/i.test(get(light, 'usam-color-' + r) || '')), 'all 8 roles are defined in the light theme');
@@ -80,13 +82,27 @@ const styles = await read('../client/src/styles.css'), admin = await read('../cl
   ok(first[0].includes('/motion-tokens.css') && first[1].includes('/styles/tokens.css') && first.every(l => l.startsWith('@')), 'styles.css loads the motion tokens and then the design tokens first');
 }
 
+// WCAG 2 contrast ratio between two colours (#rgb or #rrggbb)
+const lum = h => { let x = h.replace('#', ''); if (x.length === 3) x = [...x].map(c => c + c).join(''); const c = [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+{
+  const lightSurfaces = ['#ffffff', '#f7f8f6', '#f0f6f2', '#e8f2ed'], darkSurfaces = ['#0d2925', '#081d1a', '#11332e'];
+  const fl = get(light, 'usam-color-focus'), fd = get(dark, 'usam-color-focus');
+  const worstLight = Math.min(...lightSurfaces.map(s => contrast(fl, s))), worstDark = Math.min(...darkSurfaces.map(s => contrast(fd, s)));
+  ok(worstLight >= 4.4, `light focus ${fl} has at least 4.4:1 on every light surface (worst ${worstLight.toFixed(2)}:1; a focus ring needs 3:1)`);
+  ok(worstDark >= 3, `dark focus ${fd} has at least 3:1 on every dark surface (worst ${worstDark.toFixed(2)}:1)`);
+  ok(contrast('#8de5b9', '#ffffff') < 3, 'the OLD light ring (#8de5b9) was under 3:1 on white (1.5:1): that is why it changed');
+  ok(Math.abs(contrast('#000000', '#ffffff') - 21) < 0.01 && Math.abs(contrast('#ffffff', '#ffffff') - 1) < 0.01, 'the contrast calculation gives 21:1 for black on white and 1:1 for equal colours');
+}
+
 console.log('-- no screen changes value');
 const oldStyles = await read('./fixtures/styles-before-tokens.css'), oldAdmin = await read('./fixtures/admin-before-tokens.css'), motion = await read('../client/src/styles/motion-tokens.css');
 const vOld = varsOf([oldStyles, motion]), vNew = varsOf([styles, tokens, motion]);
 ok(Object.keys(vNew.dark).length > Object.keys(vOld.dark).length && Object.keys(vOld.dark).length > 15, `variables read: ${Object.keys(vOld.dark).length} before, ${Object.keys(vNew.dark).length} after`);
 const dStyles = compare(oldStyles, styles, vOld, vNew);
 ok(parseCss(styles).length > 300 && dStyles.length === 0, `styles.css: all ${parseCss(styles).length} rules give the same values in the dark and the light theme as before${dStyles.length ? ' - DIFFERENT: ' + dStyles.slice(0, 5).join('; ') : ''}`);
-const dAdmin = compare(oldAdmin, admin, vOld, vNew);
+// the focus ring in LIGHT is meant to change (#8de5b9 -> the new light focus role); nothing else may
+const dAdmin = compare(oldAdmin, admin, vOld, vNew, {light: [[/outline:(\d+)px solid #8de5b9/g, 'outline:$1px solid #087c65']]});
 ok(parseCss(admin).length > 100 && dAdmin.length === 0, `admin.css: all ${parseCss(admin).length} rules give the same values in both themes as before${dAdmin.length ? ' - DIFFERENT: ' + dAdmin.slice(0, 5).join('; ') : ''}`);
 {
   // the legacy variables still resolve to exactly what they were, in both themes

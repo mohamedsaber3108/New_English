@@ -2,10 +2,8 @@
 // functions, the markup and aria roles of every component (server-rendered), and the style rules (only SHC-1 tokens, only
 // logical properties). The real keyboard behaviour in a browser (focus trap, Esc, arrow keys in right-to-left) is tests/e2e/ui-kit.e2e.mjs.
 import {readFile, readdir, mkdir, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {transformWithEsbuild} from 'vite';
-import {tabKeyTarget, trapTabTarget} from '../client/src/ui/keys.js';
+import {tabKeyTarget, trapTabTarget, hasShortcutModifier, addToast, defaultDuration} from '../client/src/ui/keys.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -19,6 +17,24 @@ ok(['ArrowUp', 'ArrowDown', 'a', 'Tab', 'Enter', ' '].every(k => tabKeyTarget(k,
 ok(trapTabTarget(false, 0, 3) === 1 && trapTabTarget(false, 2, 3) === 0 && trapTabTarget(true, 0, 3) === 2 && trapTabTarget(true, 2, 3) === 1, 'dialog focus trap: Tab wraps from the last to the first, Shift+Tab from the first to the last');
 ok(trapTabTarget(false, -1, 3) === 0 && trapTabTarget(true, -1, 3) === 2 && trapTabTarget(false, 0, 1) === 0 && trapTabTarget(true, 0, 1) === 0 && trapTabTarget(false, 0, 0) === null, 'focus on the dialog itself enters at the first (or last) element; one element keeps focus; none gives null');
 
+ok(hasShortcutModifier({altKey: true}) && hasShortcutModifier({ctrlKey: true}) && hasShortcutModifier({metaKey: true}) && !hasShortcutModifier({shiftKey: true}) && !hasShortcutModifier({}) && !hasShortcutModifier(null), 'Alt, Ctrl or Meta held means a browser shortcut (Shift alone does not)');
+{
+  const tabsSrc = await readFile(new URL('../client/src/ui/Tabs.jsx', import.meta.url), 'utf8');
+  const guard = tabsSrc.indexOf('hasShortcutModifier(e)'), handler = tabsSrc.indexOf('tabKeyTarget(e.key'), prevent = tabsSrc.indexOf('e.preventDefault()');
+  ok(guard > 0 && guard < handler && guard < prevent && /if \(hasShortcutModifier\(e\)\) return;/.test(tabsSrc), 'Tabs: the shortcut guard returns first, before the key is read and before preventDefault, so Alt+Left, Ctrl+Home and Cmd+Arrow still reach the browser');
+}
+{
+  const err = id => ({id, kind: 'error'}), info = id => ({id, kind: 'info'});
+  const ids = list => list.map(t => t.id).join();
+  ok(ids(addToast([info(1), info(2)], info(3), 5)) === '1,2,3', 'toasts: under the limit nothing is removed');
+  ok(ids(addToast([info(1), info(2), info(3), info(4), info(5)], info(6), 5)) === '2,3,4,5,6', 'toasts: over the limit the oldest goes');
+  ok(ids(addToast([err(1), info(2), info(3), info(4), info(5)], info(6), 5)) === '1,3,4,5,6', 'toasts: the oldest NON-error goes first, so an older error stays');
+  ok(ids(addToast([err(1), err(2), err(3), info(4), info(5)], err(6), 5)) === '1,2,3,5,6' && ids(addToast([err(1), err(2), err(3), err(4), err(5)], err(6), 5)) === '2,3,4,5,6', 'toasts: errors are removed only when every older toast is an error (then the oldest error)');
+  ok(ids(addToast([err(1), err(2), err(3), err(4), err(5)], info(6), 5)) === '2,3,4,5,6' && addToast([err(1), err(2), err(3), err(4), err(5)], info(6), 5).at(-1).id === 6, 'toasts: the toast just added is never the one removed');
+  const before = [info(1)], after = addToast(before, info(2)); ok(before.length === 1 && after.length === 2, 'toasts: the list given is not changed');
+  ok(defaultDuration('error') === 0 && defaultDuration('info') === 6000 && defaultDuration('success') === 6000, 'toasts: an error stays until dismissed by default (0); info and success last 6 seconds');
+}
+
 console.log('-- the components (markup and roles)');
 // compile the JSX files with the same transform Vite uses and load them from a folder inside node_modules (so react resolves)
 const SRC = new URL('../client/src/ui/', import.meta.url), OUT = new URL('../node_modules/.usam-ui-test/', import.meta.url);
@@ -29,7 +45,7 @@ for (const f of (await readdir(SRC)).filter(f => /\.(jsx|js)$/.test(f) && f !== 
   // the compiled files sit next to each other as .mjs, so point their relative imports at the .mjs names
   await writeFile(new URL(f.replace(/\.(jsx|js)$/, '.mjs'), OUT), out.replace(/\.\/(\w+)\.(jsx|js)(?=["'])/g, './$1.mjs'));
 }
-const load = n => import(pathToFileURL(join(OUT.pathname, n + '.mjs')).href);
+const load = n => import(new URL(n + '.mjs', OUT).href);
 const React = (await import('react')).default, {renderToStaticMarkup: html} = await import('react-dom/server');
 const {Button} = await load('Button'), {Select} = await load('Select'), {Tabs} = await load('Tabs'), {Dialog} = await load('Dialog'), {ToastProvider, useToast} = await load('Toast');
 const h = React.createElement;
@@ -38,7 +54,15 @@ const h = React.createElement;
   ok(/<button[^>]*type="button"/.test(b) && /usam-btn-primary/.test(b) && /usam-btn-md/.test(b) && />Save</.test(b), 'Button: a real button, type=button by default, primary variant, label inside');
   ok(/type="submit"/.test(html(h(Button, {type: 'submit'}, 'Go'))) && /usam-btn-secondary/.test(html(h(Button, {variant: 'nonsense'}, 'x'))), 'Button: type=submit when asked; an unknown variant falls back to secondary');
   const l = html(h(Button, {loading: true}, 'Save'));
-  ok(/disabled=""/.test(l) && /aria-busy="true"/.test(l) && !/aria-busy/.test(b) && /disabled=""/.test(html(h(Button, {disabled: true}, 'x'))), 'Button: loading disables it and sets aria-busy; a normal button has no aria-busy');
+  ok(/aria-disabled="true"/.test(l) && /aria-busy="true"/.test(l) && !/\sdisabled=""/.test(l) && !/aria-busy|aria-disabled/.test(b) && /\sdisabled=""/.test(html(h(Button, {disabled: true}, 'x'))) && !/aria-disabled/.test(html(h(Button, {disabled: true}, 'x'))), 'Button: loading sets aria-disabled and aria-busy but NOT disabled (so it keeps focus); a disabled button is really disabled; a normal one has neither');
+  {
+    // a loading button swallows the click (no onClick, default prevented); a normal one calls onClick. Rendered element props are read directly.
+    const calls = [], tree = props => Button.render(props, null);
+    const prevented = []; const ev = () => ({preventDefault() { prevented.push(1); }});
+    tree({loading: true, onClick: () => calls.push('loading')}, null).props.onClick(ev());
+    tree({onClick: () => calls.push('normal')}, null).props.onClick(ev());
+    ok(calls.join() === 'normal' && prevented.length === 1, 'Button: a click on a loading button does not call onClick and is default-prevented (a submit button sends nothing); a normal click calls onClick');
+  }
   ok(/<span class="usam-btn-icon" aria-hidden="true">/.test(html(h(Button, {icon: h('i')}, 'x'))), 'Button: an icon is hidden from screen readers');
 }
 {
@@ -96,8 +120,13 @@ console.log('-- styles and files');
   const idx = await read('../client/src/ui/index.js');
   ok(idx.includes("./ui.css'") && ['Button', 'Dialog', 'ToastProvider', 'useToast', 'Tabs', 'Select'].every(n => new RegExp(`\\b${n}\\b`).test(idx)), 'index.js loads the styles and exports the five components');
   // no existing screen uses it yet
-  const src = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f));
-  const users = []; for (const f of src) if (/["']\.\/ui(\/[\w.]*)?["']/.test(await read('../client/src/' + f))) users.push(f);
+  // every .js and .jsx under client/src, in subfolders too, except the kit itself; any relative import that ends at a folder called ui
+  // ("./ui", "./ui/index.js", "../ui", "../../ui/Button.jsx") counts
+  const walk = async dir => { const out = []; for (const e of await readdir(new URL(dir, import.meta.url), {withFileTypes: true})) { if (e.isDirectory()) { if (dir !== '../client/src/' || e.name !== 'ui') out.push(...await walk(dir + e.name + '/')); } else if (/\.(js|jsx)$/.test(e.name)) out.push(dir + e.name); } return out; };
+  const src = await walk('../client/src/'), UI_IMPORT = /["'](?:\.{1,2}\/)+(?:[\w.-]+\/)*ui(?:\/[\w./-]*)?["']/;
+  ok(src.length > 20 && !src.some(f => f.includes('/ui/')), `the scan covers ${src.length} files in client/src and its subfolders (the kit is left out)`);
+  ok(UI_IMPORT.test('x from "./ui"') && UI_IMPORT.test("x from './ui/index.js'") && UI_IMPORT.test("x from '../ui'") && UI_IMPORT.test("x from '../../ui/Button.jsx'") && UI_IMPORT.test("x from './panels/ui/Tabs.jsx'") && !UI_IMPORT.test("x from './uikit.js'") && !UI_IMPORT.test("x from './build.js'"), 'the check recognises ./ui, ../ui, deeper and nested ui imports, and not look-alikes');
+  const users = []; for (const f of src) if (UI_IMPORT.test(await read(f))) users.push(f);
   ok(users.length === 0, `no existing screen imports the kit yet${users.length ? ' - FOUND: ' + users.join(', ') : ''}`);
   const dialog = await read('../client/src/ui/Dialog.jsx');
   ok(/key === 'Escape'/.test(dialog) && /trapTabTarget/.test(dialog) && /aria-modal="true"/.test(dialog) && /returnTo/.test(dialog) && /createPortal/.test(dialog), 'Dialog source: Esc, the focus trap, aria-modal, focus return and the portal are all there');

@@ -3,12 +3,13 @@
 // Controlled: pass `value` and `onChange`. Every panel is rendered (the others are `hidden`) so aria-controls always points
 // at a real element. `dir` defaults to the direction the browser computes for the list.
 import React, {useId, useRef} from 'react';
-import {tabKeyTarget} from './keys.js';
+import {tabKeyTarget, hasShortcutModifier} from './keys.js';
 
 export function Tabs({tabs, value, onChange, label, dir, className = ''}) {
   const base = 'usam-tabs-' + useId().replace(/:/g, ''), list = useRef(null), buttons = useRef([]);
   const index = Math.max(0, tabs.findIndex(t => t.id === value));
   const onKeyDown = e => {
+    if (hasShortcutModifier(e)) return; // Alt+Left (Back), Ctrl+Home, Cmd+Arrow ... belong to the browser
     const d = dir || (typeof getComputedStyle === 'function' && list.current ? getComputedStyle(list.current).direction : 'ltr');
     const next = tabKeyTarget(e.key, index, tabs.length, d);
     if (next === null) return;

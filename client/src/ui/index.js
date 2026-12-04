@@ -6,4 +6,4 @@ export {Dialog, FOCUSABLE} from './Dialog.jsx';
 export {ToastProvider, useToast, TOAST_KINDS} from './Toast.jsx';
 export {Tabs} from './Tabs.jsx';
 export {Select} from './Select.jsx';
-export {tabKeyTarget, trapTabTarget} from './keys.js';
+export {tabKeyTarget, trapTabTarget, hasShortcutModifier, addToast} from './keys.js';
