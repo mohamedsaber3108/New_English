@@ -19,6 +19,7 @@ import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
 import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {createAdapter,openaiProvider,selectChat} from './aiadapter.js';
 import {createBudget} from './aibudget.js';
+import {learnerLanguages} from './languages.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
 installProcessHandlers();
@@ -62,7 +63,7 @@ app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
 const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json({error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
-app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:Object.keys(packs)}));
+app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
 // (the limiter falls back to per-instance memory limits so the service stays available and limited).
