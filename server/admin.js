@@ -16,7 +16,7 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
-import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor} from './placement.js';
+import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor, overrideReasonFrom} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
@@ -705,7 +705,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // read their own assessments row (history, data export), so it holds only from, to, skill, at and basedOn: never
   // the admin or the reason.
   router.post('/admin/users/:id/placement-level', ...userAction('users.write', async (q, u, req) => {
-    const reason = reasonOf(req), level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
+    // the reason comes from a fixed list (overrideReasonFrom), with a short note only for "other"; a fresh step-up
+    // (re-entered password, as for the other sensitive actions) is required
+    const why = overrideReasonFrom(req.body);
+    if (why.error) throw Object.assign(httpError(400, why.error), {needReason: true});
+    const {reason, note = null} = why, level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
     if (!PLACEMENT_LEVELS.includes(level)) throw httpError(400, 'Choose a level: A1, A2, B1, B2, C1 or C2.');
     if (skill !== null && !PLACEMENT_SKILLS.includes(skill)) throw httpError(400, 'Skill must be Listening, Reading, Grammar or Vocabulary.');
     const latest = await repo.learning.latestAssessment(q, u.id);
@@ -719,9 +723,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     result.override = {skill, from, to: level, at, basedOn: latest.id};
     const row = {id: randomUUID(), userId: u.id, kind: 'placement-override', answers: {}, result, createdAt: at};
     await repo.learning.insertAssessment(q, row);
-    await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, assessmentId: row.id, basedOn: latest.id}});
+    await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, ...(note ? {note} : {}), assessmentId: row.id, basedOn: latest.id}});
     return {placement: {level: result.level ?? null, skillLevels: result.skillLevels ?? null, assessmentId: row.id}};
-  }));
+  }, {sensitive: true}));
 
   // ---------------- Orders ----------------
   router.get('/admin/orders', requireAdmin('orders.read'), async (req, res) => {

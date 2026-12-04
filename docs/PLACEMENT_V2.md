@@ -76,7 +76,10 @@ Default taken, owner may change: **one completed v2 attempt per learner per 7 da
 
 `POST /api/assessment/v2` is limited to **30 calls per 10 minutes per signed-in learner**
 (`PLACEMENT_V2_RATE_LIMIT`) and, counted separately, **120 calls per 10 minutes per address when signed out**
-(`PLACEMENT_V2_ANON_RATE_LIMIT`), so a school behind one address is not blocked. It uses the shared limiter (`server/ratelimit.js`) with its own key
+(`PLACEMENT_V2_ANON_RATE_LIMIT`), so a small group behind one address is not blocked: 120 calls is about 17 full
+tests per 10 minutes (a full test takes at most 7 calls). A value in the environment counts only when it is a positive
+whole number; anything else (text, 0, a negative, a fraction) uses the default, so a bad value can never switch the
+limit off (tested). It uses the shared limiter (`server/ratelimit.js`) with its own key
 prefix `placement-v2:`, so it does not share a count with any other route. Over the limit: `429` with `Retry-After`
 and a message in English and Arabic. A full test takes at most 7 calls. There is no separate item route. The general
 `/api` limit applies as well. Tested.
@@ -85,11 +88,15 @@ and a message in English and Arabic. A full test takes at most 7 calls. There is
 
 No earlier admin path set a learner's level, so this PR adds one:
 
-`POST /api/admin/users/:id/placement-level` with `{level, skill?, reason}`
+`POST /api/admin/users/:id/placement-level` with `{level, skill?, reason, note?}`
 
 - Needs an admin session with `users.write` (owner and administrator roles; finance, support and viewer get 403).
   There is no teacher role yet.
-- `reason` is required (at least 5 characters, as for the other admin user actions).
+- It needs a fresh step-up (the admin re-enters their password, as for the other sensitive admin actions);
+  without it the answer is 403 with `stepUp: true`.
+- `reason` is one of a fixed list: `teacher-interview`, `retest-in-class`, `data-error`, `other`. A `note` (3 to 200
+  characters) is allowed, and required, only with `other`. Free text in `reason` is refused. The reason and the note
+  go into the audit row only.
 - `level` is A1 to C2. Without `skill` it sets the overall level; with `skill` (Listening, Reading, Grammar or
   Vocabulary) it sets that skill's level and score, on a v2 result only.
 - It copies the learner's latest result with the new level into a new `assessments` row of kind
@@ -102,6 +109,16 @@ data export), so it never holds the admin or the reason: those are only in the a
 - A learner with no placement result gets 409. An override does not reset the retake rule.
 
 Tested: role checks (also in `tests/route-permissions.test.mjs`), the reason is required, the audit row is written.
+
+## Slow key probing (known limit)
+
+The test is adaptive, so the next item shows whether the last answer was right. A learner could map the answer key
+slowly, over many weeks of retakes, and then answer everything right. The limits that slow this down: one stored
+attempt per 7 days, the rate limits above, and the item order. For a signed-in learner, the order of the two items
+in each level depends on the learner and on how many v2 attempts they have stored. So a retake can start a level on
+the other item, and the path through the bank changes. This is a cheap guard, not a full fix: the bank and the
+answer keys are fixed (48 items), so a patient learner can still learn them. The real fix is a larger or rotating
+item bank, which is out of scope here. An admin override (above) can correct a level that looks wrong.
 
 ## Instructions in English and Arabic
 

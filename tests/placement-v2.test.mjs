@@ -28,6 +28,8 @@ const answerBy = (skill, pattern, answers = {}) => {
   }
 };
 const path = w => w.asked.map(a => a.level + (a.correct ? '+' : '-')).join(' ');
+// seed: the item-order seed the server uses for a signed-in learner (`${userId}:${attempts}`), or null signed out
+const allRight = (seed = null) => { const a = {}; for (let n = 0; n < 30; n++) { const st = P.placementStep(a, {seed}); if (st.done) return a; for (const it of st.next) a[it.id] = P.BANK.find(b => b.id === it.id).answer; } };
 
 console.log('-- item bank');
 {
@@ -89,6 +91,17 @@ console.log('-- a whole test and its result');
   ok(JSON.stringify(clean) === '{"p2-g-a2-1":1}' && JSON.stringify(P.cleanAnswers([1])) === '{}' && JSON.stringify(P.cleanAnswers(null)) === '{}', 'cleanAnswers keeps only known v2 item ids with whole-number options');
 }
 
+console.log('-- item order on a retake (slow key probing)');
+{
+  const firsts = seed => P.SKILLS.map(sk => P.walk(sk, {}, seed).next.id).join();
+  const seeds = [...Array(6).keys()].map(n => firsts(`learner-1:${n}`));
+  ok(firsts(null) === P.SKILLS.map(sk => P.BANK.find(i => i.skill === sk && i.level === 'A2').id).join() && firsts('learner-1:0') === firsts('learner-1:0'), 'no seed: bank order; the same seed always gives the same order (stable within an attempt)');
+  ok(new Set(seeds).size > 1, `different attempts start levels on different items (${new Set(seeds).size} different first-item sets over 6 attempts)`);
+  const full = allRight('learner-1:3'), st = P.placementStep(full, {seed: 'learner-1:3'});
+  ok(st.done && st.result.level === 'C2' && JSON.stringify(P.placementStep(full, {seed: 'learner-1:3'})) === JSON.stringify(st), 'a seeded attempt replays the same way and grades the same');
+  ok(P.BANK.length === 48 && P.SKILLS.every(sk => P.BANK.filter(i => i.skill === sk).map(i => i.answer).sort().join() === '0,0,0,0,1,1,1,1,2,2,2,2'), 'the bank and the answer keys are unchanged (48 items, 4/4/4 per skill)');
+}
+
 console.log('-- time limits (WCAG 2.2.1)');
 {
   const items = P.placementStep({}).next;
@@ -121,7 +134,6 @@ console.log('-- docs');
 
 console.log('-- API');
 // The full answer set that a learner who gets everything right sends at the end (read through the server walk).
-const allRight = () => { const a = {}; for (let n = 0; n < 30; n++) { const st = P.placementStep(a); if (st.done) return a; for (const it of st.next) a[it.id] = P.walk(it.skill, a).next.answer; } };
 const rnd = () => randomBytes(24).toString('hex'); // passwords and keys are generated per run (secret scan)
 async function apiSuite(label, extraEnv) {
   const dir = await mkdtemp(join(tmpdir(), 'usam-place-'));
@@ -145,7 +157,7 @@ async function apiSuite(label, extraEnv) {
     for (let i = 0; i < 30; i++) {
       const r = await v2(o, cookie, {answers, ...(time ? {time} : {})});
       if (r.data.done || r.status !== 200) return r;
-      for (const it of r.data.next) answers[it.id] = P.walk(it.skill, answers).next.answer;
+      for (const it of r.data.next) answers[it.id] = P.BANK.find(b => b.id === it.id).answer;
     }
     return null;
   };
@@ -167,8 +179,15 @@ async function apiSuite(label, extraEnv) {
     const lc = await register(lim.o, 'lim');
     const lt = [await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}})];
     ok(lt[0].status === 200 && lt[1].status === 200 && lt[2].status === 429, `${label}: rate limit: a signed-in learner has their own count, apart from the address (limit 2 for the test)`);
+    ok(['abc', '0', '-5', '2.5', '', ' ', undefined, '1e3'].every(v => P.limitFrom(v, 30) === 30) && P.limitFrom('5', 30) === 5 && P.limitFrom(' 12 ', 30) === 12, 'a rate limit from the environment counts only as a positive whole number; anything else uses the default');
     ok(P.RATE_LIMIT.limit === 30 && P.RATE_LIMIT.anonLimit === 120, 'defaults: 30 per learner and 120 per address (signed out) per 10 minutes');
     await stopServer(lim.child);
+
+    // a bad limit in the environment falls back to the default; it never switches the limit off or blocks everyone
+    const badEnv = await start({PLACEMENT_V2: 'true', PLACEMENT_V2_ANON_RATE_LIMIT: '-1', PLACEMENT_V2_RATE_LIMIT: 'abc'});
+    const be = await Promise.all([...Array(3)].map(() => v2(badEnv.o, null, {answers: {}})));
+    ok(be.every(r => r.status === 200), `${label}: PLACEMENT_V2_ANON_RATE_LIMIT=-1 and PLACEMENT_V2_RATE_LIMIT=abc use the defaults (calls answered: ${be.map(r => r.status).join(',')})`);
+    await stopServer(badEnv.child);
 
     const ownerEmail = `owner-${RUN}@example.com`;
     ok(await cli(['scripts/create-admin.mjs', '--email', ownerEmail, '--name', 'Owner', '--role', 'owner'], {ADMIN_PASSWORD: PW}) === 0, `${label}: owner account created`);
@@ -187,12 +206,13 @@ async function apiSuite(label, extraEnv) {
     const again = await v2(on.o, c, {answers: {}});
     const days = (Date.parse(again.data.retryAt) - Date.now()) / 86400000;
     ok(again.status === 429 && again.data.error === 'retake_too_soon' && days > 6.9 && days <= 7 && Number(again.retryAfter) > 6.9 * 86400 && again.data.message.en === `You can take the placement test again after ${learnerDay(Date.parse(again.data.retryAt))}.` && again.data.message.ar === `يمكنك إعادة اختبار تحديد المستوى بعد ${learnerDay(Date.parse(again.data.retryAt))}.`, `${label}: retake within 7 days: 429 with retryAt ${again.data.retryAt?.slice(0, 10)} (in ${days.toFixed(2)} days) and Retry-After`);
-    const full = await v2(on.o, c, {answers: allRight()});
+    const full = await v2(on.o, c, {answers: allRight(`${me.user.id}:1`)});
     const hist = (await call(on.o, '/api/customer/learning/assessments', {cookie: c})).data.assessments;
     ok(full.status === 429 && hist.length === 1, `${label}: a blocked complete attempt stores nothing (1 row)`);
     // parallel: several complete attempts at once store exactly one row
     const pc = await register(on.o, 'par');
-    const par = await Promise.all([...Array(6)].map(() => v2(on.o, pc, {answers: allRight()})));
+    const pid = (await call(on.o, '/api/customer/me', {cookie: pc})).data.user.id;
+    const par = await Promise.all([...Array(6)].map(() => v2(on.o, pc, {answers: allRight(`${pid}:0`)})));
     const ph = (await call(on.o, '/api/customer/learning/assessments', {cookie: pc})).data.assessments;
     ok(par.filter(r => r.status === 200 && r.data.stored === true).length === 1 && par.filter(r => r.status === 429).length === 5 && ph.length === 1, `${label}: 6 parallel complete attempts: exactly one stored (${par.map(r => r.status).join(',')}; rows ${ph.length})`);
 
@@ -204,29 +224,35 @@ async function apiSuite(label, extraEnv) {
     ok((await call(on.o, '/api/admin/admins', {method: 'POST', cookie: owner, body: {email: supEmail, name: 'Support person', role: 'support', password: PW, reason: 'placement test account'}})).status === 201, `${label}: support account created`);
     const support = await login(supEmail);
     const uid = me.user.id, url = `/api/admin/users/${uid}/placement-level`;
-    ok((await call(on.o, url, {method: 'POST', cookie: support, body: {level: 'B1', reason: 'teacher interview'}})).status === 403, `${label}: override: a support admin (no users.write) gets 403`);
-    ok((await call(on.o, url, {method: 'POST', body: {level: 'B1', reason: 'teacher interview'}})).status === 401, `${label}: override: no admin session -> 401`);
+    ok((await call(on.o, url, {method: 'POST', cookie: support, body: {level: 'B1', reason: 'teacher-interview'}})).status === 403, `${label}: override: a support admin (no users.write) gets 403`);
+    ok((await call(on.o, url, {method: 'POST', body: {level: 'B1', reason: 'teacher-interview'}})).status === 401, `${label}: override: no admin session -> 401`);
     const noReason = await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'B1'}});
     ok(noReason.status === 400 && /reason/i.test(noReason.data.error), `${label}: override: the reason is required (400)`);
-    ok((await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'D9', reason: 'teacher interview'}})).status === 400, `${label}: override: an unknown level is refused (400)`);
-    const ov = await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher interview on 4 Dec'}});
-    const sk = await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'A2', skill: 'Reading', reason: 'reading check with teacher'}});
+    const bad = await Promise.all([{reason: 'teacher interview'}, {reason: 'data-error', note: 'typo in score'}, {reason: 'other'}, {reason: 'other', note: 'x'.repeat(201)}].map(b => call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'B1', ...b}})));
+    ok(bad.every(r => r.status === 400), `${label}: override: free text, a note with a listed reason, "other" without a note and a note over 200 characters are refused (${bad.map(r => r.status).join(',')})`);
+    // a fresh admin session without the step-up (re-entered password) is refused
+    const fresh = await login(ownerEmail);
+    const noStep = await call(on.o, url, {method: 'POST', cookie: fresh, body: {level: 'B1', reason: 'teacher-interview'}});
+    ok(noStep.status === 403 && noStep.data.stepUp === true, `${label}: override: without a fresh step-up -> 403 (stepUp)`);
+    ok((await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'D9', reason: 'teacher-interview'}})).status === 400, `${label}: override: an unknown level is refused (400)`);
+    const ov = await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher-interview'}});
+    const sk = await call(on.o, url, {method: 'POST', cookie: owner, body: {level: 'A2', skill: 'Reading', reason: 'other', note: 'reading check with teacher'}});
     const me2 = (await call(on.o, '/api/customer/me', {cookie: c})).data.profile;
     ok(ov.status === 200 && ov.data.placement.level === 'B1' && sk.status === 200 && sk.data.placement.skillLevels.Reading === 'A2' && me2.level === 'B1' && me2.skills.Reading === 46, `${label}: override: the overall level (C2 -> B1) and one skill (Reading C2 -> A2) change what the learner's profile shows`);
     const auditRows = (await call(on.o, '/api/admin/audit?event=placement_level_overridden', {cookie: owner})).data.items || [];
     const a1 = auditRows.find(e => e.meta?.to === 'B1'), a2 = auditRows.find(e => e.meta?.skill === 'Reading');
-    ok(auditRows.length === 2 && a1?.actor?.type === 'admin' && a1.target?.id === uid && a1.meta.from === 'C2' && a1.meta.reason === 'teacher interview on 4 Dec' && a2?.meta.from === 'C2' && a2.meta.to === 'A2', `${label}: override: each writes an audit row (who, learner, old level, new level, reason)`);
+    ok(auditRows.length === 2 && a1?.actor?.type === 'admin' && a1.target?.id === uid && a1.meta.from === 'C2' && a1.meta.reason === 'teacher-interview' && !('note' in a1.meta) && a2?.meta.reason === 'other' && a2.meta.note === 'reading check with teacher' && a2?.meta.from === 'C2' && a2.meta.to === 'A2', `${label}: override: each writes an audit row (who, learner, old level, new level, reason)`);
     // privacy: the learner's own rows carry no admin id and no reason; only the audit row has them
     const ownRows = (await call(on.o, '/api/customer/learning/assessments', {cookie: c})).data.assessments;
     const exp = JSON.stringify((await call(on.o, '/api/customer/export', {cookie: c})).data);
     const adminId = a1?.actor?.id;
     const ovRow = ownRows.find(r => r.kind === 'placement-override');
-    ok(ovRow && Object.keys(ovRow.result.override).sort().join() === 'at,basedOn,from,skill,to' && !JSON.stringify(ownRows).includes('teacher interview') && !JSON.stringify(ownRows).includes('"by"') && !(adminId && JSON.stringify(ownRows).includes(adminId)),
+    ok(ovRow && Object.keys(ovRow.result.override).sort().join() === 'at,basedOn,from,skill,to' && !JSON.stringify(ownRows).includes('teacher-interview') && !JSON.stringify(ownRows).includes('reading check') && !JSON.stringify(ownRows).includes('"by"') && !(adminId && JSON.stringify(ownRows).includes(adminId)),
       `${label}: privacy: the learner's assessments hold only from, to, skill, at and basedOn (no admin, no reason)`);
-    ok(exp.includes('placement-override') && !exp.includes('teacher interview') && !exp.includes('reading check with teacher') && !exp.includes('"by"') && !(adminId && exp.includes(adminId)), `${label}: privacy: the data export has no reason and no admin id`);
+    ok(exp.includes('placement-override') && !exp.includes('teacher-interview') && !exp.includes('reading check with teacher') && !exp.includes('"by"') && !(adminId && exp.includes(adminId)), `${label}: privacy: the data export has no reason and no admin id`);
     const nobody = await register(on.o, 'none');
     const nid = (await call(on.o, '/api/customer/me', {cookie: nobody})).data.user.id;
-    ok((await call(on.o, `/api/admin/users/${nid}/placement-level`, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher interview'}})).status === 409, `${label}: override: a learner with no placement result -> 409`);
+    ok((await call(on.o, `/api/admin/users/${nid}/placement-level`, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher-interview'}})).status === 409, `${label}: override: a learner with no placement result -> 409`);
     ok((await v2(on.o, c, {answers: {}})).status === 429, `${label}: an override does not reset the retake rule`);
     await stopServer(on.child);
   } finally {

@@ -85,7 +85,14 @@ const BANK = [
 Object.freeze(BANK).forEach(i => { Object.freeze(i.options); Object.freeze(i); }); // deep: items and their options
 export {BANK}; // server-only: it holds the answer key
 const BY_ID = new Map(BANK.map(i => [i.id, i]));
-const itemsAt = (skill, level) => BANK.filter(i => i.skill === skill && i.level === level);
+// The two items of a level in bank order, or, with a seed, in an order that depends on the seed (FNV-1a of seed and
+// id). The seed is fixed for one attempt (the server derives it from the learner and their attempt count), so the
+// replay stays deterministic within an attempt and a retake can start each level on the other item.
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h; };
+const itemsAt = (skill, level, seed = null) => {
+  const items = BANK.filter(i => i.skill === skill && i.level === level);
+  return seed === null ? items : items.slice().sort((a, b) => fnv(seed + ':' + a.id) - fnv(seed + ':' + b.id) || (a.id < b.id ? -1 : 1));
+};
 
 // What the client may see of an item: never the answer.
 export const publicItem = ({answer, ...item}) => item;
@@ -99,12 +106,12 @@ export function timeLimit(item, {env = process.env, time = 'default'} = {}) {
 
 // Replays one skill's walk over the answers given so far. answers: {itemId: optionIndex}.
 // Returns {asked: [{id, level, correct}], next: item or null, done}.
-export function walk(skill, answers = {}) {
+export function walk(skill, answers = {}, seed = null) {
   const asked = [];
   let level = LEVELS.indexOf(START_LEVEL), dir = 0, turns = 0;
   for (;;) {
     if (asked.length >= MAX_ITEMS || turns >= MAX_TURNS) return {asked, next: null, done: true};
-    const item = itemsAt(skill, LEVELS[level]).find(i => !asked.some(a => a.id === i.id));
+    const item = itemsAt(skill, LEVELS[level], seed).find(i => !asked.some(a => a.id === i.id));
     if (!item) return {asked, next: null, done: true};
     if (!Object.hasOwn(answers, item.id)) return {asked, next: item, done: false};
     const correct = Number(answers[item.id]) === item.answer;
@@ -140,7 +147,7 @@ const SCORE = scoreFor;
 // skills are done. The result keeps the v1 shape (correct, total, level, skills, detail, confidence) and adds
 // version, skillLevels and items.
 export function placementStep(answers = {}, opts = {}) {
-  const walks = Object.fromEntries(SKILLS.map(s => [s, walk(s, answers)]));
+  const walks = Object.fromEntries(SKILLS.map(s => [s, walk(s, answers, opts.seed ?? null)]));
   const next = SKILLS.filter(s => !walks[s].done).map(s => ({...publicItem(walks[s].next), timeLimitSec: timeLimit(walks[s].next, opts), instruction: INSTRUCTIONS.skills[s]}));
   const answered = SKILLS.reduce((n, s) => n + walks[s].asked.length, 0);
   if (next.length) return {done: false, next, answered, ...(answered === 0 ? {intro: INSTRUCTIONS.intro, timing: INSTRUCTIONS.timing} : {})};
@@ -175,6 +182,21 @@ export const RETAKE_DAYS = 7;
 // Rate limit on POST /api/assessment/v2, with its own key prefix: per learner when signed in, and a higher, separate
 // count per address when signed out (a school behind one address must not be blocked).
 export const RATE_LIMIT = {prefix: 'placement-v2', limit: 30, anonLimit: 120, windowMs: 10 * 60 * 1000};
+// A limit from the environment counts only when it is a positive whole number; anything else (empty, text, 0, a
+// negative or a fraction) uses the default, so a bad value can never switch the limit off.
+export const limitFrom = (raw, fallback) => /^\s*[1-9]\d*\s*$/.test(String(raw ?? '')) ? Number(raw) : fallback;
+
+// Why an admin overrides a level: a fixed list; a short note (up to 200 characters) only with 'other'.
+export const OVERRIDE_REASONS = ['teacher-interview', 'retest-in-class', 'data-error', 'other'];
+export const OVERRIDE_NOTE_MAX = 200;
+export function overrideReasonFrom(body = {}) {
+  const code = String(body?.reason ?? '').trim();
+  if (!OVERRIDE_REASONS.includes(code)) return {error: `Choose a reason: ${OVERRIDE_REASONS.join(', ')}.`};
+  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f]/g, ' ').trim();
+  if (code !== 'other' && note) return {error: 'A note is only for the reason "other".'};
+  if (code === 'other' && (note.length < 3 || note.length > OVERRIDE_NOTE_MAX)) return {error: `With "other", add a note of 3 to ${OVERRIDE_NOTE_MAX} characters.`};
+  return {reason: code, ...(code === 'other' ? {note} : {})};
+}
 
 // Learner-facing text for the screen PR, in English and Arabic (the judges review it). {level} and {date} are filled.
 const deepFreeze = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };

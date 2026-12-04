@@ -12,7 +12,7 @@ import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter,requireAnalyticsConsent} from './operations.js';
-import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,RATE_LIMIT as PLACEMENT_RATE,INSTRUCTIONS as PLACEMENT_TEXT,fill as fillText} from './placement.js';
+import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,RATE_LIMIT as PLACEMENT_RATE,limitFrom,INSTRUCTIONS as PLACEMENT_TEXT,fill as fillText} from './placement.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
@@ -109,7 +109,7 @@ async function storePlacement(req,answers,result){
 app.post('/api/assessment/v2',async(req,res)=>{
   if(!placementV2Enabled())return res.status(404).json({error:'Not found.'});
   let s=null;try{s=await customer.sessionFromRequest(req)}catch{}
-  const rl=await limiter.consume(`${PLACEMENT_RATE.prefix}:${s?'u:'+s.user.id:'ip:'+(req.ip||'local')}`,s?Number(process.env.PLACEMENT_V2_RATE_LIMIT||PLACEMENT_RATE.limit):Number(process.env.PLACEMENT_V2_ANON_RATE_LIMIT||PLACEMENT_RATE.anonLimit),PLACEMENT_RATE.windowMs);
+  const rl=await limiter.consume(`${PLACEMENT_RATE.prefix}:${s?'u:'+s.user.id:'ip:'+(req.ip||'local')}`,s?limitFrom(process.env.PLACEMENT_V2_RATE_LIMIT,PLACEMENT_RATE.limit):limitFrom(process.env.PLACEMENT_V2_ANON_RATE_LIMIT,PLACEMENT_RATE.anonLimit),PLACEMENT_RATE.windowMs);
   if(!rl.allowed){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((rl.retryAfterMs||1000)/1000))));return res.status(429).json({error:'Too many requests. Please wait a few minutes and try again.',errorAr:'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'})}
   const blocked=retryAt=>{res.setHeader('Retry-After',String(Math.max(1,Math.ceil((Date.parse(retryAt)-Date.now())/1000))));return res.status(429).json({error:'retake_too_soon',retryAt,message:fillText(PLACEMENT_TEXT.retake,{date:learnerDay(Date.parse(retryAt))})})};
   try{
@@ -117,7 +117,9 @@ app.post('/api/assessment/v2',async(req,res)=>{
     if(s){const retryAt=await customer.learning.placementV2RetryAt(db,s.user.id,RETAKE_DAYS);if(retryAt)return blocked(retryAt)}
     const time=TIME_CHOICES.includes(req.body?.time)?req.body.time:'default';
     const answers=cleanAnswers(req.body?.answers);
-    const step=placementStep(answers,{time});
+    // signed in: the item order of each level depends on the learner and their attempt count, so a retake varies
+    const seed=s?`${s.user.id}:${await customer.learning.placementV2Attempts(db,s.user.id)}`:null;
+    const step=placementStep(answers,{time,seed});
     if(!step.done)return res.json(step);
     if(!s)return res.json({done:true,...step.result,message:step.message,stored:false});
     const r=await customer.learning.recordPlacementV2(db,s.user.id,answers,step.result,RETAKE_DAYS);
