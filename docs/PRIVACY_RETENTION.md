@@ -63,11 +63,17 @@ One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and th
   `/api/events`, `sendBeacon` or an events `fetch` appears in any other client file (with a positive control). Today
   nothing calls the gate: the client sends no analytics events at all.
 - **Server rule (default taken, owner may change).** `POST /api/events` exists and every event it accepts is optional
-  analytics. It answers 403 and stores nothing unless the request carries `X-Consent-Analytics: 1`.
+  analytics. It answers 403 and stores nothing unless the request carries `X-Consent-Analytics: 1`. The check runs
+  before the JSON parser, so a request without consent gets 403 even with a bad or malformed body (400 only with
+  consent). The server sets no CORS headers anywhere, and the custom header forces a preflight, so pages on other sites
+  cannot send it. That route is the only writer of usage events (`analytics.add` has no other caller).
+- **The send scan** catches any string that is the events path (`'events'`, `'/events'`, `'api/events'`,
+  `` `${base}/events` ``), so a call through any helper (`api('events')`, `customerApi('events')`) is caught too.
 - **Speech is not analytics.** Read-aloud and voice typing go to the browser's speech service only when the learner
   presses a voice button. They stay outside the analytics gate; instead `fromUserGesture()` (`navigator.userActivation`)
   lets them start only inside a click or key handler. Browsers without that API rely on the call sites, which are all
-  click handlers.
+  click handlers with no await before the call (checked). A click's activation lasts about 5 seconds in Chrome; the
+  e2e shows a scripted click 5.6 s later does not start speech, and nothing starts on its own.
 - **No server-side proof of consent.** The choice lives only in the browser. The header is the browser's own statement,
   so the server can refuse events sent without it, but it holds no record that a learner agreed.
 - The learner can change the choice at any time on the privacy page. A choice made in another tab is picked up too.
