@@ -1,4 +1,5 @@
-// Accessibility check with axe-core on the 8 main pages (E-1b), in a real browser against the built app.
+// Accessibility check with axe-core on the main pages (E-1b) and the signed-in admin console (ADM-5), in a real
+// browser against the built app.
 // Fails on any violation with impact "critical". "serious" and "moderate" are only counted and printed as a baseline
 // (`a11y baseline: <page> critical=0 serious=N moderate=N minor=N`) so later work can show them going down.
 // Each page is checked in its own language: the marketing pages and the admin sign-in are Arabic (rtl), the coach is English (ltr);
@@ -44,6 +45,9 @@ const dir = await mkdtemp(join(tmpdir(), 'usam-ax-'));
 const env = {...process.env, NODE_ENV: 'test', DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: 'ax' + Date.now(), AUDIT_HMAC_KEY: rnd(), ACCESS_ENFORCEMENT: 'open'};
 let server, browser;
 try {
+  // the owner for the console scan is created before the server opens the embedded database (one process at a time)
+  const ownerEmail = `ax-owner-${Date.now()}@example.com`, PW = rnd();
+  const made = await new Promise(r => { const p = spawn(process.execPath, ['scripts/create-admin.mjs', '--email', ownerEmail, '--name', 'Axe Owner', '--role', 'owner'], {env: {...env, ADMIN_PASSWORD: PW}, stdio: 'ignore'}); p.on('exit', r); });
   const port = await freePort();
   server = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
   const o = `http://127.0.0.1:${port}`;
@@ -56,13 +60,8 @@ try {
   await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Axe Tester', level: 'A2', assessmentDone: true})); sessionStorage.setItem('usam.language.intro', 'seen'); } catch {} }); // intro already seen: scan the landing page itself
   const page = await ctx.newPage();
   let total = {critical: 0, serious: 0, moderate: 0, minor: 0}, sawSendButton = false;
-  for (const [route, name, lang, ready] of PAGES) {
-    await page.goto(o + '/#' + route);
-    // wait for THIS route to have rendered (no fixed sleep), then for fonts and one animation frame
-    await page.waitForFunction(({title, selector}) => (!title || document.title === title) && (!selector || !!document.querySelector(selector)), ready, {timeout: 20000});
-    await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
-    ok(await page.evaluate(() => document.documentElement.lang) === lang, `${name}: page language is ${lang}`);
-    if (route === 'coach') sawSendButton = await page.evaluate(() => !!document.querySelector('.send-button[aria-label="Send message"]') && !document.querySelector('.onboard-card'));
+  // Runs axe on the current page, prints the baseline line, and fails on a critical violation.
+  const scan = async name => {
     if (!await page.evaluate(() => typeof window.axe === 'object')) await page.addScriptTag({path: axePath});
     const found = await page.evaluate(tags => window.axe.run(document, {runOnly: {type: 'tag', values: tags}, resultTypes: ['violations']}).then(r => r.violations.map(v => ({id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, first: (v.nodes[0]?.target || []).join(' ').slice(0, 120)}))), TAGS);
     const count = impact => found.filter(v => v.impact === impact).length;
@@ -71,8 +70,35 @@ try {
     console.log(`a11y baseline: ${name} critical=${c.critical} serious=${c.serious} moderate=${c.moderate}${c.minor ? ' minor=' + c.minor : ''}`);
     for (const v of found.filter(x => x.impact === 'serious' || x.impact === 'critical')) console.log(`    ${v.impact}: ${v.id} (${v.nodes} element${v.nodes === 1 ? '' : 's'}) - ${v.help}; first: ${v.first}`);
     ok(c.critical === 0, `${name}: no critical accessibility violation${c.critical ? ' - ' + found.filter(v => v.impact === 'critical').map(v => v.id).join(', ') : ''}`);
+  };
+  for (const [route, name, lang, ready] of PAGES) {
+    await page.goto(o + '/#' + route);
+    // wait for THIS route to have rendered (no fixed sleep), then for fonts and one animation frame
+    await page.waitForFunction(({title, selector}) => (!title || document.title === title) && (!selector || !!document.querySelector(selector)), ready, {timeout: 20000});
+    await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
+    ok(await page.evaluate(() => document.documentElement.lang) === lang, `${name}: page language is ${lang}`);
+    if (route === 'coach') sawSendButton = await page.evaluate(() => !!document.querySelector('.send-button[aria-label="Send message"]') && !document.querySelector('.onboard-card'));
+    await scan(name);
   }
-  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length} pages`);
+  // ADM-5: the signed-in admin console (shell, grouped navigation, environment bar, overview states) is scanned too.
+  const login = await fetch(o + '/api/admin/auth/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email: ownerEmail, password: PW})});
+  const [cn, ...cv] = (login.headers.get('set-cookie') || '').split(';')[0].split('=');
+  ok(made === 0 && login.ok && cn === 'usam_admin', 'an owner signs in for the console scan');
+  await ctx.addCookies([{name: cn, value: cv.join('='), url: o + '/api/admin/'}]);
+  await page.goto(o + '/#admin');
+  await page.reload(); // the sign-in page is already open on #admin: reload so the console reads the new session
+  await page.waitForFunction(() => !!document.querySelector('.ad-envbar') && !!document.querySelector('.ad-nav-group') && !document.querySelector('[data-state="loading"]'), null, {timeout: 20000});
+  await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  ok(await page.evaluate(() => document.documentElement.lang) === 'ar', 'admin-console: page language is ar');
+  await scan('admin-console');
+  // ADM-18: the quick-search dialog open, with a query that lists results
+  await page.locator('.ad-pal-open').click();
+  await page.locator('.ad-pal-input').fill('سجل');
+  await page.locator('.ad-pal-list [role=option]').first().waitFor({timeout: 5000});
+  ok(await page.evaluate(() => document.getElementById('root').inert === true && document.activeElement?.classList.contains('ad-pal-input')), 'admin-palette: the page behind is inert and focus is in the search box');
+  await scan('admin-palette');
+  await page.keyboard.press('Escape');
+  console.log(`a11y baseline: TOTAL critical=${total.critical} serious=${total.serious} moderate=${total.moderate} minor=${total.minor} on ${PAGES.length + 2} pages`);
   // the coach scan must have looked at the coach screen itself (with its send button), not at the onboarding overlay
   ok(PAGES.some(p => p[1] === 'coach') && sawSendButton, 'the coach screen was scanned with its send button present (no onboarding overlay on top)');
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }

@@ -10,12 +10,14 @@ import {createDb, pgliteDirFromEnv, isUniqueViolation} from './db/index.js';
 import {autoImport} from './db/legacy-import.js';
 import * as repo from './db/repo.js';
 import {log} from './observability.js';
+import {arCount} from './aiusage.js';
 import {createLearning} from './learning.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacyFile = process.env.CUSTOMER_DB_FILE || join(root, 'data', 'customers.json');
 const prices = {essential: {monthly: 300, yearly: 3000}, plus: {monthly: 450, yearly: 4500}};
+const PLANS = ['essential', 'plus'], TERMS = ['monthly', 'yearly'];
 const maxAge = 30 * 24 * 60 * 60 * 1000;
 
 // Database: opened once per process, migrations applied, legacy document imported on first start.
@@ -65,8 +67,12 @@ function active(user, language = 'English', plan = 'essential') { const e = user
 //   10 attempts / 15 min per IP, and 20 attempts / 15 min per target email (blocks distributed guessing).
 const authLimiter = createRateLimiter();
 const AUTH_WINDOW = 900000;
+// Delete-account limit window: its own setting, so the sign-in window above is never changed by it.
+const deleteWindowMs = () => Number(process.env.AUTH_DELETE_WINDOW_MS) > 0 ? Number(process.env.AUTH_DELETE_WINDOW_MS) : 900000;
+const tooManyFor = windowMs => { const m = Math.max(1, Math.ceil(windowMs / 60000)); return {error: `محاولات كثيرة. جرّب بعد ${arCount(m, 'minute')}.`, errorEn: `Too many attempts. Try again in ${m} ${m === 1 ? 'minute' : 'minutes'}.`}; };
+const TOO_MANY = {error: 'محاولات كثيرة. جرب بعد ١٥ دقيقة.', errorEn: 'Too many attempts. Try again in 15 minutes.'};
 async function throttle(req, res, next) {
-  const tooMany = () => res.status(429).json({error: 'محاولات كثيرة. جرب بعد ١٥ دقيقة.'});
+  const tooMany = () => res.status(429).json(TOO_MANY);
   const ipR = await authLimiter.consume(`auth-ip:${req.ip || 'local'}`, Number(process.env.AUTH_IP_LIMIT || 10), AUTH_WINDOW);
   if (!ipR.allowed) return tooMany();
   const email = clean(req.body?.email, 120).toLowerCase();
@@ -93,11 +99,16 @@ const paymentEnabled = () => !!(process.env.PAYMOB_SECRET_KEY && process.env.PAY
 // ACCESS_ENFORCEMENT=enforced|auto (default) -> a valid entitlement is required; absence of Paymob keys never opens content.
 const accessMode = () => { const v = String(process.env.ACCESS_ENFORCEMENT || 'auto').toLowerCase(); return ['open', 'enforced', 'auto'].includes(v) ? v : 'auto'; };
 const enforcementEnabled = () => accessMode() !== 'open';
+export const analyticsRetentionDays = () => { const d = Number(process.env.ANALYTICS_RETENTION_DAYS || 180); return Number.isFinite(d) && d >= 1 ? Math.floor(d) : 180; };
+export async function purgeOldAnalytics(now = Date.now()) {
+  return repo.analytics.purgeBefore(await getDb(), new Date(now - analyticsRetentionDays() * 86400000).toISOString());
+}
 
 export function customerRouter() {
   const router = express.Router();
   // Housekeeping: drop expired learner sessions periodically instead of on every login.
-  setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); } catch {} }, 15 * 60 * 1000).unref();
+  // SEC-7 retention: usage events older than ANALYTICS_RETENTION_DAYS (default 180; default taken, owner may change) are deleted.
+  setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); await purgeOldAnalytics(); } catch {} }, 15 * 60 * 1000).unref();
 
   router.get('/customer/catalog', (_req, res) => res.json({language: 'English', prices, currency: 'EGP', checkoutAvailable: paymentEnabled(), accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'}));
 
@@ -237,7 +248,9 @@ export function customerRouter() {
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
-    if (language !== 'English' || !prices[plan]?.[term]) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
+    // plan and term come from the request: check them against the lists and as own keys before any lookup, so a key
+    // like 'constructor' or 'length' can never select a value from the object prototype (it gave an EGP 1 order).
+    if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term) || !Object.hasOwn(prices, plan) || !Object.hasOwn(prices[plan], term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
     const db = await getDb();
     const amount = prices[plan][term], order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
@@ -328,10 +341,17 @@ export function customerRouter() {
   // Self-service deletion. Cascades remove sessions, orders, tickets, tokens and entitlements. Chained audit entries
   // hold only the pseudonymous id and are never rewritten (that would break tamper evidence); pre-chain entries
   // have their user id cleared.
-  router.delete('/customer/account', requireUser, async (req, res) => {
+  // The password check is rate-limited like sign-in: per IP (throttle) and per learner (AUTH_DELETE_LIMIT attempts per
+  // AUTH_DELETE_WINDOW_MS, defaults 5 per 15 min; the learner key holds across IPs). Every attempt counts, so after the
+  // limit even the right password is refused until the window passes, and nothing is checked or deleted.
+  router.delete('/customer/account', requireUser, throttle, async (req, res) => {
+    const windowMs = deleteWindowMs();
+    const r = await authLimiter.consume(`auth-delete:${req.customer.id}`, Number(process.env.AUTH_DELETE_LIMIT || 5), windowMs);
+    if (!r.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil(r.retryAfterMs / 1000)))); return res.status(429).json(tooManyFor(windowMs)); }
     if (!await checkPassword(String(req.body?.password || ''), req.customer.password)) return res.status(403).json({error: 'كلمة المرور غير صحيحة.'});
     await (await getDb()).tx(async q => {
       await repo.paymentEvents.removeForUser(q, req.customer.id); // provider payloads hold billing data; must go before the orders do
+      await repo.analytics.removeForUser(q, req.customer.id); // no foreign key on analytics_events.user_id
       await repo.users.remove(q, req.customer.id);
       await repo.audit.forgetUser(q, req.customer.id);
     });
