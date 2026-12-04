@@ -136,7 +136,10 @@ try {
   // So the control is a top-level visit to the other origin, which the context listener must record.
   const blocked = await p.page.evaluate(u => fetch(u + '/api/health', {mode: 'no-cors'}).then(() => false, () => true), other);
   ok(blocked, 'a fetch() to another origin is refused by the page CSP (connect-src self)');
+  const outBefore = outside(p.seen).length;
   await p.page.goto(other + '/api/health');
+  const outAfter = outside(p.seen).length;
+  ok(outBefore === 0 && outAfter === 1, `control: outside() counts ${outBefore} before and ${outAfter} after the visit to ${other}, so the visit (not the refused fetch) is what it recorded`);
   ok(outside(p.seen).some(u => u.startsWith(other + '/')), `control: a request to another origin is seen by the check (${outside(p.seen).join(', ') || 'none'})`);
   await p.ctx.close();
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }

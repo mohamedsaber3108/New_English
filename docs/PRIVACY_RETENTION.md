@@ -71,14 +71,15 @@ One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and th
 
 The learner-facing data-flow table on the privacy page comes from `PROVIDERS` in `client/src/consent.js`: when each provider
 runs, what is sent, what is not, what our own logs keep, and when it is off. Keep it and this table in step:
-`tests/consent.test.mjs` checks that the "Our logs" and "Off when" cells below equal the `doc` text in `consent.js`, that
+`tests/consent.test.mjs` checks that the "Our logs" and "Off when" cells below equal the English text kept in that test
+(not in `consent.js`, which ships to the browser and must hold no internal names), that
 the Arabic cells carry the same key facts, and that the code still does what each claim says. The legal wording stays
 with the owner.
 
 | Provider | When | What is sent | Not sent | Our logs | Off when |
 |---|---|---|---|---|---|
 | OpenAI (or the endpoint in `OPENAI_BASE_URL`) | coach and live scenes, only when `OPENAI_API_KEY` is set | message text, level, goal, scene text | name, email, phone, user id | counts only (requests, tokens, cost) in the metrics and `ai_usage`; no message text | without `OPENAI_API_KEY`, or when an administrator turns live AI off (ADM-13 switch) |
-| Paymob | checkout, only when all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set | order reference, amount, and the billing name, email and phone Paymob requires; the card is typed on Paymob's page | card data never reaches this server | the provider reply as received (`payment_events.raw_body`, it includes the billing data), linked to the order and deleted with the account; logs keep only event and order ids | until all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set |
+| Paymob | checkout, only when all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set | order reference, amount, and the billing name, email and phone Paymob requires; the card is typed on Paymob's page | card data never reaches this server | the provider reply as received (`payment_events.raw_body`, it includes the billing data); replies linked to the learner's orders are deleted with the account (a reply that matched no order stays); payment log lines carry event and order ids, not the reply | until all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set |
 | Resend | verification and password-reset email, only when `RESEND_API_KEY` is set | the email address and the message | password | no message text and no address in the logs | without `RESEND_API_KEY` and `EMAIL_FROM` |
 | The browser's speech service | voice typing and read-aloud (Web Speech API) | the voice, processed by the browser's own provider (in Chrome that is Google); this server never receives audio | - | nothing (this server never receives audio) | until the learner presses a voice button |
 

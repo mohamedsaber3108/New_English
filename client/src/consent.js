@@ -1,7 +1,8 @@
 // SHC-4: the one list of consent purposes and of outside providers (what is sent, what is kept, when it is off).
 // The privacy page and the consent banner read these lists. docs/PRIVACY_RETENTION.md "Providers" has the same rows in
-// English (`doc` below holds the exact English cells), and tests/consent.test.mjs checks the doc cells, the Arabic key
-// facts and the code behind each claim. Legal wording stays with the owner: these are facts.
+// English; the exact English cells live in tests/consent.test.mjs (not here: this file ships to every visitor, so it
+// holds no table, column or setting names). That test checks the doc cells, the Arabic key facts and the code behind
+// each claim, and that the built bundle holds none of the internal names. Legal wording stays with the owner.
 export const CONSENT_KEY = 'usam.language.consent';
 export const CONSENT_EVENT = 'usam-consent';
 
@@ -24,17 +25,13 @@ export const FEATURES_NOTE = 'اختيار القياس لا يشمل المدر
 // Each outside provider: when it runs, what goes to it, what never does, what our own logs keep, and when it is off.
 export const PROVIDERS = [
   {id: 'openai', name: 'OpenAI', when: 'المدرب المباشر والمشاهد الحية، عند تشغيلها', sent: 'نص رسائلك ومستواك وهدفك ونص المشهد', notSent: 'الاسم والبريد والهاتف ومعرّف الحساب',
-    logs: 'سجلاتنا وجدول الاستخدام يحفظان أعدادًا فقط (الطلبات والكلمات والتكلفة)، بدون نص', off: 'لا يعمل بدون مفتاح الخدمة، ويمكن للمشرف إيقافه من لوحة التشغيل',
-    doc: {logs: 'counts only (requests, tokens, cost) in the metrics and `ai_usage`; no message text', off: 'without `OPENAI_API_KEY`, or when an administrator turns live AI off (ADM-13 switch)'}},
+    logs: 'سجلاتنا وجدول الاستخدام يحفظان أعدادًا فقط (عدد الطلبات ووحدات النص المعالَجة والتكلفة)، بدون نص', off: 'لا يعمل بدون مفتاح الخدمة، ويمكن للمشرف إيقافه من لوحة التشغيل'},
   {id: 'paymob', name: 'Paymob', when: 'الدفع الإلكتروني، عند تفعيله', sent: 'رقم الطلب والمبلغ والاسم والبريد والهاتف لأن البوابة تطلبها', notSent: 'بيانات البطاقة لا تصل لخادمنا، تكتبها في صفحة Paymob',
-    logs: 'نحفظ رد البوابة كما وصل (وفيه اسمك وبريدك وهاتفك) مع الطلب، ويُحذف مع حسابك', off: 'لا يعمل حتى تُضبط كل مفاتيح البوابة ورابط آمن للموقع',
-    doc: {logs: 'the provider reply as received (`payment_events.raw_body`, it includes the billing data), linked to the order and deleted with the account; logs keep only event and order ids', off: 'until all `PAYMOB_*` keys and an https `SITE_ORIGIN` are set'}},
+    logs: 'نحفظ رد البوابة كما وصل (وفيه اسمك وبريدك وهاتفك). الردود المرتبطة بطلباتك تُحذف مع حسابك، وسطور السجل تحمل أرقام العملية والطلب فقط', off: 'لا يعمل حتى تُضبط كل مفاتيح البوابة ورابط آمن للموقع'},
   {id: 'resend', name: 'Resend', when: 'رسائل تأكيد البريد واستعادة كلمة المرور', sent: 'عنوان بريدك ونص الرسالة', notSent: 'كلمة المرور',
-    logs: 'سجلاتنا لا تحفظ نص الرسالة ولا عنوانك', off: 'لا يعمل بدون مفتاح الخدمة وعنوان المرسل',
-    doc: {logs: 'no message text and no address in the logs', off: 'without `RESEND_API_KEY` and `EMAIL_FROM`'}},
+    logs: 'سجلاتنا لا تحفظ نص الرسالة ولا عنوانك', off: 'لا يعمل بدون مفتاح الخدمة وعنوان المرسل'},
   {id: 'speech', name: 'خدمة الكلام في المتصفح', when: 'الكتابة بالصوت وقراءة النص، فقط عندما تضغط الزر', sent: 'صوتك أو النص، يعالجه مزود المتصفح (في Chrome هو Google)', notSent: 'خادمنا لا يستقبل أي صوت',
-    logs: 'لا شيء في سجلاتنا', off: 'لا يعمل حتى تضغط زر الصوت',
-    doc: {logs: 'nothing (this server never receives audio)', off: 'until the learner presses a voice button'}},
+    logs: 'لا شيء في سجلاتنا', off: 'لا يعمل حتى تضغط زر الصوت'},
 ];
 
 // Reads the stored choice. Old values still count: the plain strings 'necessary' / 'analytics' from the first banner
