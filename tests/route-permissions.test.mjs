@@ -15,67 +15,14 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
 import {adminRouter, ROLES, PERMISSIONS, DENIED_MESSAGE as DENIED, can} from '../server/admin.js';
+import {ROUTE_TABLE} from './route-table.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const TABLE = {
-  'POST /admin/auth/login': 'public',
-  'POST /admin/auth/mfa': 'public',
-  'POST /admin/auth/logout': 'public',
-  'POST /admin/mfa/setup': 'session',
-  'POST /admin/mfa/enable': 'session',
-  'POST /admin/mfa/disable': 'session',
-  'GET /admin/auth/me': 'session',
-  'POST /admin/auth/password': 'session',
-  'POST /admin/auth/step-up': 'session',
-  'GET /admin/approvals': 'session',
-  'POST /admin/approvals/:id/approve': 'session',
-  'POST /admin/approvals/:id/reject': 'session',
-  'GET /admin/overview': 'dashboard.read',
-  'GET /admin/engines': 'dashboard.read',
-  'GET /admin/backup-status': 'dashboard.read',
-  'GET /admin/ai-usage': 'dashboard.read',
-  'GET /admin/kpis': 'dashboard.read',
-  'POST /admin/ai/live': 'ai.write',
-  'GET /admin/notifications': 'dashboard.read',
-  'POST /admin/notifications/:id/ack': 'dashboard.read',
-  'POST /admin/notifications/:id/snooze': 'dashboard.read',
-  'GET /admin/users': 'users.read',
-  'GET /admin/users/:id': 'users.read',
-  'GET /admin/landing': 'content.write',
-  'PUT /admin/landing/draft': 'content.write',
-  'POST /admin/landing/publish': 'content.write',
-  'POST /admin/landing/restore': 'content.write',
-  'POST /admin/landing/builtin': 'content.write',
-  'GET /admin/winback': 'users.read',
-  'PUT /admin/winback/draft': 'users.write',
-  'POST /admin/winback/draft/approve': 'users.write',
-  'PATCH /admin/users/:id/status': 'users.write',
-  'POST /admin/users/:id/revoke-sessions': 'users.write',
-  'POST /admin/users/:id/placement-level': 'users.write',
-  'POST /admin/users/:id/points': 'users.write',
-  'POST /admin/users/:id/verify-email': 'users.write',
-  'POST /admin/users/:id/entitlements': 'orders.write',
-  'DELETE /admin/users/:id/entitlements/English': 'orders.write',
-  'GET /admin/orders': 'orders.read',
-  'POST /admin/orders/:reference/activate': 'orders.write',
-  'POST /admin/orders/:reference/refund': 'orders.write',
-  'GET /admin/support': 'support.read',
-  'PATCH /admin/support/:reference': 'support.write',
-  'GET /admin/leads': 'leads.read',
-  'PATCH /admin/leads/:reference': 'leads.write',
-  'GET /admin/audit': 'audit.read',
-  'GET /admin/audit/verify': 'audit.read',
-  'GET /admin/roles': 'admins.read',
-  'GET /admin/settings': 'admins.read',
-  'POST /admin/export/:dataset': 'data.export',
-  'GET /admin/admins': 'admins.read',
-  'POST /admin/admins': 'admins.write',
-  'POST /admin/admins/:id/mfa/reset': 'admins.write',
-  'PATCH /admin/admins/:id': 'admins.write',
-};
+// The table lives in tests/route-table.mjs, so tests/admin-modules.test.mjs can import it without running this server.
+const TABLE = ROUTE_TABLE;
 
 // ---- 1. discover the routes the router really registers ----
 const stub = {repo: {}, db: async () => ({}), throttle: (_q, _s, next) => next()};
