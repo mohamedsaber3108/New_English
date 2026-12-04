@@ -135,7 +135,7 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 
 ## Starter roles (ADM-9)
 
-Narrower jobs on the same 13 permissions (no new permission, no ladder). Roles live in `server/admin.js` (`ROLES`);
+Narrower jobs on the same 15 permissions (no new permission, no ladder). Roles live in `server/admin.js` (`ROLES`);
 `admins.role` is plain text, so no migration. Only an owner can create an owner; the other roles are given by any
 holder of `admins.write`, as before.
 
