@@ -4,7 +4,7 @@
 import {readFile, readdir, access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {SOURCES, TIERS, APPROVAL_PENDING, attributions} from '../server/sources.js';
+import {SOURCES, TIERS, APPROVAL_PENDING, attributions, licenseFiles} from '../server/sources.js';
 import {ATTRIBUTIONS} from '../client/src/attributions.js';
 
 let failures = 0;
@@ -107,7 +107,27 @@ ok(!/ونلتزم بشروط تراخيصها/.test(attr), 'the about page makes
 // what ships to the browser equals the registry's public part, and nothing more
 const shown = attributions();
 ok(JSON.stringify(ATTRIBUTIONS) === JSON.stringify(shown), `client/src/attributions.js equals the registry's attributions() (${ATTRIBUTIONS.length} vs ${shown.length}: ${shown.map(s => s.id).join(', ')})`);
-ok(ATTRIBUTIONS.every(a => Object.keys(a).join(',') === 'id,name,attribution'), 'each shipped row has only id, name and attribution');
+ok(ATTRIBUTIONS.every(a => Object.keys(a).join(',') === 'id,name,attribution,attributionAr,license'), 'each shipped row has only id, name, the English and Arabic credit and the licence link');
+ok(ATTRIBUTIONS.every(a => /[\u0600-\u06FF]/.test(a.attributionAr) && a.attributionAr.includes(a.name.replace(' icons', '')) && /\d{4}/.test(a.attributionAr) && (a.attribution.match(/\d{4}/g) || []).every(y => a.attributionAr.includes(y))), 'each credit has Arabic text naming the same work and the same years');
+ok(SOURCES.filter(s => s.attribution).every(s => typeof s.attributionAr === 'string' && s.attributionAr.trim()), 'every registry row with an English credit has an Arabic one');
+ok(ATTRIBUTIONS.every(a => a.license === `/licenses/${a.id}.txt`) && /href=\{s\.license\}/.test(attr), 'each credit links to its licence text (/licenses/<id>.txt)');
+// the build ships those licence files, byte for byte from the package (vite.config.js ship-licenses)
+const distLic = await readdir(join(ROOT, 'dist/licenses')).catch(() => null);
+if (!distLic) ok(false, 'dist/licenses exists (run npm run build:app)');
+else {
+  const wrong = [];
+  for (const f of licenseFiles()) {
+    const [built, pkg] = await Promise.all([readFile(join(ROOT, 'dist', f.to)).catch(() => null), readFile(join(ROOT, f.from))]);
+    if (!built || !built.equals(pkg)) wrong.push(f.to);
+  }
+  ok(licenseFiles().length === ATTRIBUTIONS.length && wrong.length === 0, `dist/licenses holds the licence of every credited package, identical to its LICENSE (${licenseFiles().map(f => f.to).join(', ')}; wrong: ${wrong.join(', ') || 'none'})`);
+  ok(ATTRIBUTIONS.every(a => distLic.includes(a.license.split('/').pop())), 'every licence link points to a file the build produced');
+  ok(/OFL|Open Font License/.test(await readFile(join(ROOT, 'dist/licenses/font-dm-sans.txt'), 'utf8')), 'the shipped font licence is the OFL text');
+}
+const vite = await readFile(join(ROOT, 'vite.config.js'), 'utf8');
+ok(/shipLicenses\(\)/.test(vite) && /licenseFiles/.test(vite), 'vite.config.js copies the licence files at build time');
+// the about text says only what is true
+ok(!/له مصدر وحقوق واضحة/.test(marketing), 'the about page no longer claims all content has a clear source and rights');
 const shownIds = new Set(shown.map(s => s.id));
 ok(SOURCES.filter(s => shownIds.has(s.id)).every(s => s.tier !== 'C' && s.status !== 'not used' && s.status !== 'planned'), 'unused, planned and tier C sources are not shown');
 // the client never imports the full registry

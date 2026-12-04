@@ -18,6 +18,9 @@
 export const TIERS = {A: 'own work or public domain', B: 'permissive, attribution kept', C: 'restricted or needs an owner approval'};
 export const APPROVAL_PENDING = 'owner approval pending';
 const OFL = 'Licensed under the SIL Open Font License, Version 1.1.';
+const OFL_AR = 'مرخّص بموجب رخصة SIL المفتوحة للخطوط، الإصدار 1.1.';
+// Where a shipped row's licence text is served: the build copies the package's LICENSE there (vite.config.js).
+export const licensePath = id => `/licenses/${id}.txt`;
 
 export const SOURCES = [
   {
@@ -51,35 +54,35 @@ export const SOURCES = [
   {
     id: 'font-dm-sans', name: 'DM Sans', kind: 'font',
     licence: 'OFL-1.1', tier: 'B', tierNote: '', commercial: 'yes (OFL-1.1)', redistribution: 'yes, with the licence; not sold on its own',
-    attribution: `DM Sans: Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts). ${OFL}`, used: 'English and Latin text',
+    attribution: `DM Sans: Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts). ${OFL}`, attributionAr: `خط DM Sans: حقوق النشر 2014 لمؤلفي مشروع DM Sans. ${OFL_AR}`, used: 'English and Latin text',
     files: [], packages: ['@fontsource/dm-sans'],
     source: 'https://github.com/googlefonts/dm-fonts', verified: 'node_modules/@fontsource/dm-sans/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
     id: 'font-ibm-plex-sans', name: 'IBM Plex Sans', kind: 'font',
     licence: 'OFL-1.1', tier: 'B', tierNote: '', commercial: 'yes (OFL-1.1)', redistribution: 'yes, with the licence; not sold on its own',
-    attribution: `IBM Plex Sans: Copyright 2019 IBM Corp. All rights reserved. ${OFL}`, used: 'English text',
+    attribution: `IBM Plex Sans: Copyright 2019 IBM Corp. All rights reserved. ${OFL}`, attributionAr: `خط IBM Plex Sans: حقوق النشر 2019 لشركة IBM، جميع الحقوق محفوظة. ${OFL_AR}`, used: 'English text',
     files: [], packages: ['@fontsource/ibm-plex-sans'],
     source: 'https://github.com/IBM/plex', verified: 'node_modules/@fontsource/ibm-plex-sans/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
     id: 'font-ibm-plex-sans-arabic', name: 'IBM Plex Sans Arabic', kind: 'font',
     licence: 'OFL-1.1', tier: 'B', tierNote: '', commercial: 'yes (OFL-1.1)', redistribution: 'yes, with the licence; not sold on its own',
-    attribution: `IBM Plex Sans Arabic: Copyright 2019 IBM Corp. All rights reserved. ${OFL}`, used: 'Arabic text',
+    attribution: `IBM Plex Sans Arabic: Copyright 2019 IBM Corp. All rights reserved. ${OFL}`, attributionAr: `خط IBM Plex Sans Arabic: حقوق النشر 2019 لشركة IBM، جميع الحقوق محفوظة. ${OFL_AR}`, used: 'Arabic text',
     files: [], packages: ['@fontsource/ibm-plex-sans-arabic'],
     source: 'https://github.com/IBM/plex', verified: 'node_modules/@fontsource/ibm-plex-sans-arabic/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
   {
     id: 'font-manrope', name: 'Manrope', kind: 'font',
     licence: 'OFL-1.1', tier: 'B', tierNote: '', commercial: 'yes (OFL-1.1)', redistribution: 'yes, with the licence; not sold on its own',
-    attribution: `Manrope: Copyright 2019 The Manrope Project Authors (https://github.com/sharanda/manrope). ${OFL}`, used: 'nothing (no stylesheet imports it since ENL-UI-01)',
+    attribution: `Manrope: Copyright 2019 The Manrope Project Authors (https://github.com/sharanda/manrope). ${OFL}`, attributionAr: `خط Manrope: حقوق النشر 2019 لمؤلفي مشروع Manrope. ${OFL_AR}`, used: 'nothing (no stylesheet imports it since ENL-UI-01)',
     files: [], packages: ['@fontsource/manrope'],
     source: 'https://github.com/sharanda/manrope', verified: 'node_modules/@fontsource/manrope/LICENSE', lastVerified: '2026-12-04', status: 'not used', approval: '', note: '',
   },
   {
     id: 'icons-lucide', name: 'Lucide icons', kind: 'icons (images)',
     licence: 'ISC (parts from Feather, MIT)', tier: 'B', tierNote: '', commercial: 'yes (ISC)', redistribution: 'yes, with the notice',
-    attribution: 'Lucide icons: Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022. ISC License.', used: 'icons on every page',
+    attribution: 'Lucide icons: Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022. ISC License.', attributionAr: 'أيقونات Lucide: حقوق النشر لمساهمي Lucide لعام 2022، وأجزاء منها لـ Cole Bemis من 2013 إلى 2022 ضمن مشروع Feather (رخصة MIT). مرخّصة بموجب رخصة ISC.', used: 'icons on every page',
     files: [], packages: ['lucide-react'],
     source: 'https://lucide.dev', verified: 'node_modules/lucide-react/LICENSE', lastVerified: '2026-12-04', status: 'in use', approval: '', note: '',
   },
@@ -115,4 +118,6 @@ export const SOURCES = [
 
 // What the about page may show: only rows that are shipped or produced at run time and carry attribution text, and only
 // their id, name and attribution. client/src/attributions.js must equal this (tests/sources.test.mjs).
-export const attributions = () => SOURCES.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution).map(({id, name, attribution}) => ({id, name, attribution}));
+export const attributions = () => SOURCES.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution).map(({id, name, attribution, attributionAr, packages}) => ({id, name, attribution, attributionAr, ...(packages.length ? {license: licensePath(id)} : {})}));
+// The licence files the build ships: one per shipped row with a package, copied from node_modules/<package>/LICENSE.
+export const licenseFiles = () => SOURCES.filter(s => (s.status === 'in use' || s.status === 'runtime') && s.attribution && s.packages.length).map(s => ({id: s.id, from: `node_modules/${s.packages[0]}/LICENSE`, to: `licenses/${s.id}.txt`}));
