@@ -24,10 +24,10 @@ words it heard.
 
 ## Where it shows
 
-Not yet in the app. The lab will sit next to the existing Pronunciation page, which stays as it is (its % score is
-logged for the owner). Showing it needs one line in `client/src/main.jsx`, which is frozen for row 53; that line comes
-on this branch after row 53 merges. Until then the lab is tested on its own test page
-(`tests/e2e/pronunciation-lab.e2e.mjs`, with a fake microphone and stubbed speech).
+With `VITE_PRONUNCIATION_LAB=true` the lab sits next to the existing Pronunciation page (one line in
+`client/src/main.jsx`); the old page stays as it is (its % score is logged for the owner). Without the flag the page
+is unchanged. `tests/e2e/pronunciation-lab.e2e.mjs` checks the lab on its own test page (fake microphone, stubbed
+speech) and in the app built with and without the flag.
 
 ## Learner-facing text (English and Arabic, for the judges)
 

@@ -39,7 +39,9 @@ ok(/getUserMedia/.test(src) && /setMic\('denied'\)/.test(src) && TEXT.micDenied.
 console.log('-- flag and docs');
 ok(labEnabled({}) === false && labEnabled({VITE_PRONUNCIATION_LAB: 'true'}) === true && labEnabled({VITE_PRONUNCIATION_LAB: '1'}) === false, 'VITE_PRONUNCIATION_LAB is off by default');
 const doc = await readFile(new URL('../docs/PRONUNCIATION_LAB.md', import.meta.url), 'utf8');
-ok(/VITE_PRONUNCIATION_LAB=true/.test(doc) && /no score number/i.test(doc) && doc.includes(TEXT.micDenied.ar) && doc.includes(TEXT.recognitionNotice.ar) && /main\.jsx/.test(doc), 'docs/PRONUNCIATION_LAB.md: the flag, no score number, the Arabic text, and the pending main.jsx line');
+ok(/VITE_PRONUNCIATION_LAB=true/.test(doc) && /no score number/i.test(doc) && doc.includes(TEXT.micDenied.ar) && doc.includes(TEXT.recognitionNotice.ar) && /main\.jsx/.test(doc), 'docs/PRONUNCIATION_LAB.md: the flag, no score number, the Arabic text, and the main.jsx line');
+const main = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8');
+ok(/page==='pronunciation'\?<>[^]*?<Pronunciation award=\{award\}\/>\{labEnabled\(import\.meta\.env\)&&<PronunciationLab\/>\}<\/>/.test(main), 'main.jsx: the old Pronunciation page stays, and the lab sits next to it only when the flag is on');
 
 if (failures) { console.error(`\nPronunciation lab tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nPronunciation lab tests passed.');

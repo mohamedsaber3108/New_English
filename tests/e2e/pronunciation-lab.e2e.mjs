@@ -28,6 +28,7 @@ const STUBS = () => {
   window.SpeechRecognition = window.webkitSpeechRecognition = class { constructor() { window.__recogMade++; } start() { setTimeout(() => this.onresult?.({results: [[{transcript: 'i think the tree is late'}]]}), 50); } };
 };
 const out = await mkdtemp(join(tmpdir(), 'usam-pron-lab-'));
+const extraDirs = [], extraServers = [];
 let server, browser;
 try {
   await build({configFile: false, root: fileURLToPath(new URL('./pronunciation-lab-harness/', import.meta.url)), base: './', plugins: [react()], logLevel: 'silent', build: {outDir: out, emptyOutDir: true}});
@@ -83,11 +84,56 @@ try {
   ok(msg.includes(TEXT.micDenied.en) && msg.includes(TEXT.micDenied.ar) && await denied.page.locator('.pron-lab-record').isDisabled() && !(await denied.page.locator('button[data-rate="slow"]').isDisabled()), 'a denied microphone: the fallback message in English and Arabic; recording is off, listening still works');
   await denied.page.locator('button[data-rate="slow"]').click();
   ok(await denied.page.evaluate(() => window.__spoken.length === 1), 'with the microphone denied, slow playback still plays');
+
+  console.log('-- in the app: next to the old Pronunciation page, only with VITE_PRONUNCIATION_LAB=true');
+  // the app built twice: without the flag, and with it; each served as static files (the API is not needed here)
+  const appRoot = fileURLToPath(new URL('../../', import.meta.url));
+  const appOff = await mkdtemp(join(tmpdir(), 'usam-app-off-')), appOn = await mkdtemp(join(tmpdir(), 'usam-app-on-'));
+  extraDirs.push(appOff, appOn);
+  const buildApp = async (outDir, flag) => {
+    const saved = process.env.VITE_PRONUNCIATION_LAB;
+    if (flag) process.env.VITE_PRONUNCIATION_LAB = 'true'; else delete process.env.VITE_PRONUNCIATION_LAB;
+    // the app's own sources with only the React plugin (the service-worker and licence plugins write into dist/)
+    try { await build({configFile: false, root: join(appRoot, 'client'), plugins: [react()], logLevel: 'silent', build: {outDir, emptyOutDir: true}}); }
+    finally { if (saved === undefined) delete process.env.VITE_PRONUNCIATION_LAB; else process.env.VITE_PRONUNCIATION_LAB = saved; }
+  };
+  await buildApp(appOff, false);
+  await buildApp(appOn, true);
+  const serveDir = async dir => {
+    const s = createServer(async (req, res) => {
+      const path = req.url.split('?')[0];
+      if (path.startsWith('/api/')) { res.writeHead(404, {'Content-Type': 'application/json'}); res.end('{}'); return; }
+      const file = path === '/' ? '/index.html' : path;
+      try { const body = await readFile(join(dir, file)); res.writeHead(200, {'Content-Type': TYPES[extname(file)] || 'application/octet-stream'}); res.end(body); }
+      catch { const body = await readFile(join(dir, 'index.html')); res.writeHead(200, {'Content-Type': 'text/html'}); res.end(body); }
+    }).listen(0, '127.0.0.1');
+    await new Promise(r => s.once('listening', r));
+    extraServers.push(s);
+    return `http://127.0.0.1:${s.address().port}/`;
+  };
+  const openApp = async base => {
+    const ctx = await browser.newContext({viewport: {width: 1280, height: 900}});
+    await ctx.addInitScript(STUBS);
+    await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Lab Tester', level: 'A2', assessmentDone: true})); } catch {} });
+    const p = await ctx.newPage();
+    await p.goto(base + '#pronunciation');
+    await p.waitForFunction(() => document.body.innerText.includes('Could you tell me where the gate is?'), null, {timeout: 15000});
+    await sleep(500);
+    return p;
+  };
+  const offPage = await openApp(await serveDir(appOff));
+  ok(await offPage.locator('.pron-lab').count() === 0, 'flag off: the Pronunciation page is the old one, with no lab');
+  const onPage = await openApp(await serveDir(appOn));
+  await onPage.waitForSelector('.pron-lab', {timeout: 10000}).catch(() => {});
+  ok(await onPage.locator('.pron-lab').count() === 1 && (await onPage.locator('body').innerText()).includes('Could you tell me where the gate is?'), 'flag on: the lab shows next to the old Pronunciation page (both on the page)');
+  await onPage.locator('.pron-lab button[data-rate="slow"]').click();
+  ok(await onPage.evaluate(() => window.__spoken.at(-1)?.text === 'I think the train is late.'), 'in the app, the lab\'s slow playback reads its sentence');
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }
 finally {
   try { await browser?.close(); } catch {}
   server?.close();
-  await rm(out, {recursive: true, force: true});
+  for (const s of extraServers) s.close();
+  for (const d of [out, ...extraDirs]) await rm(d, {recursive: true, force: true});
 }
 if (failures) { console.error(`\nPronunciation lab E2E FAILED (${failures}).`); process.exit(1); }
 console.log('\nPronunciation lab E2E passed.');
