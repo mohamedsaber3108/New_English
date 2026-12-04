@@ -5,14 +5,20 @@
 // default parameters are those of py-fsrs (open-spaced-repetition, MIT), fsrs/scheduler.py DEFAULT_PARAMETERS; the
 // last one is the decay. py-fsrs fuzzes intervals by default; we do NOT (deterministic schedules). See docs/FSRS6.md.
 //
-// The card keeps every SM-2 field ({word, reps, interval, ease, due, lapses}) and adds two:
+// The card keeps every SM-2 field ({word, reps, interval, ease, due, lapses}) and adds four (migration 013):
 //   stability:  days until recall probability falls to 90% (FSRS "S")
 //   difficulty: 1 (easy) .. 10 (hard) (FSRS "D")
+//   fsrsState:  1 learning, 2 review, 3 relearning (py-fsrs State)
+//   fsrsStep:   the index of the current learning or relearning step, or null in review
 // An SM-2 card has no stability. The first FSRS review converts it (toFsrs), then steps it; nothing is dropped: ease
-// is kept as it was, reps, interval, due and lapses are updated the same way SM-2 would read them.
+// is kept as it was, reps, interval, due and lapses are updated the same way SM-2 would read them. The step logic
+// follows py-fsrs Scheduler.review_card; tests/fsrs.test.mjs runs the py-fsrs reference vectors.
 
 const DAY = 86400000;
-const RELEARN_MS = 10 * 60 * 1000;       // after "again": back in 10 minutes, as SM-2 does
+// Steps as py-fsrs defaults: learning 1 and 10 minutes, relearning 10 minutes (sub-day, before the card reaches review).
+export const LEARNING_STEPS_MS = Object.freeze([60 * 1000, 10 * 60 * 1000]);
+export const RELEARNING_STEPS_MS = Object.freeze([10 * 60 * 1000]);
+export const STATE = Object.freeze({learning: 1, review: 2, relearning: 3}); // py-fsrs State values
 const MAX_INTERVAL_DAYS = 36500;
 export const DESIRED_RETENTION = 0.9;    // the interval is the time until predicted recall falls to 90%
 
@@ -23,7 +29,6 @@ export const FACTOR = Math.pow(0.9, 1 / DECAY) - 1; // so that recall is exactly
 export const FUZZ = false;               // py-fsrs fuzzes intervals by default; off here so schedules are deterministic
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const round = (x, d = 6) => Math.round(x * 10 ** d) / 10 ** d; // fixed precision: same output on every machine
 
 // Ratings: 1 again, 2 hard, 3 good, 4 easy. The app has a good/again pair; SM-2 quality 0..5 is mapped so that the
 // same UI grade works under either scheduler: below 3 -> again, 3 -> hard, 4 -> good, 5 -> easy.
@@ -56,39 +61,65 @@ export function shortTermStability(s, g) {
   return s * inc;
 }
 
+
 // Converts an SM-2 card into FSRS state, the first time FSRS reviews it. Default taken, owner may change:
-//   a new card (never reviewed) gets no state here: its first rating sets the initial S and D;
-//   a reviewed card keeps its schedule: stability = its current interval (SM-2 also aims at high recall at that point),
-//   difficulty from ease: 2.5 (the SM-2 default) -> 5, 1.3 (the SM-2 minimum) -> 10, 3.5 or more -> 1.
+//   a new card (never reviewed) gets no state here: it starts in learning, step 0, and its first rating sets S and D;
+//   a reviewed card starts in review with its schedule kept: stability = its current interval (SM-2 also aims at high
+//   recall at that point), difficulty from ease: 2.5 (the SM-2 default) -> 5, 1.3 (the SM-2 minimum) -> 10, 3.5+ -> 1.
 export function toFsrs(card) {
-  if (Number.isFinite(card?.stability) && Number.isFinite(card?.difficulty)) return {stability: card.stability, difficulty: card.difficulty};
+  if (Number.isFinite(card?.stability) && Number.isFinite(card?.difficulty)) {
+    const st = [1, 2, 3].includes(card.fsrsState) ? card.fsrsState : STATE.review;
+    return {stability: card.stability, difficulty: card.difficulty, state: st, step: st === STATE.review ? null : (Number.isInteger(card.fsrsStep) ? card.fsrsStep : 0)};
+  }
   const reviewed = (card?.reps | 0) > 0 || (card?.lapses | 0) > 0 || (card?.interval || 0) > 0;
   if (!reviewed) return null;
   const ease = Number.isFinite(card.ease) ? card.ease : 2.5;
-  return {stability: Math.max(MIN_STABILITY, card.interval || 1), difficulty: round(clamp(ease < 2.5 ? 5 + (2.5 - ease) / 1.2 * 5 : 5 - (ease - 2.5) * 4, 1, 10))};
+  return {stability: Math.max(MIN_STABILITY, card.interval || 1), difficulty: clamp(ease < 2.5 ? 5 + (2.5 - ease) / 1.2 * 5 : 5 - (ease - 2.5) * 4, 1, 10), state: STATE.review, step: null};
 }
 
-// Pure FSRS step. card: an SM-2 or FSRS card; quality: SM-2 quality 0..5 (gradeFromBinary gives 2 or 4); now: epoch ms.
-// lastReviewed (epoch ms) on the card gives the elapsed time; without it, the card's interval is used.
+const nextIntervalDays = s => clamp(Math.round(intervalFor(s)), 1, MAX_INTERVAL_DAYS);
+// py-fsrs: the "hard" step on the first learning step is halfway between the first two steps (or 1.5x a single one)
+const hardStep = (steps, step) => step === 0 && steps.length === 1 ? steps[0] * 1.5 : step === 0 && steps.length >= 2 ? (steps[0] + steps[1]) / 2 : steps[step];
+
+// Pure FSRS step, following py-fsrs Scheduler.review_card (fuzzing off). card: an SM-2 or FSRS card; quality: SM-2
+// quality 0..5 (gradeFromBinary gives 2 or 4); now: epoch ms. lastReviewed (epoch ms) gives the elapsed time in WHOLE
+// days, as py-fsrs; a card with no lastReviewed uses its interval.
 export function review(card, quality, now = Date.now()) {
   const g = ratingFromQuality(quality);
   const base = {word: card.word, reps: card.reps | 0, interval: card.interval || 0, ease: Number.isFinite(card.ease) ? card.ease : 2.5, lapses: card.lapses | 0};
-  const state = toFsrs(card);
-  let s, d;
-  if (!state) { s = initStability(g); d = initDifficulty(g); }
+  const prev = toFsrs(card);
+  const last = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? card.lastReviewed : null;
+  const days = last !== null ? Math.max(0, Math.floor((now - last) / DAY)) : base.interval;
+  let state = prev ? prev.state : STATE.learning, step = prev ? prev.step : 0, s, d;
+  if (!prev) { s = initStability(g); d = initDifficulty(g); }
   else {
-    const elapsed = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? Math.floor((now - card.lastReviewed) / DAY) : base.interval; // whole days, as py-fsrs (.days)
-    d = nextDifficulty(state.difficulty, g);
-    if (elapsed < 1 && Number.isFinite(card.lastReviewed) && card.lastReviewed > 0) s = shortTermStability(state.stability, g);
+    if (last !== null && days < 1) s = shortTermStability(prev.stability, g);
     else {
-      const r = retrievability(elapsed, state.stability);
-      s = g === 1 ? forgetStability(state.difficulty, state.stability, r) : recallStability(state.difficulty, state.stability, r, g);
+      const r = retrievability(days, prev.stability);
+      s = g === 1 ? forgetStability(prev.difficulty, prev.stability, r) : recallStability(prev.difficulty, prev.stability, r, g);
     }
+    d = nextDifficulty(prev.difficulty, g);
   }
-  s = round(Math.max(MIN_STABILITY, s)); d = round(d);
-  if (g === 1) return {...base, reps: 0, interval: 0, due: now + RELEARN_MS, lapses: base.lapses + 1, stability: s, difficulty: d};
-  const interval = clamp(Math.round(intervalFor(s)), 1, MAX_INTERVAL_DAYS);
-  return {...base, reps: base.reps + 1, interval, due: now + interval * DAY, stability: s, difficulty: d};
+  s = Math.max(MIN_STABILITY, s);
+  // where the card goes next, and after how long
+  let waitMs;
+  const toReview = () => { state = STATE.review; step = null; waitMs = nextIntervalDays(s) * DAY; };
+  if (state === STATE.learning || state === STATE.relearning) {
+    const steps = state === STATE.learning ? LEARNING_STEPS_MS : RELEARNING_STEPS_MS;
+    if (!steps.length || (step >= steps.length && g >= 2)) toReview();
+    else if (g === 1) { step = 0; waitMs = steps[0]; }
+    else if (g === 2) waitMs = hardStep(steps, step);
+    else if (g === 3) { if (step + 1 >= steps.length) toReview(); else { step += 1; waitMs = steps[step]; } }
+    else toReview();
+  } else if (g === 1) {
+    if (!RELEARNING_STEPS_MS.length) waitMs = nextIntervalDays(s) * DAY;
+    else { state = STATE.relearning; step = 0; waitMs = RELEARNING_STEPS_MS[0]; }
+  } else waitMs = nextIntervalDays(s) * DAY;
+  const fs = {stability: s, difficulty: d, fsrsState: state, fsrsStep: step};
+  const interval = state === STATE.review ? Math.round(waitMs / DAY) : 0; // SM-2 reads interval in days; steps are 0
+  // SM-2 fields, read the same way: again resets reps and counts a lapse, any pass adds a rep
+  if (g === 1) return {...base, reps: 0, interval, due: now + waitMs, lapses: base.lapses + 1, ...fs};
+  return {...base, reps: base.reps + 1, interval, due: now + waitMs, ...fs};
 }
 
 // The switch. SCHEDULER=fsrs turns FSRS on; anything else (or unset) keeps SM-2.

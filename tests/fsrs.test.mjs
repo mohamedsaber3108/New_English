@@ -29,15 +29,15 @@ ok(JSON.stringify(scheduleReview(cards[1], GOOD, T0, {SCHEDULER: 'fsrs'})) === J
 
 console.log('-- intervals grow on success, shrink on a lapse');
 const goods = run([GOOD, GOOD, GOOD, GOOD, GOOD]);
-ok(goods.every((c, i) => i === 0 || c.interval > goods[i - 1].interval) && goods.every((c, i) => i === 0 || c.stability > goods[i - 1].stability), `intervals and stability grow with each success (${goods.map(c => c.interval).join(', ')} days)`);
-ok(goods[0].interval === 2 && goods[0].stability === F.W[2], 'the first "good" uses the FSRS-6 initial stability for Good (w2 = 2.3065, 2 days)');
+ok(goods.slice(1).every((c, i, a) => i === 0 || c.interval > a[i - 1].interval) && goods.slice(1).every((c, i, a) => i === 0 || c.stability > a[i - 1].stability), `after the learning steps, intervals and stability grow with each success (${goods.map(c => c.interval).join(', ')} days)`);
+ok(goods[0].interval === 0 && goods[0].due - T0 === 10 * 60 * 1000 && goods[0].fsrsState === F.STATE.learning && goods[0].fsrsStep === 1 && goods[0].stability === F.W[2] && goods[1].fsrsState === F.STATE.review && goods[1].interval === 2, 'a new card: the first "good" sets S = w2 and moves to the 10-minute learning step; the next "good" graduates it to review (2 days)');
 const lapse = run([GOOD, GOOD, GOOD, AGAIN]);
 ok(lapse[3].interval === 0 && lapse[3].due - lapse[2].due === 10 * 60 * 1000 && lapse[3].lapses === 1 && lapse[3].reps === 0, 'a lapse: back in 10 minutes, lapses + 1, reps reset (as SM-2 reads them)');
 ok(lapse[3].stability < lapse[2].stability && lapse[3].difficulty > lapse[2].difficulty, `a lapse lowers stability (${lapse[2].stability} -> ${lapse[3].stability}) and raises difficulty`);
 const after = F.review(lapse[3], GOOD, lapse[3].due + DAY);
 ok(after.interval >= 1 && after.interval < lapse[2].interval, `the next success after a lapse gives a shorter interval than before it (${after.interval} < ${lapse[2].interval})`);
 const easy = F.review(newCard('x', T0), 5, T0), hard = F.review(newCard('x', T0), 3, T0);
-ok(easy.interval > f1.interval && hard.interval < f1.interval, 'easy gives a longer first interval than good, hard a shorter one');
+ok(easy.fsrsState === F.STATE.review && easy.interval > 0 && hard.fsrsState === F.STATE.learning && hard.due - T0 === 5.5 * 60 * 1000 && f1.due - T0 === 10 * 60 * 1000, 'a new card: easy goes straight to review; hard repeats the first step at 5.5 minutes (halfway between 1 and 10), good moves to 10 minutes');
 ok(F.ratingFromQuality(0) === 1 && F.ratingFromQuality(2) === 1 && F.ratingFromQuality(3) === 2 && F.ratingFromQuality(4) === 3 && F.ratingFromQuality(5) === 4, 'SM-2 quality maps to FSRS ratings: <3 again, 3 hard, 4 good, 5 easy');
 
 console.log('-- deterministic, and the formulas hold');
@@ -49,9 +49,30 @@ ok(F.FUZZ === false, 'interval fuzzing is off (py-fsrs has it on by default): sc
 ok(F.forgetStability(5, 30, 0.9) <= 30, 'after a lapse, stability never exceeds what it was');
 // golden schedule from this implementation (snapshot): a change to the formulas or weights must be deliberate
 const golden = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD]).map(c => c.interval).join(',');
-ok(golden === '2,11,46,163,497,1346', `golden schedule for six "good" reviews on time: ${golden} days`);
+ok(golden === '0,2,11,46,163,498', `golden schedule for six "good" reviews on time: ${golden} days`);
 const goldenLapse = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD, AGAIN]).at(-1);
-ok(goldenLapse.stability === 9.444601 && goldenLapse.difficulty === 7.383202, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
+ok(Math.abs(goldenLapse.stability - 6.890412507565337) < 1e-9 && Math.abs(goldenLapse.difficulty - 7.383202320049203) < 1e-9 && goldenLapse.fsrsState === F.STATE.relearning, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
+
+console.log('-- py-fsrs reference vectors (py-fsrs main, tests/test_basic.py, MIT)');
+{
+  const Q = {Again: 2, Hard: 3, Good: 4, Easy: 5};
+  const card0 = () => ({word: 'ref', reps: 0, interval: 0, ease: 2.5, due: 0, lapses: 0});
+  const step = (c, rating, t) => ({...F.review(c, Q[rating], t), lastReviewed: t});
+  // test_review_card: fuzzing off, a new card, first review 2022-11-29T12:30:00Z, each next review at the due time
+  let c = card0(), t = Date.parse('2022-11-29T12:30:00Z');
+  const ivals = [];
+  for (const r of ['Good', 'Good', 'Good', 'Good', 'Good', 'Good', 'Again', 'Again', 'Good', 'Good', 'Good', 'Good', 'Good']) { c = step(c, r, t); ivals.push(Math.floor((c.due - t) / DAY)); t = c.due; }
+  ok(ivals.join() === '0,2,11,46,163,498,0,0,2,4,7,12,21', `test_review_card: whole-day intervals ${ivals.join(', ')} (expected 0, 2, 11, 46, 163, 498, 0, 0, 2, 4, 7, 12, 21)`);
+  // test_repeated_correct_reviews: 10 Easy reviews of a new card, 1 microsecond apart (here the same millisecond)
+  c = card0(); t = Date.parse('2022-11-29T12:30:00Z');
+  for (let i = 0; i < 10; i++) c = step(c, 'Easy', t);
+  ok(c.difficulty === 1, `test_repeated_correct_reviews: 10 Easy reviews give difficulty exactly 1.0 (${c.difficulty})`);
+  // test_memo_state: ratings with day gaps added to the review time before each review
+  c = card0(); t = Date.parse('2022-11-29T12:30:00Z');
+  const ratings = ['Again', 'Good', 'Good', 'Good', 'Good', 'Good'], gaps = [0, 0, 1, 3, 8, 21];
+  for (let i = 0; i < ratings.length; i++) { t += gaps[i] * DAY; c = step(c, ratings[i], t); }
+  ok(Math.abs(c.stability - 53.62691) < 1e-4 && Math.abs(c.difficulty - 6.3574867) < 1e-4, `test_memo_state: stability ${c.stability.toFixed(5)} (53.62691), difficulty ${c.difficulty.toFixed(7)} (6.3574867), within 1e-4`);
+}
 
 console.log('-- aligned with py-fsrs');
 ok(F.MIN_STABILITY === 0.001 && F.review({word: 'w', reps: 3, interval: 1, ease: 2.5, due: T0, lapses: 0, stability: 0.0001, difficulty: 10, lastReviewed: T0 - 30 * DAY}, AGAIN, T0).stability >= 0.001, 'minimum stability is 0.001, as py-fsrs');
@@ -166,7 +187,7 @@ console.log('-- migration 013: up and down');
     await db.tx(q => repo.learning.upsertCard(q, 'u-mig', {word: 'gate', reps: 3, interval: 15, ease: 2.4, due: T0, lapses: 1, stability: 12.5, difficulty: 6}, T0, {reviewed: true}));
     await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/013_review_cards_fsrs.down.sql', import.meta.url), 'utf8')));
     const down = await cols();
-    ok(!down.includes('stability') && !down.includes('difficulty') && down.join() === up.filter(c => c !== 'stability' && c !== 'difficulty').join(), `down: only the two new columns are removed (${down.length} columns left)`);
+    ok(['stability', 'difficulty', 'fsrs_state', 'fsrs_step'].every(c => !down.includes(c)) && down.join() === up.filter(c => !['stability', 'difficulty', 'fsrs_state', 'fsrs_step'].includes(c)).join(), `down: only the four new columns are removed (${down.length} columns left)`);
     ok((await db.query("SELECT 1 FROM schema_migrations WHERE name = '013_review_cards_fsrs.sql'")).rows.length === 0, 'down: the migration record is removed');
     const r = (await db.query("SELECT * FROM review_cards WHERE user_id = 'u-mig'")).rows[0];
     ok(Number(r.reps) === 3 && Number(r.interval_days) === 15 && Number(r.ease) === 2.4 && Number(r.lapses) === 1, 'down: the SM-2 state of the card is untouched');

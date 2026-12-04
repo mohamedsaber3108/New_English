@@ -56,7 +56,7 @@ export function parseActivity(body = {}) {
 
 // FSRS state is carried only when the card has it, so an SM-2 card keeps exactly its old shape.
 const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses,
-  ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty} : {})});
+  ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty, fsrsState: c.fsrsState, fsrsStep: c.fsrsStep ?? null} : {})});
 // FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
 export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
 

@@ -27,8 +27,15 @@ every SM-2 field (`word`, `reps`, `interval`, `ease`, `due`, `lapses`) plus `sta
 90%) and `difficulty` (1 easy to 10 hard). SM-2 quality 0..5 (the app sends 2 for "again" and 4 for "good") maps to
 FSRS ratings: below 3 again, 3 hard, 4 good, 5 easy.
 
-- Again: back in 10 minutes (the py-fsrs relearning step), `lapses + 1`, `reps` 0, stability from the forget formula.
-- Hard, good, easy: interval = the time until predicted recall falls to 90% (desired retention 0.9, as py-fsrs), which
+Learning steps follow py-fsrs `Scheduler.review_card` (states: 1 learning, 2 review, 3 relearning):
+
+- A new card starts in learning, step 0. Learning steps are 1 and 10 minutes; the relearning step is 10 minutes.
+- In learning or relearning: Again goes back to the first step; Hard repeats the current step (on the first of two
+  learning steps it waits halfway between them, 5.5 minutes); Good moves to the next step, and after the last step
+  goes to review; Easy goes straight to review.
+- In review: Again (a lapse) moves to relearning at 10 minutes, `lapses + 1`, `reps` 0, stability from the forget
+  formula.
+- Moving to review: interval = the time until predicted recall falls to 90% (desired retention 0.9, as py-fsrs), which
   equals the stability, rounded, at least 1 day, at most 36,500 (the py-fsrs maximum).
 - A second review on the same day uses the FSRS-6 short-term formula (`S * e^(w17 (G - 3 + w18)) * S^-w19`; good and
   easy never lower stability).
@@ -68,19 +75,28 @@ FSRS-6 default parameters `w0`..`w20`:
 - the minimum stability is 0.001, as the reference.
 
 **Differences from py-fsrs** (default taken, owner may change):
-- no learning steps (py-fsrs uses 1 and 10 minutes for a new card): a new card's first "good" goes straight to review
-  at the interval of its initial stability; the 10-minute relearning step after "again" is kept;
-- no fuzzing (above).
+- no fuzzing (above). Learning and relearning steps now match py-fsrs (1 and 10 minutes; 10 minutes).
 
-**Reference values:** the tests pin a golden schedule from this implementation (six "good" reviews on time: 2, 11,
-46, 163, 497, 1346 days; a lapse after them: stability 9.444601, difficulty 7.383202), so a change to the formulas or
-parameters must be deliberate. They are not values published by the project; add its own test vectors when convenient.
+**Reference vectors.** `tests/fsrs.test.mjs` runs three vectors taken from py-fsrs main, `tests/test_basic.py` (MIT),
+given to us by the Lead. All three match:
+
+| py-fsrs test | Input | Expected | Ours |
+|---|---|---|---|
+| `test_review_card` | new card, first review 2022-11-29T12:30:00Z, each next review at the due time; Good x6, Again, Again, Good x5 | whole-day intervals 0, 2, 11, 46, 163, 498, 0, 0, 2, 4, 7, 12, 21 | equal |
+| `test_repeated_correct_reviews` | 10 Easy reviews, 1 microsecond apart | difficulty 1.0 | equal |
+| `test_memo_state` | Again, Good x5, day gaps 0, 0, 1, 3, 8, 21 before each review | stability 53.62691, difficulty 6.3574867 (abs 1e-4) | within 1e-4 |
+
+The tests also pin a golden snapshot from this implementation (six "good" reviews on time: 0, 2, 11, 46, 163, 498
+days; a lapse after them: stability 6.890412507565337, difficulty 7.383202320049203, state relearning), so a change to
+the formulas or parameters must be deliberate.
 
 ## Card state migration
 
-Migration 013 (`013_review_cards_fsrs.sql`) adds two nullable columns to `review_cards`: `stability` and
-`difficulty`. Every SM-2 card has them NULL; SM-2 never writes them. Why a migration: both are fractional values that
-do not fit the existing columns without overwriting SM-2 data.
+Migration 013 (`013_review_cards_fsrs.sql`) adds four nullable columns to `review_cards`: `stability`,
+`difficulty`, `fsrs_state` (1 learning, 2 review, 3 relearning) and `fsrs_step` (the learning or relearning step,
+NULL in review). Every SM-2 card has them NULL; SM-2 never writes them. Why a migration: stability and difficulty are
+fractional values, and the state and step carry the 1- and 10-minute steps between reviews; none fits the existing
+columns without overwriting SM-2 data.
 
 A card without FSRS state is written with the original SQL, which names only the SM-2 columns, so SM-2 keeps working
 on a database where 013 has not run yet or was rolled back (tested). Only a card with FSRS state uses the wider
@@ -88,14 +104,15 @@ statement.
 
 The first time FSRS reviews an SM-2 card, it converts it (`toFsrs`). Default taken, owner may change:
 
-- a new card (never reviewed): no conversion; its first rating sets the FSRS initial stability and difficulty;
-- a reviewed card: stability = its current SM-2 interval; difficulty from ease (2.5, the SM-2 default, gives 5; 1.3,
+- a new card (never reviewed): starts in learning, step 0; its first rating sets the FSRS initial stability and
+  difficulty;
+- a reviewed card: starts in review; stability = its current SM-2 interval; difficulty from ease (2.5, the SM-2 default, gives 5; 1.3,
   the minimum, gives 10; 3.5 or more gives 1);
 - elapsed time comes from `last_reviewed`, or the interval when there is none.
 
 Nothing is lost: `ease` is kept as it was, and `reps`, `interval`, `due` and `lapses` are updated the way SM-2 reads
 them. Switching back to SM-2 keeps the FSRS state in the row (an SM-2 write never clears it), so switching again
-continues from it. The down script removes only the two columns.
+continues from it. The down script removes only the four columns.
 
 ## Not done here
 
