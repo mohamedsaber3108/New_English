@@ -137,6 +137,10 @@ export function operationsRouter(customer) {
   router.post('/events', async (req, res) => {
     const name = customer.clean(req.body?.name, 60), allowed = ['page_view', 'cta', 'lesson_start', 'lesson_complete', 'checkout_start', 'support_open', 'consent'];
     if (!allowed.includes(name)) return res.status(400).json({error: 'Invalid event'});
+    // SHC-4: every event here is optional analytics. Default taken, owner may change: it is stored only when the
+    // request says the learner allowed analytics (X-Consent-Analytics: 1, set only by client/src/send.js sendOptional).
+    // This is a statement by the browser, not proof of consent: the choice itself is kept in the browser only.
+    if (req.get('X-Consent-Analytics') !== '1') return res.status(403).json({error: 'Analytics consent is required for this event.'});
     try {
       const found = await customer.sessionFromRequest(req);
       const meta = req.body?.meta && typeof req.body.meta === 'object' && !Array.isArray(req.body.meta) && JSON.stringify(req.body.meta).length <= 2000 ? req.body.meta : {};

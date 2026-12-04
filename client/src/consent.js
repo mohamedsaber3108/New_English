@@ -1,0 +1,60 @@
+// SHC-4: the one list of consent purposes and of outside providers (what is sent, what is kept, when it is off).
+// The privacy page and the consent banner read these lists. docs/PRIVACY_RETENTION.md "Providers" has the same rows in
+// English; the exact English cells live in tests/consent.test.mjs (not here: this file ships to every visitor, so it
+// holds no table, column or setting names). That test checks the doc cells, the Arabic key facts and the code behind
+// each claim, and that the built bundle holds none of the internal names. Legal wording stays with the owner.
+export const CONSENT_KEY = 'usam.language.consent';
+export const CONSENT_EVENT = 'usam-consent';
+
+// The default of ANALYTICS_RETENTION_DAYS in server/customer.js (analyticsRetentionDays). The browser cannot read the
+// server setting, so the number is kept here once; tests/consent.test.mjs fails if it, the server default or the
+// privacy page text (client/src/Customer.jsx) disagree. Change all three together.
+export const ANALYTICS_RETENTION_DAYS = 180;
+const arDigits = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+
+// necessary is always on and cannot be refused; analytics is off until the learner allows it.
+export const PURPOSES = [
+  {id: 'necessary', required: true, title: 'الضروري', text: 'حفظ المظهر واللغة والتقدم المحلي واختيارك هذا في متصفحك. لا يُرسل لأي جهة خارجية.'},
+  {id: 'analytics', required: false, title: 'القياس', text: `أحداث استخدام مجهولة (فتح صفحة، بدء درس) تُرسل إلى خادمنا فقط وتُحذف بعد ${arDigits(ANALYTICS_RETENTION_DAYS)} يومًا. لا تُرسل لأي جهة خارجية.`},
+];
+
+// Default taken, owner may change: the analytics choice does not cover the coach, checkout or email. Those send data
+// only when the learner uses them (the coach and checkout show their own notice; email is named on the privacy page).
+export const FEATURES_NOTE = 'اختيار القياس لا يشمل المدرب والدفع والبريد. هذه ترسل بياناتها فقط عندما تستخدمها، والتفاصيل في جدول المزودين أدناه.';
+
+// Each outside provider: when it runs, what goes to it, what never does, what our own logs keep, and when it is off.
+export const PROVIDERS = [
+  {id: 'openai', name: 'OpenAI', when: 'المدرب المباشر والمشاهد الحية، عند تشغيلها', sent: 'نص رسائلك ومستواك وهدفك ونص المشهد', notSent: 'الاسم والبريد والهاتف ومعرّف الحساب',
+    logs: 'سجلاتنا وجدول الاستخدام يحفظان أعدادًا فقط (عدد الطلبات ووحدات النص المعالَجة والتكلفة)، بدون نص', off: 'لا يعمل بدون مفتاح الخدمة، ويمكن للمشرف إيقافه من لوحة التشغيل'},
+  {id: 'paymob', name: 'Paymob', when: 'الدفع الإلكتروني، عند تفعيله', sent: 'رقم الطلب والمبلغ والاسم والبريد والهاتف لأن البوابة تطلبها', notSent: 'بيانات البطاقة لا تصل لخادمنا، تكتبها في صفحة Paymob',
+    logs: 'نحفظ رد البوابة كما وصل (وفيه اسمك وبريدك وهاتفك). الردود المرتبطة بطلباتك تُحذف مع حسابك، وسطور السجل تحمل أرقام العملية والطلب فقط', off: 'لا يعمل حتى تُضبط كل مفاتيح البوابة ورابط آمن للموقع'},
+  {id: 'resend', name: 'Resend', when: 'رسائل تأكيد البريد واستعادة كلمة المرور', sent: 'عنوان بريدك ونص الرسالة', notSent: 'كلمة المرور',
+    logs: 'سجلاتنا لا تحفظ نص الرسالة ولا عنوانك', off: 'لا يعمل بدون مفتاح الخدمة وعنوان المرسل'},
+  {id: 'speech', name: 'خدمة الكلام في المتصفح', when: 'الكتابة بالصوت وقراءة النص، فقط عندما تضغط الزر', sent: 'صوتك أو النص، يعالجه مزود المتصفح (في Chrome هو Google)', notSent: 'خادمنا لا يستقبل أي صوت',
+    logs: 'لا شيء في سجلاتنا', off: 'لا يعمل حتى تضغط زر الصوت'},
+];
+
+// The version of the purposes text the learner agreed to. Bump it (a new date) whenever the analytics purpose text
+// changes: every stored choice with another version reads as "not chosen yet", so the banner asks once more.
+export const POLICY_VERSION = '2026-12-04';
+
+// Reads the stored choice. Only a choice made under the current POLICY_VERSION counts. Older values (the plain strings
+// 'necessary' / 'analytics' of the first banner, or an object without this policy) have no or another version, so
+// they read as "not chosen yet" and the banner asks again. Anything unreadable reads the same way.
+export function parseConsent(raw) {
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object' && v.policy === POLICY_VERSION && typeof v.analytics === 'boolean') return {analytics: v.analytics}; } catch {}
+  return null;
+}
+
+const store = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+export const readConsent = () => parseConsent(store()?.getItem(CONSENT_KEY) ?? null);
+
+// Any future analytics sender must ask this first. No stored choice means no.
+export const hasConsent = purpose => purpose === 'necessary' || readConsent()?.[purpose] === true;
+
+export function saveConsent(analytics) {
+  const value = {v: 1, policy: POLICY_VERSION, necessary: true, analytics: analytics === true, at: new Date().toISOString()};
+  try { store()?.setItem(CONSENT_KEY, JSON.stringify(value)); } catch {}
+  try { globalThis.dispatchEvent?.(new Event(CONSENT_EVENT)); } catch {}
+  return value;
+}
