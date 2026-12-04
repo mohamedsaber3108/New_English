@@ -31,13 +31,15 @@ export const ratingFromQuality = q => { const v = Number(q); return !(v >= 3) ? 
 
 export const retrievability = (elapsedDays, s) => Math.pow(1 + FACTOR * Math.max(0, elapsedDays) / s, DECAY);
 export const intervalFor = (s, r = DESIRED_RETENTION) => s / FACTOR * (Math.pow(r, 1 / DECAY) - 1);
-export const initStability = g => Math.max(0.1, W[g - 1]);
-export const initDifficulty = g => clamp(W[4] - Math.exp(W[5] * (g - 1)) + 1, 1, 10);
+export const MIN_STABILITY = 0.001;    // as py-fsrs (STABILITY_MIN)
+export const initStability = g => Math.max(MIN_STABILITY, W[g - 1]);
+// clamp=false gives the raw value, which py-fsrs uses for mean reversion (D0(easy) is about -4.77 with FSRS-6)
+export const initDifficulty = (g, clampIt = true) => { const d = W[4] - Math.exp(W[5] * (g - 1)) + 1; return clampIt ? clamp(d, 1, 10) : d; };
 
 export function nextDifficulty(d, g) {
   const delta = -W[6] * (g - 3);
   const damped = d + delta * (10 - d) / 9;                  // linear damping
-  return clamp(W[7] * initDifficulty(4) + (1 - W[7]) * damped, 1, 10); // mean reversion towards D0(easy)
+  return clamp(W[7] * initDifficulty(4, false) + (1 - W[7]) * damped, 1, 10); // mean reversion towards the unclamped D0(easy), as py-fsrs
 }
 export function recallStability(d, s, r, g) {
   const hard = g === 2 ? W[15] : 1, easy = g === 4 ? W[16] : 1;
@@ -63,7 +65,7 @@ export function toFsrs(card) {
   const reviewed = (card?.reps | 0) > 0 || (card?.lapses | 0) > 0 || (card?.interval || 0) > 0;
   if (!reviewed) return null;
   const ease = Number.isFinite(card.ease) ? card.ease : 2.5;
-  return {stability: Math.max(0.1, card.interval || 1), difficulty: round(clamp(ease < 2.5 ? 5 + (2.5 - ease) / 1.2 * 5 : 5 - (ease - 2.5) * 4, 1, 10))};
+  return {stability: Math.max(MIN_STABILITY, card.interval || 1), difficulty: round(clamp(ease < 2.5 ? 5 + (2.5 - ease) / 1.2 * 5 : 5 - (ease - 2.5) * 4, 1, 10))};
 }
 
 // Pure FSRS step. card: an SM-2 or FSRS card; quality: SM-2 quality 0..5 (gradeFromBinary gives 2 or 4); now: epoch ms.
@@ -75,7 +77,7 @@ export function review(card, quality, now = Date.now()) {
   let s, d;
   if (!state) { s = initStability(g); d = initDifficulty(g); }
   else {
-    const elapsed = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? (now - card.lastReviewed) / DAY : base.interval;
+    const elapsed = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? Math.floor((now - card.lastReviewed) / DAY) : base.interval; // whole days, as py-fsrs (.days)
     d = nextDifficulty(state.difficulty, g);
     if (elapsed < 1 && Number.isFinite(card.lastReviewed) && card.lastReviewed > 0) s = shortTermStability(state.stability, g);
     else {
@@ -83,7 +85,7 @@ export function review(card, quality, now = Date.now()) {
       s = g === 1 ? forgetStability(state.difficulty, state.stability, r) : recallStability(state.difficulty, state.stability, r, g);
     }
   }
-  s = round(Math.max(0.1, s)); d = round(d);
+  s = round(Math.max(MIN_STABILITY, s)); d = round(d);
   if (g === 1) return {...base, reps: 0, interval: 0, due: now + RELEARN_MS, lapses: base.lapses + 1, stability: s, difficulty: d};
   const interval = clamp(Math.round(intervalFor(s)), 1, MAX_INTERVAL_DAYS);
   return {...base, reps: base.reps + 1, interval, due: now + interval * DAY, stability: s, difficulty: d};

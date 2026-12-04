@@ -49,9 +49,18 @@ ok(F.FUZZ === false, 'interval fuzzing is off (py-fsrs has it on by default): sc
 ok(F.forgetStability(5, 30, 0.9) <= 30, 'after a lapse, stability never exceeds what it was');
 // golden schedule from this implementation (snapshot): a change to the formulas or weights must be deliberate
 const golden = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD]).map(c => c.interval).join(',');
-ok(golden === '2,11,46,163,497,1342', `golden schedule for six "good" reviews on time: ${golden} days`);
+ok(golden === '2,11,46,163,497,1346', `golden schedule for six "good" reviews on time: ${golden} days`);
 const goldenLapse = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD, AGAIN]).at(-1);
-ok(goldenLapse.stability === 9.429 && goldenLapse.difficulty === 7.39844, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
+ok(goldenLapse.stability === 9.444601 && goldenLapse.difficulty === 7.383202, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
+
+console.log('-- aligned with py-fsrs');
+ok(F.MIN_STABILITY === 0.001 && F.review({word: 'w', reps: 3, interval: 1, ease: 2.5, due: T0, lapses: 0, stability: 0.0001, difficulty: 10, lastReviewed: T0 - 30 * DAY}, AGAIN, T0).stability >= 0.001, 'minimum stability is 0.001, as py-fsrs');
+const d0easy = F.initDifficulty(4, false);
+ok(Math.abs(d0easy - (F.W[4] - Math.exp(F.W[5] * 3) + 1)) < 1e-12 && d0easy < -4.7 && d0easy > -4.8 && F.initDifficulty(4) === 1, `mean reversion uses the unclamped initial difficulty of Easy (${d0easy.toFixed(4)}, about -4.77); the clamped one is 1`);
+ok(Math.abs(F.nextDifficulty(5, 3) - (F.W[7] * d0easy + (1 - F.W[7]) * 5)) < 1e-12, 'nextDifficulty(5, good) = w7 * D0(easy, unclamped) + (1 - w7) * 5');
+const card19 = {word: 'w', reps: 2, interval: 3, ease: 2.5, due: T0, lapses: 0, stability: 3, difficulty: 5};
+const at1 = F.review({...card19, lastReviewed: T0 - 1 * DAY}, GOOD, T0), at19 = F.review({...card19, lastReviewed: T0 - 1.9 * DAY}, GOOD, T0), at2 = F.review({...card19, lastReviewed: T0 - 2 * DAY}, GOOD, T0);
+ok(JSON.stringify(at19) === JSON.stringify(at1) && JSON.stringify(at2) !== JSON.stringify(at1), 'retrievability uses whole elapsed days, as py-fsrs (.days): 1.9 days counts as 1');
 
 console.log('-- SM-2 cards convert on their first FSRS review, nothing lost');
 const old = {word: 'luggage', reps: 4, interval: 20, ease: 2.6, due: T0, lapses: 2, lastReviewed: T0 - 20 * DAY};
@@ -135,6 +144,24 @@ console.log('-- migration 013: up and down');
     const cols = async () => (await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'review_cards' ORDER BY ordinal_position")).rows.map(r => r.column_name);
     const up = await cols();
     ok(up.includes('stability') && up.includes('difficulty') && db.applied.includes('013_review_cards_fsrs.sql'), 'up: review_cards has stability and difficulty, and 013 is recorded');
+    // an SM-2 write must work on a database without the two columns (before 013, or after its down script)
+    const plain = await createDb({databaseUrl: '', dataDir: 'memory://'});
+    try {
+      await plain.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/013_review_cards_fsrs.down.sql', import.meta.url), 'utf8')));
+      const pc = (await plain.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'review_cards'")).rows.map(r => r.column_name);
+      ok(!pc.includes('stability') && !pc.includes('difficulty'), 'a database without the FSRS columns (013 rolled back)');
+      await plain.tx(q => repo.users.create(q, {id: 'u-plain', email: 'plain@example.com', name: 'Plain', password: 'x'}));
+      await plain.tx(q => repo.learning.upsertCard(q, 'u-plain', {word: 'gate', reps: 2, interval: 6, ease: 2.5, due: T0, lapses: 0}, T0 - 6 * DAY, {reviewed: true}));
+      const savedS = process.env.SCHEDULER; delete process.env.SCHEDULER;
+      let res = null, err = null;
+      try { res = await createLearning(repo).gradeReview(plain, {id: 'u-plain', learningImported: true}, {word: 'gate', good: true}); } catch (e) { err = e; } finally { if (savedS !== undefined) process.env.SCHEDULER = savedS; }
+      ok(!err && res.card.reps === 3 && !('stability' in res.card) && res.reviews.length === 1, `without the columns, SM-2 inserts and reviews work as before (${err ? err.message : 'reps ' + res.card.reps})`);
+      const insertOnly = await plain.tx(q => repo.learning.upsertCard(q, 'u-plain', {word: 'luggage', reps: 0, interval: 0, ease: 2.5, due: T0, lapses: 0}, T0, {onlyIfMissing: true}));
+      ok(insertOnly === true, 'and the insert-only path (legacy import) works too');
+    } finally { await plain.close(); }
+    const repoSrc2 = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+    const upsert = repoSrc2.slice(repoSrc2.indexOf('async upsertCard'), repoSrc2.indexOf('async insertAssessment'));
+    ok(/if \(!fs\) \{[^]*?INSERT INTO review_cards \(user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at\) VALUES/.test(upsert) && !/if \(!fs\) \{[^]*?stability[^]*?return r\.rowCount > 0;\s*\}/.test(upsert.slice(0, upsert.indexOf('// FSRS state'))), 'the SM-2 path uses the original SQL, which does not name the FSRS columns');
     await db.tx(q => repo.users.create(q, {id: 'u-mig', email: 'mig@example.com', name: 'Mig', password: 'x'}));
     await db.tx(q => repo.learning.upsertCard(q, 'u-mig', {word: 'gate', reps: 3, interval: 15, ease: 2.4, due: T0, lapses: 1, stability: 12.5, difficulty: 6}, T0, {reviewed: true}));
     await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/013_review_cards_fsrs.down.sql', import.meta.url), 'utf8')));

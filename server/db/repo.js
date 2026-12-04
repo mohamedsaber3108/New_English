@@ -406,12 +406,21 @@ export const learning = {
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.
   // stability/difficulty (FSRS, migration 013): written when the card carries them; an SM-2 write (no FSRS state) keeps
-  // whatever FSRS state the row already has (COALESCE), so switching schedulers never drops data.
+  // whatever FSRS state the row already has (it does not name those columns), so switching schedulers never drops data.
+  // A card without FSRS state is written with the original SQL, which names only the SM-2 columns: it works before
+  // migration 013 and after its down script, and never touches stability or difficulty (any FSRS state stays).
   async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
     const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
+    if (!fs) {
+      const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
+        [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+      return r.rowCount > 0;
+    }
+    // FSRS state (migration 013): only a card that has it uses the wider statement
     const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at, stability, difficulty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = COALESCE(EXCLUDED.stability, review_cards.stability), difficulty = COALESCE(EXCLUDED.difficulty, review_cards.difficulty)'}`,
-      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, fs ? c.stability : null, fs ? c.difficulty : null]);
+      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty'}`,
+      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty]);
     return r.rowCount > 0;
   },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },

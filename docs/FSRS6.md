@@ -60,13 +60,20 @@ FSRS-6 default parameters `w0`..`w20`:
 **Fuzzing is off.** py-fsrs fuzzes intervals by default (a small random spread so cards do not bunch up). We turn it off
 (`FUZZ = false`) so the schedule is deterministic and testable. Default taken, owner may change.
 
+**Aligned with py-fsrs** (after the Reviewer's check):
+- mean reversion in the difficulty update uses the unclamped initial difficulty of Easy (about -4.77 with FSRS-6;
+  `clamp=False` in the reference), not a value clamped to 1;
+- recall uses whole elapsed days (`.days` in the reference), not fractional days; under 1 whole day the same-day
+  formula applies;
+- the minimum stability is 0.001, as the reference.
+
 **Differences from py-fsrs** (default taken, owner may change):
 - no learning steps (py-fsrs uses 1 and 10 minutes for a new card): a new card's first "good" goes straight to review
   at the interval of its initial stability; the 10-minute relearning step after "again" is kept;
 - no fuzzing (above).
 
 **Reference values:** the tests pin a golden schedule from this implementation (six "good" reviews on time: 2, 11,
-46, 163, 497, 1342 days; a lapse after them: stability 9.429, difficulty 7.39844), so a change to the formulas or
+46, 163, 497, 1346 days; a lapse after them: stability 9.444601, difficulty 7.383202), so a change to the formulas or
 parameters must be deliberate. They are not values published by the project; add its own test vectors when convenient.
 
 ## Card state migration
@@ -74,6 +81,10 @@ parameters must be deliberate. They are not values published by the project; add
 Migration 013 (`013_review_cards_fsrs.sql`) adds two nullable columns to `review_cards`: `stability` and
 `difficulty`. Every SM-2 card has them NULL; SM-2 never writes them. Why a migration: both are fractional values that
 do not fit the existing columns without overwriting SM-2 data.
+
+A card without FSRS state is written with the original SQL, which names only the SM-2 columns, so SM-2 keeps working
+on a database where 013 has not run yet or was rolled back (tested). Only a card with FSRS state uses the wider
+statement.
 
 The first time FSRS reviews an SM-2 card, it converts it (`toFsrs`). Default taken, owner may change:
 
