@@ -15,11 +15,14 @@ model, no package) and **fails closed**: when it cannot mask, the text is droppe
 
 Before the search the masker makes a normalised copy: format characters (`\p{Cf}`: RLM, LRM, ALM U+061C, zero-width
 joiners) are removed and every decimal digit (`\p{Nd}`: Arabic-Indic `٠-٩`, Extended Arabic-Indic `۰-۹`, fullwidth
-`０-９`, Devanagari and the rest) becomes ASCII. Matches found in the copy are replaced in the original.
+`０-９`, Devanagari and the rest) becomes ASCII. Every other non-ASCII character is NFKC-folded: the fullwidth
+at-sign `＠` and the small `﹫` become `@`, fullwidth letters become ASCII, and circled or superscript digits
+(category `\p{No}`: `①`, `²`, `⑩`) become ASCII digits. Matches found in the copy are replaced in the original.
 
 Between digit groups, any number of separators is allowed: any whitespace (also NBSP U+00A0, thin space U+2009,
 narrow no-break space U+202F, tabs and newlines), any dash (hyphen, non-breaking hyphen, en and em dash, minus sign),
-and `.` `/` `_` `,` `٫` `٬` `(` `)`. Examples: `(010) 1234-5678`, `٠١٠ ١٢٣٤ ٥٦٧٨`, `010‏1234‏5678` (with RLMs).
+`.` `/` `_` `,` `٫` `٬` `(` `)`, and `+` `*` `=` `×` `÷` (so a maths line such as `3*3=9, 7*7=49, 11*11=121` is
+masked as `[NUMBER]` instead of being dropped by the final check, which stays a backstop). Examples: `(010) 1234-5678`, `٠١٠ ١٢٣٤ ٥٦٧٨`, `010‏1234‏5678` (with RLMs).
 
 Shorter numbers stay: prices, years, clock times, lesson and room numbers, as long as words stand between them. A
 **list of short numbers joined only by separators** (`1, 2, 3, 4, 5, 6, 7, 8, 9`) counts as one run, and 9 or more
@@ -27,7 +30,9 @@ digits are masked as `[NUMBER]`. So are dates followed by more numbers (`04/12/2
 
 Emails are bounded: a local part of 1 to 64 characters, at most 10 domain labels of up to 63, a top-level domain of 2
 to 24 letters. With the 20,000-character cap, every input finishes fast: the tests time 20,000 letters, 10,000 `@`
-signs, a 20,000-character dotted domain and long separator runs, each under 200 ms.
+signs, a 20,000-character dotted domain, long separator runs, 20,000 characters of Arabic with Arabic-Indic digits and
+20,000 fullwidth letters, each under a 500 ms bound (typical runs take under 25 ms; the bound leaves room for a loaded
+CI machine).
 
 ## Fails closed
 
@@ -40,8 +45,9 @@ signs, a 20,000-character dotted domain and long separator runs, each under 200 
 It cannot mask when the input is not a string, is longer than 20,000 characters, the masker throws, or the result still
 looks unmasked. That final check is broader than the masker, so it catches what the masker missed: after the same
 normalising, any email shape (letters of any script), or 9+ digits joined by any characters that are not letters,
-digits or a colon (`*`, `#`, `+`, `;`, quotes, ideographic spaces and all the masker's separators; colons are left
-out so clock times do not join).
+digits or a colon (`#`, `;`, quotes, ideographic spaces and all the masker's separators; colons are left out so clock
+times do not join). It also counts any number character NFKC leaves alone (other `\p{No}` and `\p{Nl}`) as a digit,
+and the at-sign look-alikes as `@`.
 
 `maskMessages()` masks each message's `content` and, when present, its `name`.
 
@@ -51,6 +57,11 @@ The module is not called from `server/ai.js` or the log helper yet. It goes into
 adapter (row 42, `english/feat-provider-adapter`) is merged: the adapter will call `maskMessages()` before each
 provider call and treat `MaskError` like any other refusal (the route falls back to the guided scene). Log fields that
 may hold learner text go through `forLog()`.
+
+**When it is wired into `ai.js`, every message field must be masked**, not only `content` and `name`. Today
+`maskMessages()` copies any other field (for example `tool_calls` arguments) unchanged, and array `content` (parts)
+throws, which is safe. Before any such field is sent, either mask each text value in it or strip the field. The
+injectable `mask` option of `maskOrDrop()` is for tests only and must not be passed at the call sites.
 
 ## Limits
 
