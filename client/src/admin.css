@@ -145,5 +145,11 @@
 .ad-pal-list li.active{background:#1f5444;outline:2px solid var(--usam-color-focus, #8de5b9)}
 .ad-pal-empty{margin:10px 4px;color:#dcebe2}
 .ad-pal-hint{margin:8px 4px 0;color:#b9d2c9}
+/* SHC-1 focus ring in the light theme. Cards, the table panel, the quick-search panel and the table search box have FIXED dark fills in both themes, so inside them the focus role stays the pale dark-theme value; the page behind them is light in the light theme, so controls directly on the page (the section tabs, the header buttons) keep the darker light ring. Set per panel, not on the console root, for that reason. */
+.x-card,.ad-table-wrap,.ad-pal,.ad-search{--usam-color-focus:#8de5b9}
+/* The console sits inside .marketing, whose `.marketing button:focus-visible` (and input, select, textarea) ring is the
+   marketing --m-lime: #b88727 in light, 2.9:1 on the light page. This rule outranks it (0,4,1 against 0,2,1) so every
+   console control, on the page or in a panel or the step-up dialog, uses the focus role set above. */
+.marketing :is(.ad-page,.ad-modal-back) :is(button,a[href],input,select,textarea):focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

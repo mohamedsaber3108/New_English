@@ -7,8 +7,9 @@
      muted    secondary text                       accent   links, icons and highlights (the brand green)
      danger   errors and destructive actions       success  confirmations and "done" states
      warning  cautions and attention               focus    the keyboard focus ring
-   shortcut: `focus` has the same value in both themes (it is what the admin console already used); pick a light-theme
-   value in a contrast pass, and change it here once. */
+   `focus` is the one role that is NOT the old value in light: the old ring (#8de5b9) was about 1.5:1 on white, below the 3:1 a
+   focus indicator needs, so light uses #087c65 (about 5.2:1 on white, about 4.5:1 on every light surface). Dark keeps #8de5b9
+   (about 10:1 on the dark surface). This darkens the focus ring in light mode on every screen that uses the role. */
 :root {
   --usam-color-surface: #0d2925;
   --usam-color-text: #eef6f2;
@@ -40,5 +41,5 @@
   --usam-color-danger: #b55746;
   --usam-color-success: #0f846d;
   --usam-color-warning: #b88727;
-  --usam-color-focus: #8de5b9;
+  --usam-color-focus: #087c65;
 }
