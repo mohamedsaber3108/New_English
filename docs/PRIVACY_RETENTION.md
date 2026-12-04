@@ -51,10 +51,25 @@ One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and th
 | necessary | always on | theme, language, local progress and the consent choice itself, in the browser only |
 | analytics | off until allowed | anonymous usage events sent to this server only (`POST /api/events`, kept `ANALYTICS_RETENTION_DAYS`) |
 
-- The choice is stored in the browser (`usam.language.consent`) as `{v: 1, necessary: true, analytics, at}`. The older
-  values (`necessary`, `analytics`, or `{necessary, analytics}`) still read correctly. There is no server-side record.
-- Any code that sends analytics must check `hasConsent('analytics')` first. No stored choice means no. Today the client
-  sends no analytics events at all.
+- The choice is stored in the browser (`usam.language.consent`) as `{v: 1, policy, necessary: true, analytics, at}`.
+  There is no server-side record.
+- **Policy version.** The choice is stored with `POLICY_VERSION` (`client/src/consent.js`, a date). Bump it whenever the
+  analytics purpose text changes: a choice made under another version (or an old value without one, such as the
+  plain strings `necessary` / `analytics`) reads as "not chosen yet", so the banner returns once and asks again.
+- **One send gate.** Every optional send goes through `sendOptional(purpose, payload)` in `client/src/send.js`. It
+  returns without sending unless `hasConsent(purpose)` (for usage events, `hasConsent('analytics')`; no stored choice
+  means no), and its request carries `X-Consent-Analytics: 1`. It uses
+  `fetch` with `keepalive`, not `sendBeacon`, because a beacon cannot carry that header. `tests/consent.test.mjs` fails if
+  `/api/events`, `sendBeacon` or an events `fetch` appears in any other client file (with a positive control). Today
+  nothing calls the gate: the client sends no analytics events at all.
+- **Server rule (default taken, owner may change).** `POST /api/events` exists and every event it accepts is optional
+  analytics. It answers 403 and stores nothing unless the request carries `X-Consent-Analytics: 1`.
+- **Speech is not analytics.** Read-aloud and voice typing go to the browser's speech service only when the learner
+  presses a voice button. They stay outside the analytics gate; instead `fromUserGesture()` (`navigator.userActivation`)
+  lets them start only inside a click or key handler. Browsers without that API rely on the call sites, which are all
+  click handlers.
+- **No server-side proof of consent.** The choice lives only in the browser. The header is the browser's own statement,
+  so the server can refuse events sent without it, but it holds no record that a learner agreed.
 - The learner can change the choice at any time on the privacy page. A choice made in another tab is picked up too.
 - The analytics text says events are deleted after 180 days. That number lives once in `client/src/consent.js`
   (`ANALYTICS_RETENTION_DAYS`, the default of the server setting); `tests/consent.test.mjs` fails if it, the server

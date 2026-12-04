@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {chromium} from 'playwright-core';
 import {freePort, stopServer} from '../helpers.mjs';
+import {POLICY_VERSION} from '../../client/src/consent.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -106,14 +107,19 @@ try {
   ok(c1.speak === 0 && c1.recognition === 0, 'still no speech-service call: it only starts when a voice button is pressed');
   await a.ctx.close();
 
-  // ---- 4. an old stored value still counts as a choice ----
-  for (const old of ['necessary', JSON.stringify({necessary: true, analytics: false})]) {
+  // ---- 4. a choice made under another policy version (or none) asks again; the current version does not ----
+  for (const old of ['necessary', 'analytics', JSON.stringify({necessary: true, analytics: false}), JSON.stringify({v: 1, policy: '2000-01-01', necessary: true, analytics: true})]) {
     const b = await open(old);
     await b.page.goto(o + '/#pricing');
     await settle(b.page);
-    ok(!(await banner(b.page).isVisible()), `an older stored value (${old}) still counts: no banner`);
+    ok(await banner(b.page).isVisible(), `a stored value without the current policy (${old}) asks again: the banner shows`);
     await b.ctx.close();
   }
+  const cur = await open(JSON.stringify({v: 1, policy: POLICY_VERSION, necessary: true, analytics: false}));
+  await cur.page.goto(o + '/#pricing');
+  await settle(cur.page);
+  ok(!(await banner(cur.page).isVisible()), 'a choice under the current policy version counts: no banner');
+  await cur.ctx.close();
 
   // ---- 5. positive controls: the counters and the outside() filter really see a call when one is made ----
   const p = await open(null);

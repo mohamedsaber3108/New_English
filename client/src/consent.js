@@ -34,11 +34,15 @@ export const PROVIDERS = [
     logs: 'لا شيء في سجلاتنا', off: 'لا يعمل حتى تضغط زر الصوت'},
 ];
 
-// Reads the stored choice. Old values still count: the plain strings 'necessary' / 'analytics' from the first banner
-// and the {necessary, analytics} object the tests store. Anything else reads as "not chosen yet", so the banner shows.
+// The version of the purposes text the learner agreed to. Bump it (a new date) whenever the analytics purpose text
+// changes: every stored choice with another version reads as "not chosen yet", so the banner asks once more.
+export const POLICY_VERSION = '2026-12-04';
+
+// Reads the stored choice. Only a choice made under the current POLICY_VERSION counts. Older values (the plain strings
+// 'necessary' / 'analytics' of the first banner, or an object without this policy) have no or another version, so
+// they read as "not chosen yet" and the banner asks again. Anything unreadable reads the same way.
 export function parseConsent(raw) {
-  if (raw === 'necessary' || raw === 'analytics') return {analytics: raw === 'analytics'};
-  try { const v = JSON.parse(raw); if (v && typeof v.analytics === 'boolean') return {analytics: v.analytics}; } catch {}
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object' && v.policy === POLICY_VERSION && typeof v.analytics === 'boolean') return {analytics: v.analytics}; } catch {}
   return null;
 }
 
@@ -49,7 +53,7 @@ export const readConsent = () => parseConsent(store()?.getItem(CONSENT_KEY) ?? n
 export const hasConsent = purpose => purpose === 'necessary' || readConsent()?.[purpose] === true;
 
 export function saveConsent(analytics) {
-  const value = {v: 1, necessary: true, analytics: analytics === true, at: new Date().toISOString()};
+  const value = {v: 1, policy: POLICY_VERSION, necessary: true, analytics: analytics === true, at: new Date().toISOString()};
   try { store()?.setItem(CONSENT_KEY, JSON.stringify(value)); } catch {}
   try { globalThis.dispatchEvent?.(new Event(CONSENT_EVENT)); } catch {}
   return value;

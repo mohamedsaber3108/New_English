@@ -19,10 +19,12 @@ ok(c.PURPOSES.every(p => p.title && p.text), 'every purpose has a title and text
 // reading the stored value, old and new forms
 ok(c.parseConsent(null) === null, 'no stored value: not chosen yet');
 ok(c.parseConsent('') === null && c.parseConsent('yes') === null && c.parseConsent('{"analytics":"true"}') === null && c.parseConsent('[1]') === null, 'broken or unknown values: not chosen yet (the banner shows again)');
-ok(c.parseConsent('necessary')?.analytics === false, "old string 'necessary' reads as analytics off");
-ok(c.parseConsent('analytics')?.analytics === true, "old string 'analytics' reads as analytics on");
-ok(c.parseConsent(JSON.stringify({necessary: true, analytics: false}))?.analytics === false, 'old {necessary, analytics} object still reads');
-ok(c.parseConsent(JSON.stringify({v: 1, necessary: true, analytics: true, at: 'x'}))?.analytics === true, 'new {v: 1, ...} value reads');
+// policy version: only a choice made under the current POLICY_VERSION counts; anything older asks again
+ok(/^\d{4}-\d{2}-\d{2}$/.test(c.POLICY_VERSION), `POLICY_VERSION is a date (${c.POLICY_VERSION})`);
+ok(c.parseConsent('necessary') === null && c.parseConsent('analytics') === null, "old plain strings 'necessary' / 'analytics' have no policy: asked again");
+ok(c.parseConsent(JSON.stringify({necessary: true, analytics: false})) === null && c.parseConsent(JSON.stringify({v: 1, necessary: true, analytics: true, at: 'x'})) === null, 'old objects without a policy: asked again');
+ok(c.parseConsent(JSON.stringify({v: 1, policy: '2000-01-01', necessary: true, analytics: true})) === null, 'a choice under another policy version: asked again');
+ok(c.parseConsent(JSON.stringify({v: 1, policy: c.POLICY_VERSION, necessary: true, analytics: true, at: 'x'}))?.analytics === true && c.parseConsent(JSON.stringify({v: 1, policy: c.POLICY_VERSION, necessary: true, analytics: false}))?.analytics === false, 'a choice under the current policy reads (on and off)');
 
 // hasConsent: no choice means no
 mem.clear();
@@ -33,7 +35,7 @@ ok(c.hasConsent('ads') === false, 'an unknown purpose is never allowed');
 // saving
 const saved = c.saveConsent(false);
 const raw = JSON.parse(mem.get(c.CONSENT_KEY));
-ok(raw.v === 1 && raw.necessary === true && raw.analytics === false && !Number.isNaN(Date.parse(raw.at)), 'saveConsent(false) stores {v: 1, necessary: true, analytics: false, at}');
+ok(raw.v === 1 && raw.policy === c.POLICY_VERSION && raw.necessary === true && raw.analytics === false && !Number.isNaN(Date.parse(raw.at)) && Object.keys(raw).join() === 'v,policy,necessary,analytics,at', 'saveConsent(false) stores {v, policy, necessary, analytics, at}');
 ok(saved.analytics === false && c.hasConsent('analytics') === false, 'after "necessary only": analytics stays off');
 ok(events.at(-1) === c.CONSENT_EVENT, 'saving tells the page (consent event) so the banner and the privacy page update');
 c.saveConsent(true);
@@ -135,6 +137,85 @@ else {
   const inDist = []; for (const f of distAssets.filter(x => /\.(js|css|html)$/.test(x))) { const t = await readFile(new URL('../dist/assets/' + f, import.meta.url), 'utf8'); for (const n of INTERNAL) if (t.includes(n)) inDist.push(`${f}: ${n}`); }
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
   ok(inDist.length === 0 && !INTERNAL.some(n => html.includes(n)), `the built bundle holds none of ${INTERNAL.join(', ')} (${inDist.join(', ') || 'none found'})`);
+}
+
+// ---- one send gate (client/src/send.js) ----
+const after = [];
+{
+  const sent = [], realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => { sent.push({url, init}); return Promise.resolve({ok: true}); };
+  after.push(() => { globalThis.fetch = realFetch; });
+  const g = await import('../client/src/send.js');
+  mem.clear();
+  ok(g.sendOptional('analytics', {name: 'page_view'}) === false && sent.length === 0, 'sendOptional: no stored choice -> nothing is sent');
+  c.saveConsent(false);
+  ok(g.sendOptional('analytics', {name: 'page_view'}) === false && sent.length === 0, 'sendOptional: "necessary only" -> nothing is sent');
+  c.saveConsent(true);
+  ok(g.sendOptional('analytics', {name: 'page_view', path: '/'}) === true && sent.length === 1 && sent[0].url === '/api/events' && sent[0].init.headers['X-Consent-Analytics'] === '1' && sent[0].init.keepalive === true && sent[0].init.credentials === 'same-origin', 'sendOptional: analytics allowed -> one same-origin POST to /api/events with X-Consent-Analytics: 1 (keepalive)');
+  ok(g.sendOptional('ads', {}) === false && g.sendOptional('necessary', {}) === false && sent.length === 1, 'sendOptional: an unknown or non-optional purpose sends nothing');
+  mem.set(c.CONSENT_KEY, JSON.stringify({v: 1, policy: '2000-01-01', necessary: true, analytics: true}));
+  ok(g.sendOptional('analytics', {}) === false && sent.length === 1, 'sendOptional: a choice under an old policy version sends nothing');
+  // fromUserGesture: speech starts only with transient user activation
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {value: {userActivation: {isActive: false}}, configurable: true});
+  const outside = g.fromUserGesture();
+  Object.defineProperty(globalThis, 'navigator', {value: {userActivation: {isActive: true}}, configurable: true});
+  const inside = g.fromUserGesture();
+  if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;
+  ok(outside === false && inside === true, 'fromUserGesture: false without user activation, true inside a click');
+  const mainJsx = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8'), mkt = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
+  ok(/const say=\(text,rate=1\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const listen=\(onText,onEnd\)=>\{const R=[^;]*;if\(!R\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const play=\(\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return;/.test(mkt), 'read-aloud, voice typing and the landing demo start only from a user gesture');
+  const speakSites = [...(mainJsx + mkt).matchAll(/speechSynthesis\.speak\(|\br\.start\(\)/g)].length;
+  ok(speakSites === 3, `speech starts in exactly the three guarded places (${speakSites})`);
+
+  // scan: no optional send outside the gate (with a positive control)
+  const FORBIDDEN = [/\/api\/events/, /sendBeacon/, /fetch\(\s*['"`][^'"`]*\/events/];
+  const offenders = src => FORBIDDEN.filter(r => r.test(src));
+  ok(offenders("navigator.sendBeacon('/x')").length === 1 && offenders("fetch('/api/events',{})").length === 2 && offenders('const a = 1').length === 0, 'the scan catches a beacon and an events fetch (positive control)');
+  const files = (await readdir(new URL('../client/src/', import.meta.url), {recursive: true})).filter(f => /\.(jsx?|mjs)$/.test(f)).map(f => f.split('\\').join('/'));
+  const bad = []; for (const f of files) { if (f === 'send.js') continue; if (offenders(await readFile(new URL('../client/src/' + f, import.meta.url), 'utf8')).length) bad.push(f); }
+  ok(files.includes('send.js') && bad.length === 0, `no client file except send.js sends events or beacons (${bad.join(', ') || 'none'}; ${files.length} files scanned)`);
+  for (const f of ['../client/public/sw.js', '../client/public/offline.js']) { const t = await readFile(new URL(f, import.meta.url), 'utf8').catch(() => ''); if (offenders(t).length) bad.push(f); }
+  ok(bad.length === 0, 'the service worker and the offline page send no events either');
+}
+
+for (const f of after) f(); // the real fetch again, for the server checks below
+
+// ---- the e2e seeds use the current policy version (otherwise the banner would cover the pages under test) ----
+{
+  const e2eDir = new URL('./e2e/', import.meta.url);
+  const seeds = [];
+  for (const f of (await readdir(e2eDir)).filter(x => x.endsWith('.mjs') && x !== 'consent.e2e.mjs')) for (const m of (await readFile(new URL(f, e2eDir), 'utf8')).matchAll(/usam\.language\.consent', JSON\.stringify\((\{[^}]*\})\)/g)) seeds.push([f, m[1]]);
+  ok(seeds.length >= 8 && seeds.every(([, s]) => s.includes(`policy: '${c.POLICY_VERSION}'`)), `every e2e consent seed carries the current policy (${seeds.length} seeds)`);
+}
+
+// ---- server: POST /api/events stores an event only with the analytics consent flag ----
+{
+  const {spawn} = await import('node:child_process');
+  const {mkdtemp, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {freePort, stopServer} = await import('./helpers.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'usam-consent-'));
+  const port = await freePort(), o = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server/index.js'], {env: {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: 'cs' + Date.now(), ACCESS_ENFORCEMENT: 'open'}, stdio: ['ignore', 'ignore', 'ignore', 'ipc']});
+  try {
+    for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+    const post = headers => fetch(o + '/api/events', {method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, body: JSON.stringify({name: 'page_view', path: '/'})}).then(r => r.status);
+    ok(await post({}) === 403, 'POST /api/events without X-Consent-Analytics: 403, nothing stored');
+    ok(await post({'X-Consent-Analytics': '0'}) === 403 && await post({'X-Consent-Analytics': 'yes'}) === 403, 'any other flag value: 403');
+    ok(await post({'X-Consent-Analytics': '1'}) === 202, 'with X-Consent-Analytics: 1 (what the gate sends): 202');
+    const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
+    ok(/Default taken, owner may change: it is stored only when the\s*\n?\s*\/\/ request says the learner allowed analytics/.test(ops) || /Default taken, owner may change/.test(ops.slice(ops.indexOf("router.post('/events'"), ops.indexOf("router.post('/events'") + 800)), 'the server rule is labelled default taken, owner may change');
+  } finally { await stopServer(child); await rm(dir, {recursive: true, force: true}); }
+}
+
+// ---- the doc ----
+{
+  const d = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
+  ok(/POLICY_VERSION/.test(d) && /banner (comes back|returns) once/i.test(d), 'the doc says the banner returns once after a policy change');
+  ok(/sendOptional/.test(d) && /X-Consent-Analytics/.test(d) && /voice button/.test(d), 'the doc names the send gate, the server flag and the speech guard');
+  ok(/no server-side proof of consent/i.test(d), 'the doc says there is no server-side proof of consent');
 }
 
 if (failures) { console.error(`\nconsent tests FAILED (${failures}).`); process.exit(1); }
