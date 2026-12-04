@@ -52,7 +52,8 @@ try {
   await page.waitForSelector('.practice-scenes', {timeout: 10000});
   const ids = await page.locator('.practice-scenes [data-scene]').evaluateAll(els => els.map(e => e.getAttribute('data-scene')));
   ok(ids.join() === SCENARIOS.map(s => s.id).join(), `flag on: Practice lists the six scenes (${ids.join(', ')})`);
-  ok(await page.locator('#practice-scenes-title').textContent() === 'Simulations', 'the list has a heading');
+  const arHead = page.locator('#practice-scenes-title span[lang="ar"][dir="rtl"]'), arText = page.locator('.practice-scenes p[lang="ar"][dir="rtl"]');
+  ok((await page.locator('#practice-scenes-title').textContent()).startsWith('Simulations') && await arHead.textContent() === 'المحاكاة' && await arText.textContent() === 'اختر مشهدًا. يلتزم الشريك بحقائق المشهد.', 'the list has a heading and a line in English and Arabic (lang="ar", dir="rtl")');
   await page.locator('.practice-scenes [data-scene="cafe"]').click();
   await page.waitForFunction(() => location.hash.startsWith('#world'), null, {timeout: 10000});
   const cafe = SCENARIOS.find(s => s.id === 'cafe');

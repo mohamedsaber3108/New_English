@@ -11,8 +11,10 @@ It is **off by default**. `SCENARIO_ENGINE=true` turns it on:
   by the hint policy (`hint`, `hintAr`) and the scene evaluation (`evaluation`). A live turn gets the scene's fact
   list in its prompt and must state no other fact; it also returns the evaluation.
 - `/api/report`: the old report plus `evaluation`, the scene `rubric` and the `objective` (English and Arabic).
-- `/api/health` says `scenarioEngine: true`, and the Practice page then lists the six scenes ("Simulations"); a
-  scene opens the simulation. Tested in `tests/e2e/practice-simulation.e2e.mjs`.
+- `/api/health` says `scenarioEngine: true`, and the Practice page then lists the six scenes under "Simulations" /
+  «المحاكاة», with the line "Pick a scene. The partner keeps to the facts of the scene." / «اختر مشهدًا. يلتزم الشريك
+  بحقائق المشهد.» (the Arabic in `lang="ar" dir="rtl"`); a scene opens the simulation.
+- The live prompt has one situation line: with the engine on, the scene's turn-2 line; without it, the app's event text. Tested in `tests/e2e/practice-simulation.e2e.mjs`.
 
 Without the flag both routes, the health answer and the Practice page are exactly as before (tested). The app sends
 the new reply both as the last turn and as `text`; the server counts it once.
@@ -24,7 +26,12 @@ refuses a line that holds a number no cited fact holds, in English or in Arabic,
 guided engine says only scene lines (events in order, then follow-ups), so it cannot add a fact. For the live AI
 `allowedFacts()` gives the prompt the scene's fact list, the situation to introduce is the scene's own event line, and
 the prompt says: "Do not state any other time, price, number, name, place or rule; if the learner asks for one you do
-not have, say you will check." A live model can still break a prompt rule; the guided engine cannot. The facts are our own scene
+not have, say you will check." A live model can still break a prompt rule; the guided engine cannot.
+
+What the check does not cover: it compares digits only (0-9, and Arabic-Indic ٠-٩ and ۰-۹, which count as the same
+numbers). Number words ("two weeks", «أسبوعين», "one bag") and facts that are not numbers (names, places, reasons,
+what is on the menu) are not machine-checked: they rely on review of the scene data, which is why every line names
+the facts it states. The facts are our own scene
 details for practice; they describe no real airline, hotel or company.
 
 ## Schema
@@ -67,7 +74,7 @@ and failure numbers are a default taken, owner may change.
 | fact gate | Boarding is at gate 12. | الصعود إلى الطائرة من البوابة 12. |
 | turn 0 | Good morning! May I see your passport and ticket, please? | صباح الخير! هل يمكنني رؤية جواز سفرك وتذكرتك، من فضلك؟ |
 | turn 1 (bags) | Thank you. You can check in one bag. How many bags do you have? | شكرًا. يمكنك تسجيل حقيبة واحدة. كم حقيبة معك؟ |
-| turn 2 (delay) | I am sorry, your flight is delayed by 45 minutes. | آسف، رحلتك متأخرة 45 دقيقة. |
+| turn 2 (delay) | I am sorry, your flight is delayed by 45 minutes. | عذرًا، رحلتك متأخرة 45 دقيقة. |
 | turn 3 (gate) | Here is your boarding pass. Boarding is at gate 12. | تفضل بطاقة الصعود. الصعود إلى الطائرة من البوابة 12. |
 | follow-up | Is there anything else I can help you with? | هل هناك شيء آخر يمكنني مساعدتك فيه؟ |
 | hint | Try: “Here is my passport. I have one bag.” | جرّب: «تفضل جواز سفري. معي حقيبة واحدة.» |
@@ -88,11 +95,11 @@ Success: usesWords 2, asksQuestion 1, minTurns 3. Failure: maxTurnsWithoutSucces
 | word | please | من فضلك |
 | word | how much | بكم |
 | fact no-tea | There is no more tea today. | نفد الشاي اليوم. |
-| fact menu | There is coffee, juice and water. | يوجد قهوة وعصير وماء. |
-| fact price | A small coffee costs 30 pounds. | القهوة الصغيرة بـ 30 جنيهًا. |
+| fact menu | There is coffee, juice and water. | لدينا قهوة وعصير وماء. |
+| fact price | A small coffee costs 30 Egyptian pounds. | القهوة الصغيرة بـ 30 جنيهًا مصريًا. |
 | turn 0 | Hi there! What would you like to order today? | أهلًا! ماذا تحب أن تطلب اليوم؟ |
-| turn 1 (no-tea, menu) | Sorry, there is no more tea today. We have coffee, juice and water. | آسف، نفد الشاي اليوم. لدينا قهوة وعصير وماء. |
-| turn 2 (price) | Sure. A small coffee costs 30 pounds. | بالتأكيد. القهوة الصغيرة بـ 30 جنيهًا. |
+| turn 1 (no-tea, menu) | Sorry, there is no more tea today. We have coffee, juice and water. | عذرًا، نفد الشاي اليوم. لدينا قهوة وعصير وماء. |
+| turn 2 (price) | Sure. A small coffee costs 30 Egyptian pounds. | بالتأكيد. القهوة الصغيرة بـ 30 جنيهًا مصريًا. |
 | follow-up | Would you like anything else? | هل تريد شيئًا آخر؟ |
 | hint | Try: “I would like a small coffee, please.” | جرّب: «أريد قهوة صغيرة، من فضلك.» |
 
@@ -106,7 +113,7 @@ Success: usesWords 2, asksQuestion 1, minTurns 2. Failure: maxTurnsWithoutSucces
 | place | A bright meeting room | غرفة اجتماعات مضيئة |
 | objective | Explain your experience with one concrete example. | اشرح خبرتك بمثال واحد محدد. |
 | learner | Candidate | المرشّح |
-| partner | Interviewer | من يُجري المقابلة |
+| partner | Interviewer | القائم بالمقابلة |
 | word | experience | خبرة |
 | word | project | مشروع |
 | word | challenge | تحدٍّ |
@@ -130,9 +137,9 @@ Success: usesWords 2, longAnswer 12, minTurns 3. Failure: maxTurnsWithoutSuccess
 | objective | Deliver a clear 60-second pitch and answer a challenge. | قدّم عرضًا واضحًا في 60 ثانية وأجب عن سؤال صعب. |
 | learner | Founder | المؤسس |
 | partner | Investor | المستثمر |
-| word | problem | مشكلة |
-| word | solution | حل |
-| word | customer | عميل |
+| word | market | السوق |
+| word | revenue | الإيرادات |
+| word | growth | النمو |
 | word | traction | دليل على إقبال العملاء |
 | fact one-minute | The founder has one minute. | لدى المؤسس دقيقة واحدة. |
 | turn 0 (one-minute) | You have one minute. What problem are you solving, and for whom? | لديك دقيقة واحدة. ما المشكلة التي تحلها، ولمن؟ |
@@ -161,7 +168,7 @@ Success: usesWords 3, longAnswer 15, minTurns 3. Failure: maxTurnsWithoutSuccess
 | fact bags | Guests can leave their bags at reception. | يمكن للنزلاء ترك حقائبهم في الاستقبال. |
 | turn 0 | Good evening. Do you have a reservation with us? | مساء الخير. هل لديك حجز لدينا؟ |
 | turn 1 | Thank you. Let me check your booking. | شكرًا. دعني أتحقق من حجزك. |
-| turn 2 (not-ready) | I am sorry, the room is not ready yet. It will be ready in one hour. | آسف، الغرفة ليست جاهزة بعد. ستكون جاهزة بعد ساعة. |
+| turn 2 (not-ready) | I am sorry, the room is not ready yet. It will be ready in one hour. | عذرًا، الغرفة ليست جاهزة بعد. ستكون جاهزة بعد ساعة. |
 | turn 3 (bags) | You can leave your bags at reception. | يمكنك ترك حقائبك في الاستقبال. |
 | follow-up | Is there anything else you need? | هل تحتاج إلى أي شيء آخر؟ |
 | hint | Try: “Yes, I booked a room for two nights.” | جرّب: «نعم، حجزت غرفة لليلتين.» |
@@ -197,10 +204,10 @@ Success: asksQuestion 2, usesWords 2, minTurns 3. Failure: maxTurnsWithoutSucces
 
 | Criterion | English | Arabic |
 |---|---|---|
-| task | Reached the goal of the scene | حقّق هدف المشهد |
-| vocabulary | Used the target words | استخدم الكلمات المستهدفة |
-| interaction | Asked and answered questions | طرح الأسئلة وأجاب عنها |
-| clarity | Gave clear, complete answers | قدّم إجابات واضحة وكاملة |
+| task | Reached the goal of the scene | حَقَّقَ هدفَ المشهد |
+| vocabulary | Used the target words | استَخدَمَ الكلماتِ المستهدفة |
+| interaction | Asked and answered questions | طَرَحَ الأسئلةَ وأجابَ عنها |
+| clarity | Gave clear, complete answers | قَدَّمَ إجاباتٍ واضحةً وكاملة |
 
 ## Not done here
 

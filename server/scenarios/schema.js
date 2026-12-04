@@ -22,15 +22,19 @@ export const FAILURE_RULES = {
   noTargetWords: 'has used no target word after `afterTurns` turns',
 };
 export const RUBRIC = Object.freeze({
-  task: {en: 'Reached the goal of the scene', ar: 'حقّق هدف المشهد'},
-  vocabulary: {en: 'Used the target words', ar: 'استخدم الكلمات المستهدفة'},
-  interaction: {en: 'Asked and answered questions', ar: 'طرح الأسئلة وأجاب عنها'},
-  clarity: {en: 'Gave clear, complete answers', ar: 'قدّم إجابات واضحة وكاملة'},
+  // past tense with vowel marks, so the lines read as "the learner did", not as commands
+  task: {en: 'Reached the goal of the scene', ar: 'حَقَّقَ هدفَ المشهد'},
+  vocabulary: {en: 'Used the target words', ar: 'استَخدَمَ الكلماتِ المستهدفة'},
+  interaction: {en: 'Asked and answered questions', ar: 'طَرَحَ الأسئلةَ وأجابَ عنها'},
+  clarity: {en: 'Gave clear, complete answers', ar: 'قَدَّمَ إجاباتٍ واضحةً وكاملة'},
 });
 
 const AR = /[\u0600-\u06FF]/;
 const isText = t => t && typeof t.en === 'string' && t.en.trim() && !AR.test(t.en) && typeof t.ar === 'string' && AR.test(t.ar);
 const DIGITS = /\d+/g;
+// Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) digits count as the same numbers as 0-9.
+export const asciiDigits = t => String(t).replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0));
+const numbersIn = t => asciiDigits(t).match(DIGITS) || [];
 
 // Returns a list of problems (empty = valid).
 export function validateScenario(s) {
@@ -53,8 +57,8 @@ export function validateScenario(s) {
     if (!cited.every(id => facts.has(id))) at(`a line cites an unknown fact (turn ${l.turn})`);
     // no invented facts: every number in a partner line must come from a fact the line cites (in both languages)
     for (const lang of ['en', 'ar']) {
-      const allowed = new Set(cited.flatMap(id => facts.get(id)?.[lang].match(DIGITS) || []));
-      const extra = (l.line[lang].match(DIGITS) || []).filter(d => !allowed.has(d));
+      const allowed = new Set(cited.flatMap(id => facts.has(id) ? numbersIn(facts.get(id)[lang]) : []));
+      const extra = numbersIn(l.line[lang]).filter(d => !allowed.has(d));
       if (extra.length) at(`a ${lang} line states numbers that no cited fact holds: ${extra.join(', ')} (turn ${l.turn})`);
     }
   }

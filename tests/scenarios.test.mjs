@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {freePort, stopServer} from './helpers.mjs';
 import {simulationTurn} from '../server/engine.js';
-import {validateScenario, RUBRIC, LEVELS} from '../server/scenarios/schema.js';
+import {validateScenario, RUBRIC, LEVELS, asciiDigits} from '../server/scenarios/schema.js';
 import {SCENARIOS, scenarioById} from '../server/scenarios/data.js';
 import {evaluate, guidedTurn, partnerLine, hintFor, allowedFacts, scenarioEngineEnabled} from '../server/scenarios/engine.js';
 import {scenarios as CLIENT} from '../client/src/data.js';
@@ -22,6 +22,16 @@ console.log('-- schema');
   const bad = structuredClone(SCENARIOS[0]);
   bad.events[3].line.en = 'Here is your boarding pass. Boarding is at gate 14.';
   ok(validateScenario(bad).some(p => /numbers that no cited fact holds: 14/.test(p)), 'no invented facts: a line that states a number no cited fact holds is refused (gate 14)');
+  const arOnly = structuredClone(SCENARIOS[0]);
+  arOnly.events[2].line.ar = 'عذرًا، رحلتك متأخرة 40 دقيقة.';
+  ok(validateScenario(arOnly).some(p => /a ar line states numbers that no cited fact holds: 40/.test(p)), 'a number changed only in the Arabic line (40 instead of 45) is refused');
+  const indic = structuredClone(SCENARIOS[0]);
+  indic.events[3].line.ar = 'تفضل بطاقة الصعود. الصعود إلى الطائرة من البوابة ١٤.';
+  const indicOk = structuredClone(SCENARIOS[0]);
+  indicOk.events[3].line.ar = 'تفضل بطاقة الصعود. الصعود إلى الطائرة من البوابة ١٢.';
+  const persian = structuredClone(SCENARIOS[0]);
+  persian.events[2].line.ar = 'عذرًا، رحلتك متأخرة ۴۰ دقيقة.';
+  ok(asciiDigits('١٢ ۴۵') === '12 45' && validateScenario(indic).some(p => /: 14 /.test(p)) && validateScenario(indicOk).length === 0 && validateScenario(persian).some(p => /: 40 /.test(p)), 'Arabic-Indic (١٤) and Eastern Arabic-Indic (۴۰) digits are checked as numbers too');
   const bad2 = structuredClone(SCENARIOS[1]); bad2.events[2].facts = [];
   ok(validateScenario(bad2).some(p => /no cited fact holds: 30/.test(p)), 'a line that states a fact without citing it is refused');
   const bad3 = structuredClone(SCENARIOS[2]); bad3.title.ar = ''; bad3.grammar = ['made-up']; bad3.success = [{type: 'guess'}];
@@ -34,15 +44,19 @@ console.log('-- converted from client/src/data.js');
   const same = CLIENT.every(c => {
     const s = scenarioById(c.id);
     const [learner, partner] = c.roles.split('↔').map(x => x.trim());
-    return s && s.title.en === c.title && s.level === c.level && s.place.en === c.place && s.objective.en === c.goal && s.vocabulary.map(v => v.word).join() === c.words.join() && s.events[0].line.en === c.opening && s.hintPolicy.hint.en === c.hint && s.roles.learner.en === learner && s.roles.partner.en === partner;
+    const factNums = new Set(s.facts.flatMap(f => f.en.match(/\d+/g) || []));
+    const eventOk = typeof c.event === 'string' && c.event.length > 10 && s.events.some(e => e.turn === 2) && (c.event.match(/\d+/g) || []).every(d => factNums.has(d));
+    return s && eventOk && s.title.en === c.title && s.level === c.level && s.place.en === c.place && s.objective.en === c.goal && s.vocabulary.map(v => v.word).join() === c.words.join() && s.events[0].line.en === c.opening && s.hintPolicy.hint.en === c.hint && s.roles.learner.en === learner && s.roles.partner.en === partner;
   });
-  ok(CLIENT.length === 6 && same && SCENARIOS.map(s => s.id).join() === CLIENT.map(c => c.id).join(), 'all six scenes match the app\'s list: id, title, level, place, goal, words, opening, hint, roles');
+  ok(CLIENT.length === 6 && same && SCENARIOS.map(s => s.id).join() === CLIENT.map(c => c.id).join(), 'all six scenes match the app\'s list: id, title, level, place, goal, words, opening, hint, roles, and the event (it has a turn-2 line, and its numbers are scene facts)');
 }
 
 console.log('-- English and Arabic');
 {
   const texts = SCENARIOS.flatMap(s => [s.title, s.place, s.objective, s.roles.learner, s.roles.partner, s.hintPolicy.hint, ...s.facts, ...s.events.map(e => e.line), ...s.followUps.map(f => f.line)]);
   ok(texts.every(t => t.en && t.ar && AR.test(t.ar) && !AR.test(t.en)) && SCENARIOS.every(s => s.vocabulary.every(v => AR.test(v.ar))), `every scene text has English and Arabic (${texts.length} texts, plus word glosses)`);
+  ok(scenarioById('cafe').facts.find(f => f.id === 'menu').ar === 'لدينا قهوة وعصير وماء.' && scenarioById('cafe').facts.find(f => f.id === 'price').ar === 'القهوة الصغيرة بـ 30 جنيهًا مصريًا.' && scenarioById('interview').roles.partner.ar === 'القائم بالمقابلة' && !SCENARIOS.some(s => s.events.some(e => e.line.ar.includes('آسف'))) && scenarioById('investor').vocabulary.map(v => v.word).join() === 'market,revenue,growth,traction', 'scene wording: عذرًا, لدينا, 30 جنيهًا مصريًا, القائم بالمقابلة, B2 words market, revenue, growth');
+  ok(Object.values(RUBRIC).every(t => /[\u064B-\u0652]/.test(t.ar)), 'the Arabic rubric lines carry vowel marks (past tense, not commands)');
   ok(Object.values(RUBRIC).every(t => t.en && AR.test(t.ar)) && SCENARIOS.every(s => LEVELS.includes(s.level)), 'the rubric criteria have English and Arabic');
 }
 
@@ -51,7 +65,7 @@ const CASES = {
   airport: {win: ['Here is my passport. I have one bag of luggage.', 'Just one bag.', 'Oh no, it is delayed? What is the new time?'], lose: ['Hello.', 'Yes.', 'OK.', 'Thanks.'], by: 'noTargetWords'},
   cafe: {win: ['I would like to order a small coffee, please.', 'How much is it?'], lose: ['Hi.', 'Coffee.', 'Yes.'], by: 'noTargetWords'},
   interview: {win: ['I have five years of experience in marketing and I worked on a big project last year.', 'My role was team lead.', 'The challenge was time, and the result was good.'], lose: Array(8).fill('My project.'), by: 'maxTurnsWithoutSuccess'},
-  investor: {win: ['We help small shops solve the problem of late payments with a simple solution for every customer.', 'It sends reminders.', 'We have traction: fifty shops pay every month.'], lose: ['Hello.', 'It is an app.', 'Good.', 'Yes.'], by: 'noTargetWords'},
+  investor: {win: ['Our market is small shops in Cairo, and our revenue has doubled this year because growth is strong.', 'It sends reminders.', 'We have traction: fifty shops pay every month.'], lose: ['Hello.', 'It is an app.', 'Good.', 'Yes.'], by: 'noTargetWords'},
   hotel: {win: ['Yes, I have a reservation for two nights.', 'My booking name is Sara.', 'Is another room available now?'], lose: ['Hello.', 'Yes.', 'OK.', 'Fine.'], by: 'noTargetWords'},
   client: {win: ['What is the main goal of the page?', 'When is the deadline?', 'OK, I will send the scope tomorrow.'], lose: Array(8).fill('I can write the brief.'), by: 'maxTurnsWithoutSuccess'},
 };
@@ -78,7 +92,7 @@ console.log('-- guided turns say only scene lines (no invented facts)');
   }
   ok(all && factsOk, 'over 11 turns of every scene, each reply is a scene line (English and Arabic) and cites only scene facts');
   ok(partnerLine(scenarioById('airport'), 2).line.en.includes('45') && partnerLine(scenarioById('airport'), 2).facts.join() === 'delay' && partnerLine(scenarioById('airport'), 9).line.en === scenarioById('airport').followUps[0].line.en, 'events come at their turn; after the last event the partner uses the follow-ups');
-  ok(allowedFacts(scenarioById('cafe')).join(' | ') === 'There is no more tea today. | There is coffee, juice and water. | A small coffee costs 30 pounds.', 'allowedFacts lists the scene facts for a live prompt (row 53b)');
+  ok(allowedFacts(scenarioById('cafe')).join(' | ') === 'There is no more tea today. | There is coffee, juice and water. | A small coffee costs 30 Egyptian pounds.', 'allowedFacts lists the scene facts for a live prompt (row 53b)');
   ok(guidedTurn('no-such-scene', []) === null, 'an unknown scene id gives null');
 }
 
@@ -134,7 +148,7 @@ console.log('-- wiring (row 53b): /api/simulation, /api/report, /api/health');
     await rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
   }
   const idx = await readFile(new URL('../server/index.js', import.meta.url), 'utf8');
-  ok(/Facts you may state in this scene, and no others: \$\{allowedFacts\(sc\)\.join\(' '\)\}/.test(idx) && /Do not state any other time, price, number, name, place or rule/.test(idx) && /\+factsRule\(s\)/.test(idx), 'the live prompt gets only the scene facts and a rule against any other fact (flag on)');
+  ok(/Facts you may state in this scene, and no others: \$\{allowedFacts\(sc\)\.join\(' '\)\}/.test(idx) && /Do not state any other time, price, number, name, place or rule/.test(idx) && /\+factsRule\(s\)/.test(idx) && /introduce this situation naturally: \$\{situationOf\(s\)\}/.test(idx) && !/introduce this situation naturally: \$\{s\.event\}/.test(idx) && !/The situation to introduce/.test(idx), 'the live prompt gets only the scene facts and a rule against any other fact, and one situation line (flag on)');
 }
 
 console.log('-- flag and docs');

@@ -24,7 +24,7 @@ export const SCENARIOS = [
     events: [
       L(0, 'Good morning! May I see your passport and ticket, please?', 'صباح الخير! هل يمكنني رؤية جواز سفرك وتذكرتك، من فضلك؟'),
       L(1, 'Thank you. You can check in one bag. How many bags do you have?', 'شكرًا. يمكنك تسجيل حقيبة واحدة. كم حقيبة معك؟', ['bags']),
-      L(2, 'I am sorry, your flight is delayed by 45 minutes.', 'آسف، رحلتك متأخرة 45 دقيقة.', ['delay']),
+      L(2, 'I am sorry, your flight is delayed by 45 minutes.', 'عذرًا، رحلتك متأخرة 45 دقيقة.', ['delay']),
       L(3, 'Here is your boarding pass. Boarding is at gate 12.', 'تفضل بطاقة الصعود. الصعود إلى الطائرة من البوابة 12.', ['gate']),
     ],
     followUps: [F('Is there anything else I can help you with?', 'هل هناك شيء آخر يمكنني مساعدتك فيه؟')],
@@ -43,13 +43,13 @@ export const SCENARIOS = [
     grammar: ['articles', 'word-order'],
     facts: [
       {id: 'no-tea', ...T('There is no more tea today.', 'نفد الشاي اليوم.')},
-      {id: 'menu', ...T('There is coffee, juice and water.', 'يوجد قهوة وعصير وماء.')},
-      {id: 'price', ...T('A small coffee costs 30 pounds.', 'القهوة الصغيرة بـ 30 جنيهًا.')},
+      {id: 'menu', ...T('There is coffee, juice and water.', 'لدينا قهوة وعصير وماء.')},
+      {id: 'price', ...T('A small coffee costs 30 Egyptian pounds.', 'القهوة الصغيرة بـ 30 جنيهًا مصريًا.')},
     ],
     events: [
       L(0, 'Hi there! What would you like to order today?', 'أهلًا! ماذا تحب أن تطلب اليوم؟'),
-      L(1, 'Sorry, there is no more tea today. We have coffee, juice and water.', 'آسف، نفد الشاي اليوم. لدينا قهوة وعصير وماء.', ['no-tea', 'menu']),
-      L(2, 'Sure. A small coffee costs 30 pounds.', 'بالتأكيد. القهوة الصغيرة بـ 30 جنيهًا.', ['price']),
+      L(1, 'Sorry, there is no more tea today. We have coffee, juice and water.', 'عذرًا، نفد الشاي اليوم. لدينا قهوة وعصير وماء.', ['no-tea', 'menu']),
+      L(2, 'Sure. A small coffee costs 30 Egyptian pounds.', 'بالتأكيد. القهوة الصغيرة بـ 30 جنيهًا مصريًا.', ['price']),
     ],
     followUps: [F('Would you like anything else?', 'هل تريد شيئًا آخر؟')],
     success: [{type: 'usesWords', min: 2}, {type: 'asksQuestion', min: 1}, {type: 'minTurns', n: 2}],
@@ -62,7 +62,7 @@ export const SCENARIOS = [
     title: T('The interview', 'المقابلة'),
     place: T('A bright meeting room', 'غرفة اجتماعات مضيئة'),
     objective: T('Explain your experience with one concrete example.', 'اشرح خبرتك بمثال واحد محدد.'),
-    roles: {learner: T('Candidate', 'المرشّح'), partner: T('Interviewer', 'من يُجري المقابلة')},
+    roles: {learner: T('Candidate', 'المرشّح'), partner: T('Interviewer', 'القائم بالمقابلة')},
     vocabulary: [{word: 'experience', ar: 'خبرة'}, {word: 'project', ar: 'مشروع'}, {word: 'challenge', ar: 'تحدٍّ'}, {word: 'result', ar: 'نتيجة'}],
     grammar: ['verb-tense', 'subject-verb-agreement'],
     facts: [{id: 'job', ...T('The job is for a project coordinator.', 'الوظيفة لمنصب منسق مشاريع.')}],
@@ -84,7 +84,7 @@ export const SCENARIOS = [
     place: T('Founders’ meeting room', 'غرفة اجتماعات المؤسسين'),
     objective: T('Deliver a clear 60-second pitch and answer a challenge.', 'قدّم عرضًا واضحًا في 60 ثانية وأجب عن سؤال صعب.'),
     roles: {learner: T('Founder', 'المؤسس'), partner: T('Investor', 'المستثمر')},
-    vocabulary: [{word: 'problem', ar: 'مشكلة'}, {word: 'solution', ar: 'حل'}, {word: 'customer', ar: 'عميل'}, {word: 'traction', ar: 'دليل على إقبال العملاء'}],
+    vocabulary: [{word: 'market', ar: 'السوق'}, {word: 'revenue', ar: 'الإيرادات'}, {word: 'growth', ar: 'النمو'}, {word: 'traction', ar: 'دليل على إقبال العملاء'}],
     grammar: ['articles', 'word-order'],
     facts: [{id: 'one-minute', ...T('The founder has one minute.', 'لدى المؤسس دقيقة واحدة.')}],
     events: [
@@ -114,7 +114,7 @@ export const SCENARIOS = [
     events: [
       L(0, 'Good evening. Do you have a reservation with us?', 'مساء الخير. هل لديك حجز لدينا؟'),
       L(1, 'Thank you. Let me check your booking.', 'شكرًا. دعني أتحقق من حجزك.'),
-      L(2, 'I am sorry, the room is not ready yet. It will be ready in one hour.', 'آسف، الغرفة ليست جاهزة بعد. ستكون جاهزة بعد ساعة.', ['not-ready']),
+      L(2, 'I am sorry, the room is not ready yet. It will be ready in one hour.', 'عذرًا، الغرفة ليست جاهزة بعد. ستكون جاهزة بعد ساعة.', ['not-ready']),
       L(3, 'You can leave your bags at reception.', 'يمكنك ترك حقائبك في الاستقبال.', ['bags']),
     ],
     followUps: [F('Is there anything else you need?', 'هل تحتاج إلى أي شيء آخر؟')],
