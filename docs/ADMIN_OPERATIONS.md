@@ -139,7 +139,10 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
   carries the list as `modules`).
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
-  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
+  (`tests/route-table.mjs`, also used by `tests/route-permissions.test.mjs`) do not name the same routes. A new admin
+  route needs an entry in both.
+- A section with a missing route stays hidden. In production (`NODE_ENV=production`) the server also logs one
+  warning per section, `admin module hidden: route not registered`, with the section id and the missing routes.
 
 ## CSV export (ADM-20)
 
