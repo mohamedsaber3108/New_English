@@ -10,6 +10,8 @@ const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error(' 
 
 const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
 try {
+  const hasIndex = async n => (await db.query('SELECT 1 FROM pg_indexes WHERE indexname = $1', [n])).rows.length === 1;
+  ok(db.applied.includes('006_kpi_indexes.sql') && await hasIndex('orders_paid_at_idx') && await hasIndex('users_created_at_idx'), 'indexes for the KPI filters: users_created_at_idx (001) and orders_paid_at_idx (006)');
   const now = Date.parse('2026-12-02T10:00:00Z'); // Cairo 12:00, Dec 2
   ok(JSON.stringify(periodDays(3, now)) === '["2026-11-30","2026-12-01","2026-12-02"]', 'the period is the last N Cairo days, oldest first');
   // Egypt daylight saving: summer is UTC+3 (since 2023, from the last Friday of April to the last Thursday of October).
@@ -29,9 +31,10 @@ try {
     await q.query('UPDATE orders SET paid_at = $2 WHERE reference = $1', [ref, paidAt]);
   });
   await user('s1', '2026-07-15T21:30:00Z'); // summer, UTC+3: Cairo 00:30 Jul 16
-  const summer = await kpiReport({db: async () => db, repo, days: 2, now: Date.parse('2026-07-16T10:00:00Z')});
-  const ss = Object.fromEntries(summer.kpis.find(k => k.id === 'signups').series.map(p => [p.day, p.value]));
-  ok(ss['2026-07-16'] === 1 && ss['2026-07-15'] === 0, 'summer case in SQL: a 21:30Z signup counts on the next Cairo day (UTC+3)');
+  const ss = (await repo.kpiDaily(db, {sinceDay: '2026-07-15'})).signups;
+  ok(ss['2026-07-16'] === 1 && !ss['2026-07-15'], 'summer case in SQL: a 21:30Z signup counts on the next Cairo day (UTC+3)');
+  await user('edge', '2026-11-29T21:59:00Z'); // Cairo 23:59 Nov 29: just before the period start
+  await user('start', '2026-11-29T22:00:00Z'); // Cairo 00:00 Nov 30: the first instant of the period
   await order('O1', 'u1', 'paid', '2026-12-02T09:00:00Z', 300);
   await order('O2', 'u2', 'paid', '2026-12-01T12:00:00Z', 450);
   await order('O3', 'u3', 'refunded', '2026-12-02T09:30:00Z', 300); // refunded: not counted
@@ -39,17 +42,32 @@ try {
   const act = (id, uid, day) => db.tx(q => repo.learning.insertActivity(q, {id, userId: uid, clientId: null, kind: 'practice', ref: 'writing', title: 'W', skill: 'Writing', words: [], summary: '', metrics: {}, xp: 25, day, createdAt: new Date(now).toISOString()}));
   await act('a1', 'u1', '2026-12-02'); await act('a2', 'u1', '2026-12-02'); await act('a3', 'u2', '2026-12-02'); await act('a4', 'u2', '2026-12-01');
 
+  // raw grouping (the SQL), before the report hides small learner counts
+  const raw = await repo.kpiDaily(db, {sinceDay: '2026-11-30'});
+  ok(raw.signups['2026-12-01'] === 1 && raw.signups['2026-12-02'] === 2 && raw.signups['2026-11-30'] === 1 && !raw.signups['2026-11-29'], 'signups by Cairo day (00:30 Cairo is Dec 2 although UTC says Dec 1); the range filter starts exactly at 00:00 Cairo (23:59 the day before is out)');
+  ok(raw.paidOrders['2026-12-02'] === 1 && raw.paidOrders['2026-12-01'] === 1 && raw.revenueEGP['2026-12-02'] === 300 && raw.revenueEGP['2026-12-01'] === 450, 'paid orders and revenue per day; refunded and pending orders are left out');
+  ok(raw.activeLearners['2026-12-02'] === 2 && raw.activeLearners['2026-12-01'] === 1, 'active learners count each learner once per day');
+
   const r = await kpiReport({db: async () => db, repo, days: 3, now});
-  const by = Object.fromEntries(r.kpis.map(k => [k.id, Object.fromEntries(k.series.map(p => [p.day, p.value]))]));
+  const by = Object.fromEntries(r.kpis.map(k => [k.id, Object.fromEntries(k.series.map(p => [p.day, p]))]));
   ok(r.period.from === '2026-11-30' && r.period.to === '2026-12-02' && r.period.days === 3 && r.timezone === 'Africa/Cairo' && r.generatedAt === new Date(now).toISOString(), 'the report states the period, the time zone and when it was made');
-  ok(by.signups['2026-12-01'] === 1 && by.signups['2026-12-02'] === 2 && by.signups['2026-11-30'] === 0, 'signups are grouped by Cairo day (00:30 Cairo counts on Dec 2 although UTC says Dec 1); empty days are 0');
-  ok(by.paidOrders['2026-12-02'] === 1 && by.paidOrders['2026-12-01'] === 1 && by.revenueEGP['2026-12-02'] === 300 && by.revenueEGP['2026-12-01'] === 450, 'paid orders and revenue per day; refunded and pending orders are left out');
-  ok(by.activeLearners['2026-12-02'] === 2 && by.activeLearners['2026-12-01'] === 1, 'active learners count each learner once per day');
-  ok(r.kpis.find(k => k.id === 'signups').total === 3 && r.kpis.find(k => k.id === 'revenueEGP').total === 750, 'totals are the sum over the period (the account from October is outside it)');
+  ok(['2026-11-30', '2026-12-01', '2026-12-02'].every(d => by.signups[d].value === null && by.signups[d].suppressed === true) && by.activeLearners['2026-12-02'].suppressed && by.activeLearners['2026-12-01'].suppressed && by.activeLearners['2026-11-30'].value === 0, 'learner counts of 1-4 are not sent (value null, suppressed); 0 is shown');
+  const sg = r.kpis.find(k => k.id === 'signups');
+  ok(sg.total === null && sg.totalSuppressed === true && sg.suppressBelow === 5, 'when any day is hidden the total is hidden too (total minus visible days would give it back)');
+  ok(by.paidOrders['2026-12-02'].value === 1 && by.revenueEGP['2026-12-01'].value === 450 && r.kpis.find(k => k.id === 'revenueEGP').total === 750 && r.kpis.find(k => k.id === 'paidOrders').suppressBelow === null, 'order and revenue figures are not suppressed (they are not learner counts)');
+  ok(!JSON.stringify(r.kpis.filter(k => k.suppressBelow)).match(/"value":[1-4][,}]/), 'no learner value from 1 to 4 appears anywhere in the response');
+  for (let i = 0; i < 5; i++) await user('many' + i, '2026-11-30T10:00:00Z');
+  const r2 = await kpiReport({db: async () => db, repo, days: 3, now});
+  const s2 = r2.kpis.find(k => k.id === 'signups');
+  ok(s2.series.find(p => p.day === '2026-11-30').value === 6 && s2.totalSuppressed === true, 'a day with 5 or more is shown as its number; the total stays hidden while another day is hidden');
+  const sinceSql = (await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8')).slice(0);
+  ok(/WHERE created_at >= \$\{START\}/.test(sinceSql) && /paid_at >= \$\{START\}/.test(sinceSql) && !/WHERE \$\{CAIRO_DAY\('created_at'\)\} >=/.test(sinceSql) && !/AND \$\{CAIRO_DAY\('paid_at'\)\} >=/.test(sinceSql), 'the filters compare the raw column with one instant (index-friendly), not to_char(...) >= $1');
   ok(r.kpis.length === KPI_DEFS.length && r.kpis.every(k => k.definition && k.source && k.unit && k.series.length === 3), 'every KPI carries a definition, a source, a unit and one point per day');
   ok((await kpiReport({db: async () => db, repo, days: 'abc', now})).period.days === 14 && (await kpiReport({db: async () => db, repo, days: 500, now})).period.days === 90, 'days falls back to 14 and is capped at 90');
   let err = null; try { await kpiReport({db: async () => ({query: async () => { throw Error('db down'); }}), repo, now}); } catch (e) { err = e; }
   ok(err?.message === 'db down', 'a failing query throws (the route answers 500), never a series of zeros');
+  await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/006_kpi_indexes.down.sql', import.meta.url), 'utf8')));
+  ok(!(await db.query("SELECT 1 FROM pg_indexes WHERE indexname = 'orders_paid_at_idx'")).rows.length && !(await db.query("SELECT 1 FROM schema_migrations WHERE name = '006_kpi_indexes.sql'")).rows.length, 'the 006 down file drops the index and its migration record (no data touched)');
 } finally { await db.close(); }
 
 const admin = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
@@ -64,6 +82,7 @@ const css = await readFile(new URL('../client/src/admin.css', import.meta.url), 
 ok(/\.ad-kpi-scroll\{max-height:200px;overflow:auto/.test(css) && /\.ad-kpi-scroll:focus-visible\{outline:2px solid/.test(css) && !/\.ad-kpi-table\{[^}]*display:block/.test(css), 'the scroll and a visible focus ring are on the wrapper; the table keeps table display (and its semantics)');
 ok(KPI_DEFS.every(k => /deleted account/.test(k.definition)) && KPI_DEFS.filter(k => /Not a finance ledger/.test(k.definition)).map(k => k.id).join() === 'paidOrders,revenueEGP', 'every definition says it counts surviving accounts; the money ones say they are not a finance ledger');
 ok(/KPI_SURVIVING/.test(panel + jsx) && (jsx.match(/ليست سجلًا ماليًا/g) || []).length === 2, 'the Arabic definitions say the same');
+ok(/const kpiText = \(v, hidden\) => hidden \? '<5' : v\.toLocaleString\('en-US'\)/.test(jsx) && /kpiText\(p\.value, p\.suppressed\)/.test(panel) && /k\.totalSuppressed \? '—'/.test(panel) && /KPI_SMALL/.test(jsx), 'the screen shows "<5" for a hidden day, "—" for a hidden total, and says why in the definition');
 const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/surviving accounts/.test(ops) && /not a finance ledger/.test(ops), 'docs/ADMIN_OPERATIONS.md says the KPIs count surviving accounts and are not a finance ledger');
 
