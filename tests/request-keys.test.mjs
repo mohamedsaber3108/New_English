@@ -6,7 +6,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer, PROVIDER_SECRETS} from './helpers.mjs';
-import {can, isRole} from '../server/admin.js';
+import {can, isRole, NO_ROLE_MESSAGE} from '../server/admin.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
+import {passwordHash} from '../server/passwords.js';
 import {parseActivity} from '../server/learning.js';
 
 let failures = 0;
@@ -59,6 +62,29 @@ try {
   const changed = [];
   for (const role of ['constructor', 'toString', '__proto__']) changed.push((await call(`/admin/admins/${viewer.data.admin?.id}`, {method: 'PATCH', cookie: owner, body: {role, reason: 'prototype role test'}})).status);
   ok(viewer.status === 201 && changed.every(s => s === 400), `changing a role to a prototype name -> 400 (${changed.join(', ')})`);
+
+  // row 81: a role already STORED that is not a role (an old value, or one written before the fix) fails closed at
+  // sign-in and for an existing session. The server is stopped, the rows are changed in its database, and it restarts.
+  const viewerCookie = (await call('/admin/auth/login', {method: 'POST', body: {email: `viewer-${RUN}@example.com`, password: PW}})).cookie;
+  ok((await call('/admin/overview', {cookie: viewerCookie})).status === 200, 'a viewer session works before its stored role is changed');
+  await stopServer(child); child = null;
+  {
+    const db = await createDb({databaseUrl: '', dataDir: join(dir, 'db-pglite')});
+    const hash = await passwordHash(PW);
+    for (const role of ['constructor', 'content_editor']) await db.tx(q => repo.admins.create(q, {id: 'bad-' + role, email: `stored-${role.replace(/_/g, '-')}-${RUN}@example.com`, name: 'Stored role', role, status: 'active', password: hash, createdAt: new Date().toISOString(), createdBy: null}));
+    await db.tx(q => repo.admins.update(q, viewer.data.admin.id, {role: 'toString'}));
+    await db.close();
+  }
+  child = spawn(process.execPath, ['server/index.js'], {env, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
+  for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
+  const logins = [];
+  for (const role of ['constructor', 'content_editor']) logins.push(await call('/admin/auth/login', {method: 'POST', body: {email: `stored-${role.replace(/_/g, '-')}-${RUN}@example.com`, password: PW}}));
+  ok(logins.every(l => l.status === 403 && l.data.noRole === true && l.data.error === NO_ROLE_MESSAGE && !l.cookie.startsWith('usam_admin=')), `stored roles 'constructor' and 'content_editor': the right password still gets 403 and no session cookie (${logins.map(l => l.status).join(', ')})`);
+  const me = await call('/admin/auth/me', {cookie: viewerCookie}), ov = await call('/admin/overview', {cookie: viewerCookie});
+  ok(me.status === 403 && me.data.noRole === true && ov.status === 403 && !me.data.permissions, "an existing session whose stored role became 'toString' can do nothing (403 on /auth/me and /overview)");
+  const owner2 = (await call('/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}})).cookie;
+  const failedLogins = (await call('/admin/audit?pageSize=100', {cookie: owner2})).data.items.filter(e => e.event === 'admin_login_failed' && e.meta.reason === 'unknown_role');
+  ok(failedLogins.length === 2, `each refused sign-in is audited as admin_login_failed (unknown_role): ${failedLogins.length}`);
 } catch (e) { console.error('  FAIL: unexpected error', e); failures++; }
 finally {
   if (child) await stopServer(child);
