@@ -12,6 +12,7 @@ import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter,requireAnalyticsConsent} from './operations.js';
+import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES} from './placement.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
@@ -94,9 +95,22 @@ app.get('/api/assessment',(_req,res)=>res.json({questions:getAssessment()}));
 // (assessment history; the latest result drives the level and skill estimates shown in the app).
 app.post('/api/assessment',async(req,res)=>{
   const answers=req.body?.answers&&typeof req.body.answers==='object'&&!Array.isArray(req.body.answers)?Object.fromEntries(Object.entries(req.body.answers).slice(0,50).map(([k,v])=>[String(k).slice(0,20),Number(v)])):{};
-  const result=gradeAssessment(answers);
-  try{const s=await customer.sessionFromRequest(req);if(s){const row=await customer.learning.recordAssessment(await customer.db(),s.user.id,answers,result);return res.json({...result,stored:true,assessmentId:row.id})}}catch(e){log('warn','assessment not stored',{error:e.message})}
-  res.json({...result,stored:false});
+  res.json(await storePlacement(req,answers,gradeAssessment(answers)));
+});
+async function storePlacement(req,answers,result){
+  try{const s=await customer.sessionFromRequest(req);if(s){const row=await customer.learning.recordAssessment(await customer.db(),s.user.id,answers,result);return {...result,stored:true,assessmentId:row.id}}}catch(e){log('warn','assessment not stored',{error:e.message})}
+  return {...result,stored:false};
+}
+// FEA-5: placement v2 (server/placement.js), only with PLACEMENT_V2=true. Stateless adaptive steps: the client sends
+// every answer so far ({answers, time}); the reply is the next item per unfinished skill, or the graded result (stored
+// for a signed-in learner, in the shape the app and the learner model read). The answer key stays on the server.
+app.post('/api/assessment/v2',async(req,res)=>{
+  if(!placementV2Enabled())return res.status(404).json({error:'Not found.'});
+  const time=TIME_CHOICES.includes(req.body?.time)?req.body.time:'default';
+  const answers=cleanAnswers(req.body?.answers);
+  const step=placementStep(answers,{time});
+  if(!step.done)return res.json(step);
+  res.json({done:true,...await storePlacement(req,answers,step.result)});
 });
 app.post('/api/feedback',paid(),(req,res)=>res.json(assessText(String(req.body.text||'').slice(0,2500))));
 app.post('/api/recommendation',paid(),(req,res)=>res.json(nextActivity(req.body.profile||{})));
