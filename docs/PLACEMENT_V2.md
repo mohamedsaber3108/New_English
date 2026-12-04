@@ -74,8 +74,9 @@ Default taken, owner may change: **one completed v2 attempt per learner per 7 da
 
 ## Rate limit
 
-`POST /api/assessment/v2` is limited per learner (per address when signed out): **30 calls per 10 minutes**
-(`PLACEMENT_V2_RATE_LIMIT` changes the number). It uses the shared limiter (`server/ratelimit.js`) with its own key
+`POST /api/assessment/v2` is limited to **30 calls per 10 minutes per signed-in learner**
+(`PLACEMENT_V2_RATE_LIMIT`) and, counted separately, **120 calls per 10 minutes per address when signed out**
+(`PLACEMENT_V2_ANON_RATE_LIMIT`), so a school behind one address is not blocked. It uses the shared limiter (`server/ratelimit.js`) with its own key
 prefix `placement-v2:`, so it does not share a count with any other route. Over the limit: `429` with `Retry-After`
 and a message in English and Arabic. A full test takes at most 7 calls. There is no separate item route. The general
 `/api` limit applies as well. Tested.
@@ -92,7 +93,8 @@ No earlier admin path set a learner's level, so this PR adds one:
 - `level` is A1 to C2. Without `skill` it sets the overall level; with `skill` (Listening, Reading, Grammar or
   Vocabulary) it sets that skill's level and score, on a v2 result only.
 - It copies the learner's latest result with the new level into a new `assessments` row of kind
-  `placement-override` (no migration), with `override: {by, skill, from, to, reason, at, basedOn}`. The profile level
+  `placement-override` (no migration), with `override: {skill, from, to, at, basedOn}`. The learner can read this row (assessment history,
+data export), so it never holds the admin or the reason: those are only in the audit row (tested). The profile level
   and the learner model read the latest row, so they follow. The copy has an empty `detail`, so the learner model does
   not count the same answers twice.
 - It writes an audit row `placement_level_overridden`: who (the admin), the learner, the old and the new level, the
@@ -109,19 +111,22 @@ item has its skill's `instruction`; the result has `message`; a blocked retake h
 
 | Text | English | Arabic |
 |---|---|---|
-| intro | This test has four short parts: listening, reading, grammar and vocabulary. The questions get easier or harder based on your answers. There is no time limit unless your school has turned one on. | يتكوّن هذا الاختبار من أربعة أجزاء قصيرة: الاستماع والقراءة والقواعد والمفردات. تصبح الأسئلة أسهل أو أصعب حسب إجاباتك. لا يوجد وقت محدد للإجابة إلا إذا فعّلته جهتك التعليمية. |
-| timing | Some listening questions can have a time limit. You can turn time limits off, or make them ten times longer. | قد يكون لبعض أسئلة الاستماع وقت محدد. يمكنك إيقاف الوقت المحدد، أو جعله أطول بعشر مرات. |
+| intro | This test has four short parts: listening, reading, grammar and vocabulary. The questions get easier or harder based on your answers. There is no time limit unless this site has turned one on. | يتكوّن هذا الاختبار من أربعة أجزاء قصيرة: الاستماع والقراءة والقواعد والمفردات. تصبح الأسئلة أسهل أو أصعب حسب إجاباتك. لا يوجد وقت محدد للإجابة إلا إذا فعّله الموقع. |
+| timing | Some listening questions can have a time limit. You can turn time limits off, or make them ten times as long. | قد يكون لبعض أسئلة الاستماع وقت محدد. يمكنك إيقاف الوقت المحدد، أو جعله عشرة أضعاف. |
 | timing: default | Keep the default | الإعداد الافتراضي |
 | timing: off | No time limits | بدون وقت محدد |
-| timing: extend | More time (ten times longer) | وقت أطول (عشر مرات) |
+| timing: extend | More time (ten times as long) | وقت أطول (عشرة أضعاف) |
 | result | Your starting level is {level}. This is a first estimate from our own questions, not a certificate. Speaking and writing are not tested here. You can take the test again after 7 days. | مستواك المبدئي هو {level}. هذا تقدير أولي من أسئلتنا، وليس شهادة. لا يقيس هذا الاختبار التحدث والكتابة. يمكنك إعادة الاختبار بعد 7 أيام. |
-| retake | You can take the placement test again on {date}. | يمكنك إعادة اختبار تحديد المستوى بتاريخ {date}. |
+| retake | You can take the placement test again after {date}. | يمكنك إعادة اختبار تحديد المستوى بعد {date}. |
 | Listening | Listen, then choose the correct answer. | استمع، ثم اختر الإجابة الصحيحة. |
 | Reading | Read, then choose the correct answer. | اقرأ، ثم اختر الإجابة الصحيحة. |
 | Grammar | Choose the correct answer. | اختر الإجابة الصحيحة. |
 | Vocabulary | Choose the word or meaning that fits. | اختر الكلمة أو المعنى المناسب. |
 
-The screen must set `dir="rtl"` and `lang="ar"` on the Arabic text.
+The screen must set `dir="rtl"` and `lang="ar"` on the Arabic text, and wrap the filled-in date and level code in a
+left-to-right span (`<bdi dir="ltr">`), so "2026-12-11" and "B1" do not flip inside the Arabic sentence.
+
+The retake `{date}` is the learner's day in Cairo time (`learnerDay`) of `retryAt`, and the text says "after" that day.
 
 ## Stored result
 

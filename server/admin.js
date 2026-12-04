@@ -701,7 +701,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // FEA-5: override a learner's placement level (overall, or one skill of a v2 result). No earlier admin path set a
   // level. The learner's latest result is copied with the new level into a new assessments row of kind
   // 'placement-override' (no migration); the profile level and the learner model read the latest row, so they follow.
-  // A reason is required; the audit row holds who, the learner, the old and new level and the reason.
+  // A reason is required; the audit row holds who, the learner, the old and new level and the reason. The learner can
+  // read their own assessments row (history, data export), so it holds only from, to, skill, at and basedOn: never
+  // the admin or the reason.
   router.post('/admin/users/:id/placement-level', ...userAction('users.write', async (q, u, req) => {
     const reason = reasonOf(req), level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
     if (!PLACEMENT_LEVELS.includes(level)) throw httpError(400, 'Choose a level: A1, A2, B1, B2, C1 or C2.');
@@ -714,7 +716,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const result = {...structuredClone(latest.result || {}), detail: []};
     if (skill) { result.skillLevels = {...result.skillLevels, [skill]: level}; result.skills = {...result.skills, [skill]: scoreFor(level)}; } else result.level = level;
     const at = nowIso();
-    result.override = {by: req.admin.legacy ? 'legacy-token' : req.admin.id, skill, from, to: level, reason, at, basedOn: latest.id};
+    result.override = {skill, from, to: level, at, basedOn: latest.id};
     const row = {id: randomUUID(), userId: u.id, kind: 'placement-override', answers: {}, result, createdAt: at};
     await repo.learning.insertAssessment(q, row);
     await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, assessmentId: row.id, basedOn: latest.id}});
