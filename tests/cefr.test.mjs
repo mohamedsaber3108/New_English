@@ -60,7 +60,10 @@ ok(!/casual chat/i.test(byId('cefr.spoken-interaction.b1.1').en) && /الفند�
 const IDEAS = ['backtrack', 'reformulat', 'restructure', 'circumlocution', 'filler', 'gain time', 'equivalent term', 'scarcely noticeable', 'so smoothly', 'nobody notices', 'any conversation', 'enter unprepared', 'only implied', 'mean but do not say', 'with ease', 'comfortably'];
 const ideaHits = IDEAS.filter(w => DESCRIPTORS.some(d => d.en.toLowerCase().includes(w)));
 ok(ideaHits.length === 0, `none of the ${IDEAS.length} official ideas the judges named appears (${ideaHits.join(', ') || 'none'})`);
-ok(DESCRIPTORS.filter(d => d.skill === 'strategies').every(d => /lesson task|call|job interview|colleague|understand|word/.test(d.en)), 'every strategies line names a situation');
+// each strategies line names its own situation and starts from a trigger ("When" / "If" / "At ... if")
+const STRATEGY_SCENES = {A1: /\bdo not understand\b/, A2: /\bdo not know a word\b/, B1: /\bin a lesson task\b/, B2: /\bin a call\b/, C1: /^At a job interview\b/, C2: /\bfast talk with a colleague\b/};
+const strat = DESCRIPTORS.filter(d => d.skill === 'strategies');
+ok(strat.length === 6 && strat.every(d => STRATEGY_SCENES[d.level]?.test(d.en) && /^(When|If|At) /.test(d.en) && /\bI can\b/.test(d.en)), 'every strategies line names its own situation (per level) and starts from a trigger');
 // a guard against the best-known Council of Europe self-assessment phrases slipping in
 const COE_PHRASES = ['provided the other person is prepared to repeat', 'enter unprepared into conversation', 'without much obvious searching for expressions', 'appreciating distinctions of style', 'virtually all forms of the written language', 'specific, predictable information', 'so smoothly that other people are hardly aware', 'whether live or broadcast', 'rounding off with an appropriate conclusion', 'high frequency everyday or job-related language'];
 const hit = COE_PHRASES.filter(p => DESCRIPTORS.some(d => d.en.toLowerCase().includes(p)));
