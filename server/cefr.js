@@ -1,6 +1,6 @@
 // FEA-4: loader and validator for the CEFR can-do descriptors (server/content/cefr-descriptors.js).
-// Readers must use loadDescriptors() or descriptorsFor() here, never the raw DESCRIPTORS list: only the loader checks
-// the data and the owner's confirmation.
+// Readers must use loadDescriptors() here, never the raw DESCRIPTORS list: only the loader checks the data and the
+// owner's confirmation.
 // Not used by any screen yet; the learner model (FEA-6) and placement v2 (FEA-5) will read it through loadDescriptors().
 import {DESCRIPTORS} from './content/cefr-descriptors.js';
 import {SOURCES} from './sources.js';
@@ -59,4 +59,5 @@ export function loadDescriptors(list = DESCRIPTORS) {
 
 // The descriptors of one skill (or skill group, such as 'speaking') at one level. Without a list it loads (and so
 // needs the owner's confirmation first).
+// A list passed as the third argument skips the gate: pass only a list that came from loadDescriptors().
 export const descriptorsFor = (skill, level, list = loadDescriptors()) => { const skills = SKILL_GROUPS[skill] || [skill]; return list.filter(d => skills.includes(d.skill) && d.level === level); };

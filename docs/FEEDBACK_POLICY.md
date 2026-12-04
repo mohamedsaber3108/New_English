@@ -50,7 +50,8 @@ The corrected English form itself is always English; the "explanation" language 
 | `unknown` | ids that are not one of the 8 patterns (not raised) |
 | `explain`, `tone`, `maxPerTurn` | from the level policy |
 
-The same set of errors in any order gives the same result. An unknown level throws.
+The same set of errors in any order gives the same result. A missing level (`null`, `undefined` or `''`, a learner not placed yet) gets the A2 policy
+(default taken, owner may change) and the answer has `levelFallback: true`. Any other unknown level throws.
 
 **Never correct everything:** `maxPerTurn` is 1 to 3 and below the number of patterns, so a turn with many errors
 raises a few and keeps the rest for later.

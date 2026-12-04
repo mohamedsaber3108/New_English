@@ -109,9 +109,9 @@ async function storePlacement(req,answers,result){
 app.post('/api/assessment/v2',async(req,res)=>{
   if(!placementV2Enabled())return res.status(404).json({error:'Not found.'});
   let s=null;try{s=await customer.sessionFromRequest(req)}catch{}
-  const rl=await limiter.consume(`${PLACEMENT_RATE.prefix}:${s?'u:'+s.user.id:'ip:'+(req.ip||'local')}`,Number(process.env.PLACEMENT_V2_RATE_LIMIT||PLACEMENT_RATE.limit),PLACEMENT_RATE.windowMs);
+  const rl=await limiter.consume(`${PLACEMENT_RATE.prefix}:${s?'u:'+s.user.id:'ip:'+(req.ip||'local')}`,s?Number(process.env.PLACEMENT_V2_RATE_LIMIT||PLACEMENT_RATE.limit):Number(process.env.PLACEMENT_V2_ANON_RATE_LIMIT||PLACEMENT_RATE.anonLimit),PLACEMENT_RATE.windowMs);
   if(!rl.allowed){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((rl.retryAfterMs||1000)/1000))));return res.status(429).json({error:'Too many requests. Please wait a few minutes and try again.',errorAr:'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'})}
-  const blocked=retryAt=>{res.setHeader('Retry-After',String(Math.max(1,Math.ceil((Date.parse(retryAt)-Date.now())/1000))));return res.status(429).json({error:'retake_too_soon',retryAt,message:fillText(PLACEMENT_TEXT.retake,{date:retryAt.slice(0,10)})})};
+  const blocked=retryAt=>{res.setHeader('Retry-After',String(Math.max(1,Math.ceil((Date.parse(retryAt)-Date.now())/1000))));return res.status(429).json({error:'retake_too_soon',retryAt,message:fillText(PLACEMENT_TEXT.retake,{date:learnerDay(Date.parse(retryAt))})})};
   try{
     const db=s?await customer.db():null;
     if(s){const retryAt=await customer.learning.placementV2RetryAt(db,s.user.id,RETAKE_DAYS);if(retryAt)return blocked(retryAt)}
