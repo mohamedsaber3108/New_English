@@ -4,6 +4,7 @@
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
 import {review as fsrsReview, schedulerName} from './fsrs.js';
+import {award as awardPoints, awardActivity, pointsLedgerEnabled} from './points.js';
 
 // ---------------------------------------------------------------- rules (pure)
 export const KINDS = ['simulation', 'coach', 'story', 'writing', 'pronunciation'];
@@ -127,6 +128,8 @@ export function createLearning(repo) {
       const xp = today < DAILY_XP_ACTIVITIES() ? XP_PER_ACTIVITY : 0;
       const activity = {id: randomUUID(), userId: user.id, ...a, xp, day, createdAt: new Date(now).toISOString()};
       await L.insertActivity(t, activity);
+      // FEA-11: points in the same transaction (learner row locked above); nothing when POINTS_LEDGER is off
+      const points = await awardActivity(t, {userId: user.id, activity, day, now});
       let added = 0;
       if (a.words.length) {
         let count = await L.cardCount(t, user.id);
@@ -135,7 +138,7 @@ export function createLearning(repo) {
           if (await L.upsertCard(t, user.id, toCardRow(newCard(w, now)), now, {onlyIfMissing: true})) { count++; added++; }
         }
       }
-      return {activity: {id: activity.id, ref: a.ref, kind: a.kind, xp, createdAt: activity.createdAt, newCards: added}, duplicate: false};
+      return {activity: {id: activity.id, ref: a.ref, kind: a.kind, xp, createdAt: activity.createdAt, newCards: added, ...(pointsLedgerEnabled() ? {points} : {})}, duplicate: false};
     });
     return {...res, progress: await progress(db, user)};
   }
@@ -146,15 +149,20 @@ export function createLearning(repo) {
     if (word.length < 2 || typeof body?.good !== 'boolean') throw Object.assign(Error('Send {word, good: true|false}.'), {status: 400});
     await ensureImported(db, user);
     const now = Date.now();
+    let points = null;
     const card = await db.tx(async t => {
+      // with points on, the learner row is locked first, in the same order as recordActivity (no deadlock)
+      if (pointsLedgerEnabled()) await L.lockUser(t, user.id);
       const current = await L.cardForUpdate(t, user.id, word);
       if (!current) throw Object.assign(Error('This word is not in your review list.'), {status: 404});
       const next = scheduleReview(current, gradeFromBinary(body.good), now);
       // An SM-2 step after FSRS state: empty the FSRS columns (stale once SM-2 moves the card); FSRS converts afresh.
       await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true, clearFsrs: Number.isFinite(current.stability) && !Number.isFinite(next.stability)});
+      // FEA-11: a remembered card earns retrieval points once per card per learner day
+      if (body.good) { const day = learnerDay(now); points = await awardPoints(t, {userId: user.id, rule: 'retrieval', source: `${word}:${day}`, day, now}); }
       return next;
     });
-    return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c))};
+    return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c)), ...(pointsLedgerEnabled() ? {points: points ? [points] : []} : {})};
   }
 
   // FEA-5 retake rule: one completed placement v2 attempt per learner per `days` days. retryAt is when the next one is
