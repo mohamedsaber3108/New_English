@@ -50,6 +50,11 @@ provider and no new package were added; the tests use fake providers.
      timeout. Clearing reservations at start was not chosen: with several instances it would drop the open calls of the
      others.
    - Between the usage write and `settle()` a call counts twice for a moment; that errs on the safe side.
+   - `settle()` and `release()` never throw out of the call: a failure is counted (`ai_adapter_total` outcome
+     `settle_failed` / `release_failed`) and logged with that fixed code only; the reply or the real error still reaches
+     the route, and the reservation expires on its own.
+   - The budget uses only `repo.aiUsage.dayTotal` and `repo.meta.get/set/remove`, plain SQL in the one repo module both
+     backends use. Its tests run on the embedded database and, in CI (`CI` and `DATABASE_URL` set), on PostgreSQL too.
 3. **Call with a timeout.** The adapter passes an `AbortSignal` to the provider; at the timeout it aborts it and
    rejects at once. `server/ai.js` hands the signal to `fetch` (with its own per-attempt timeout), so the request in
    flight is cancelled, no retry starts, and a late reply is never used. Without a signal `ai.js` behaves as before.
