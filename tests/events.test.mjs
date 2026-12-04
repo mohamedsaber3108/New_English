@@ -83,9 +83,9 @@ try {
   const noChoice = await call('/api/events', {method: 'POST', cookie: reg.cookie, body: {name: 'consent', meta: {choice: 'necessary'}, path: '/'}});
   ok(noChoice.status === 403, 'the consent event without the header: 403 too (no bypass)');
   const yes = await call('/api/events', {method: 'POST', cookie: reg.cookie, consent: true, body: {name: 'cta', meta: {id: 'hero-start', password: SECRET, message: 'my coach message'}, path: '/#home?email=a@b.c'}});
-  ok(yes.status === 202 && yes.data.stored === true, 'with consent: 202 {stored:true}');
+  ok(yes.status === 202 && yes.data.ok === true && !('stored' in yes.data), 'with consent: 202 {ok:true} (main\'s answer, no stored flag)');
   const choice = await call('/api/events', {method: 'POST', cookie: reg.cookie, consent: true, body: {name: 'consent', meta: {choice: 'analytics'}, path: '/'}});
-  ok(choice.status === 202 && choice.data.stored === true, 'the consent event with the header is stored');
+  ok(choice.status === 202, 'the consent event with the header is accepted (202; the row check is below)');
   await stopServer(child); child = null;
   const db = await createDb({databaseUrl: '', dataDir: DATA});
   const rows = (await db.query('SELECT name, user_id, path, meta, traffic FROM analytics_events ORDER BY at')).rows;
@@ -111,7 +111,7 @@ ok(/سجل استخدام الصفحات: [٠-٩]+ يومًا ثم يُحذف ت
 {
   // one consent rule (SHC-4): the server checks the header, never a body field, and the catalog route says so
   const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
-  ok(!/body\?\.consent/.test(ops) && !/stored: false, reason/.test(ops) && /if \(!hasAnalyticsConsent\(req\)\) return refuseAnalytics\(res\);\s*\n[\s\S]*EVENT_CATALOG, name/.test(ops), 'operations.js: the header check runs before the catalog check; no body.consent path, no 202 for missing consent');
+  ok(!/body\?\.consent/.test(ops) && !/stored:/.test(ops) && /if \(!hasAnalyticsConsent\(req\)\) return refuseAnalytics\(res\);\s*\n[\s\S]*EVENT_CATALOG, name/.test(ops), 'operations.js: the header check runs before the catalog check; no body.consent path, no 202 for missing consent');
 }
 {
   // ADM-5 bar and trafficOf share one rule (client/src/environment.js)

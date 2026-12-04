@@ -157,8 +157,8 @@ export function operationsRouter(customer) {
     try {
       const found = isConsent ? null : await customer.sessionFromRequest(req);
       await repo.analytics.add(await customer.db(), {id: randomUUID(), name, userId: found?.user?.id || null, path: cleanPath(req.body?.path), meta: cleanMeta(name, req.body?.meta), at: nowIso(), traffic: trafficOf(req)});
-    } catch { return res.status(202).json({ok: true, stored: false}); }
-    res.status(202).json({ok: true, stored: true});
+    } catch {}
+    res.status(202).json({ok: true});
   });
 
   // The catalog and the metric dictionary, public (no data): what may be sent and how it is counted.
