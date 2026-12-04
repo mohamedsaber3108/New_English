@@ -1,5 +1,6 @@
-// SHC-6 / O19-13.5: the provider adapter. Unit part: provider declaration, budget before each call (ai_usage numbers and
-// the plan cap), failover only on 429/5xx/timeout and at most once, output validation per task, and the flag that keeps
+// SHC-6 / O19-13.5: the provider adapter. Unit part: provider declaration, budget reservations before each call (one
+// locked transaction on a real embedded database: parallel calls, settle, release, expiry), the timeout aborting the
+// call, failover only on 429/5xx/timeout and at most once, output validation per task, and the flag that keeps
 // the old path. Route part: a server with the flag on falls back to the guided scene on invalid output; with the flag off
 // the same reply goes through as before. Fake providers only; no network outside 127.0.0.1.
 import {spawn} from 'node:child_process';
@@ -9,7 +10,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {freePort, stopServer} from './helpers.mjs';
 import {chat as aiChat} from '../server/ai.js';
-import {AdapterError, CAPABILITIES, TASKS, adapterEnabled, createAdapter, defineProvider, openaiProvider, retryable, selectChat, validateOutput} from '../server/aiadapter.js';
+import {AdapterError, CAPABILITIES, TASKS, adapterEnabled, callWithTimeout, createAdapter, defineProvider, openaiProvider, retryable, selectChat, validateOutput} from '../server/aiadapter.js';
+import {GRACE_MS, createBudget} from '../server/aibudget.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -19,22 +23,26 @@ const fails = async (p, kind) => { try { await p; return false; } catch (e) { re
 // a fake provider whose behaviour each test sets: reply text, an error, or a hang
 const fake = (id, {caps = ['chat'], cost = 0, timeoutMs = 200, configured = true} = {}) => {
   const p = {calls: 0, next: {text: 'A fine reply.'}};
-  p.provider = defineProvider({id, capabilities: caps, costMicroPerCall: cost, timeoutMs, configured: () => configured, call: async () => {
+  p.provider = defineProvider({id, capabilities: caps, costMicroPerCall: cost, timeoutMs, configured: () => configured, call: async ({signal, userId}) => {
     p.calls++;
+    p.signal = signal;
     const n = p.next;
     if (n.hang) await sleep(n.hang);
+    p.abortedBeforeReply = !!signal?.aborted;
     if (n.error) throw n.error;
+    if (p.onSuccess) await p.onSuccess(userId); // plays the provider's usage sink (ai_usage written before the reply)
     return {text: n.text, usage: {prompt_tokens: 1, completion_tokens: 1}};
   }});
   return p;
 };
 const http = status => Object.assign(new Error('HTTP ' + status), {status});
-const usage = (calls = 0, costMicroUsd = 0) => async () => ({calls, costMicroUsd});
+// a budget that always allows, for the tests that are not about the budget
+const noBudget = {reserve: async () => 'r', settle: async () => {}, release: async () => {}};
 const msgs = [{role: 'user', content: 'hi'}];
 
 console.log('-- off by default: the old path');
 ok(!adapterEnabled({}) && !adapterEnabled({AI_ADAPTER_ENABLED: 'false'}) && !adapterEnabled({AI_ADAPTER_ENABLED: '1'}) && adapterEnabled({AI_ADAPTER_ENABLED: 'true'}), 'only AI_ADAPTER_ENABLED=true turns the adapter on');
-const anyAdapter = createAdapter({providers: [fake('a').provider], usageToday: usage()});
+const anyAdapter = createAdapter({providers: [fake('a').provider], budget: noBudget});
 ok(selectChat({env: {}, chat: aiChat, adapter: anyAdapter}) === aiChat, 'flag off: the routes get server/ai.js chat itself (the same function)');
 ok(selectChat({env: {AI_ADAPTER_ENABLED: 'true'}, chat: aiChat, adapter: anyAdapter}) === anyAdapter.chat, 'flag on: the routes get the adapter');
 const index = await readFile(new URL('../server/index.js', import.meta.url), 'utf8');
@@ -48,31 +56,112 @@ const oa = openaiProvider({AI_TIMEOUT_MS: '1000', AI_COST_PER_CALL_MICRO_OPENAI:
 ok(oa.id === 'openai' && oa.capabilities.join() === 'chat' && oa.costMicroPerCall === 250 && oa.timeoutMs === 2400, 'the OpenAI provider wraps ai.js: chat only, cost from AI_COST_PER_CALL_MICRO_OPENAI, timeout two attempts plus the pause');
 ok(openaiProvider({}).costMicroPerCall === 0, 'no cost setting: cost 0 (an estimate is never invented)');
 
-console.log('-- budget before each call');
+console.log('-- budget: reserved before each call, in one locked transaction (real embedded database)');
 {
-  const a = fake('a');
-  const ad = createAdapter({providers: [a.provider], usageToday: usage(5), env: {AI_DAILY_CAP_ESSENTIAL: '5'}});
-  ok(await fails(ad.chat({feature: 'coach', messages: msgs, userId: 'u1', plan: 'essential'}), 'budget') && a.calls === 0, 'at the plan cap (5 calls today in ai_usage, cap 5): refused, the provider is not called');
-  const ad2 = createAdapter({providers: [a.provider], usageToday: usage(4), env: {AI_DAILY_CAP_ESSENTIAL: '5'}});
-  ok((await ad2.chat({feature: 'coach', messages: msgs, userId: 'u1', plan: 'essential'})).text === 'A fine reply.' && a.calls === 1, 'under the cap: called');
-  const ad3 = createAdapter({providers: [a.provider], usageToday: usage(5), env: {AI_DAILY_CAP_ESSENTIAL: '5', AI_DAILY_CAP_PLUS: '9'}});
-  ok((await ad3.chat({feature: 'coach', messages: msgs, userId: 'u1', plan: 'plus'})).provider === 'a', 'the cap is per plan (Plus has its own)');
-  const c = fake('c', {cost: 300});
-  const ad4 = createAdapter({providers: [c.provider], usageToday: usage(1, 800), env: {AI_DAILY_COST_CAP_MICRO: '1000'}});
-  ok(await fails(ad4.chat({feature: 'coach', messages: msgs, userId: 'u1'}), 'budget') && c.calls === 0, 'cost cap: today 800 + this call 300 > 1000 -> refused before the call');
-  const ad5 = createAdapter({providers: [c.provider], usageToday: usage(1, 700), env: {AI_DAILY_COST_CAP_MICRO: '1000'}});
-  ok((await ad5.chat({feature: 'coach', messages: msgs, userId: 'u1'})).provider === 'c', 'cost cap: 700 + 300 = 1000 -> allowed');
-  let reads = 0; const p1 = fake('p1'), p2 = fake('p2'); p1.next = {error: http(503)};
-  const ad6 = createAdapter({providers: [p1.provider, p2.provider], usageToday: async () => { reads++; return {calls: 0, costMicroUsd: 0}; }});
-  await ad6.chat({feature: 'coach', messages: msgs, userId: 'u1'});
-  ok(reads === 2, 'the budget is checked again before the failover call');
-  const n = fake('n'); const ad7 = createAdapter({providers: [n.provider], usageToday: async () => { throw new Error('should not be read'); }});
-  ok((await ad7.chat({feature: 'coach', messages: msgs})).provider === 'n', 'no learner id: no ai_usage read (the route limiter is the cap, as today)');
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  const DAY = '2026-12-04';
+  let clock = Date.parse('2026-12-04T10:00:00Z');
+  const env = {AI_DAILY_CAP_ESSENTIAL: '5', AI_DAILY_CAP_PLUS: '9'};
+  const budget = createBudget({db: async () => db, repo, now: () => clock, env});
+  const user = async id => db.tx(q => repo.users.create(q, {id, email: id + '@example.com', name: 'Budget ' + id, password: 'x'}));
+  const spend = (id, n, cost = 0) => db.tx(async q => { for (let i = 0; i < n; i++) await repo.aiUsage.add(q, {userId: id, day: DAY, route: 'coach', costMicro: cost}); });
+  const adapterFor = (providers, e = env) => createAdapter({providers, budget: createBudget({db: async () => db, repo, now: () => clock, env: e}), day: () => DAY});
+
+  // the blocker: N parallel calls at the cap minus 1 -> exactly one passes
+  await user('u-par'); await spend('u-par', 4);
+  const slow = fake('slow', {timeoutMs: 2000}); slow.next = {hang: 150, text: 'One reply.'};
+  slow.onSuccess = id => spend(id, 1); // the usage row is written only after the call, as in ai.js
+  const N = 6;
+  const results = await Promise.allSettled(Array.from({length: N}, () => adapterFor([slow.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-par', plan: 'essential'})));
+  const passed = results.filter(r => r.status === 'fulfilled').length, refused = results.filter(r => r.status === 'rejected' && r.reason?.kind === 'budget').length;
+  ok(passed === 1 && refused === N - 1 && slow.calls === 1, `${N} parallel calls at 4 of 5: exactly 1 passes and ${N - 1} get the budget refusal (passed ${passed}, refused ${refused}, provider calls ${slow.calls})`);
+  ok((await repo.aiUsage.dayTotal(db, {userId: 'u-par', day: DAY})).calls === 5 && (await budget.open('u-par')).length === 0, 'after it: 5 calls in ai_usage, no reservation left open (settled)');
+
+  // settle: the reservation is removed and the real numbers (written by the usage sink) remain
+  await user('u-set');
+  const ok1 = fake('ok1'); ok1.onSuccess = id => spend(id, 1, 42);
+  let seenOpen = -1; const peek = fake('peek'); peek.onSuccess = async id => { seenOpen = (await budget.open(id)).length; await spend(id, 1, 42); };
+  await adapterFor([peek.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-set'});
+  const t1 = await repo.aiUsage.dayTotal(db, {userId: 'u-set', day: DAY});
+  ok(seenOpen === 1 && (await budget.open('u-set')).length === 0 && t1.calls === 1 && t1.costMicroUsd === 42, 'settle: during the call one reservation is open; after it, none, and ai_usage holds the real cost (42)');
+  ok((await db.query("SELECT 1 FROM meta WHERE key = 'ai-budget:u-set'")).rows.length === 0, 'an empty reservation list leaves no meta row behind');
+
+  // release: a failed call frees its reservation and spends nothing
+  await user('u-rel'); await spend('u-rel', 4);
+  const down = fake('down'); down.next = {error: http(400)};
+  ok(await fails(adapterFor([down.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-rel'})) && (await budget.open('u-rel')).length === 0, 'release: a failed call leaves no reservation open');
+  const after = fake('after');
+  ok((await adapterFor([after.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-rel'})).provider === 'after', 'and the released slot can be used by the next call (4 of 5 again)');
+  const late = fake('late', {timeoutMs: 40}); late.next = {hang: 120, text: 'Too late.'};
+  await user('u-to');
+  ok(await fails(adapterFor([late.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-to'}), 'timeout') && (await budget.open('u-to')).length === 0, 'release on timeout: the reservation is freed');
+
+  // a failover call makes its own reservation
+  await user('u-fo');
+  let reserves = 0; const counting = createBudget({db: async () => db, repo, now: () => clock, env}); const wrapped = {...counting, reserve: a => { reserves++; return counting.reserve(a); }};
+  const f1 = fake('f1'), f2 = fake('f2'); f1.next = {error: http(503)};
+  await createAdapter({providers: [f1.provider, f2.provider], budget: wrapped, day: () => DAY}).chat({feature: 'coach', messages: msgs, userId: 'u-fo'});
+  ok(reserves === 2 && (await counting.open('u-fo')).length === 0, 'the failover call reserves again (2 reservations, both closed)');
+  await user('u-fo2'); await spend('u-fo2', 4);
+  const g1 = fake('g1'), g2 = fake('g2'); g1.next = {error: http(503)};
+  const fo = await adapterFor([g1.provider, g2.provider]).chat({feature: 'coach', messages: msgs, userId: 'u-fo2'});
+  ok(fo.provider === 'g2', 'at 4 of 5, the failed first call is released, so the failover call fits');
+
+  // caps per plan, and the cost cap counts open reservations
+  await user('u-plan'); await spend('u-plan', 5);
+  ok(await fails(adapterFor([fake('p').provider]).chat({feature: 'coach', messages: msgs, userId: 'u-plan', plan: 'essential'}), 'budget'), 'at 5 of 5 (Essential): refused before the call');
+  ok((await adapterFor([fake('p').provider]).chat({feature: 'coach', messages: msgs, userId: 'u-plan', plan: 'plus'})).provider === 'p', 'Plus has its own cap (9)');
+  await user('u-cost'); await spend('u-cost', 1, 400);
+  const costly = fake('costly', {cost: 300, timeoutMs: 2000}); costly.next = {hang: 100, text: 'Paid reply.'};
+  const costEnv = {...env, AI_DAILY_COST_CAP_MICRO: '1000'};
+  const cr = await Promise.allSettled([1, 2, 3].map(() => adapterFor([costly.provider], costEnv).chat({feature: 'coach', messages: msgs, userId: 'u-cost'})));
+  ok(cr.filter(r => r.status === 'fulfilled').length === 2 && cr.filter(r => r.reason?.kind === 'budget').length === 1, 'cost cap 1000, spent 400, 300 per call, 3 at once: 2 pass (400 + 300 + 300), the 3rd is refused');
+
+  // crash safety: a reservation that was never settled expires after the timeout plus the grace time
+  await user('u-crash'); await spend('u-crash', 4);
+  await budget.reserve({userId: 'u-crash', day: DAY, plan: 'essential', ttlMs: 1000}); // the instance "crashes" here
+  ok(await fails(adapterFor([fake('x').provider]).chat({feature: 'coach', messages: msgs, userId: 'u-crash'}), 'budget'), 'an open reservation from a crashed call still counts while it can be in flight');
+  clock += 1000 + GRACE_MS + 1;
+  ok((await adapterFor([fake('x').provider]).chat({feature: 'coach', messages: msgs, userId: 'u-crash'})).provider === 'x' && (await budget.open('u-crash')).length === 0, 'after its timeout plus the grace time it expires: the call fits and the stale entry is pruned');
+
+  // the lock is the per-learner advisory lock named in the code
+  const src = await readFile(new URL('../server/aibudget.js', import.meta.url), 'utf8');
+  ok(/pg_advisory_xact_lock\(hashtext\(\$1\)\)/.test(src) && /'ai-budget:' \+ userId/.test(src), "reserve, settle and release run under pg_advisory_xact_lock(hashtext('ai-budget:' || userId))");
+
+  // no learner id: nothing reserved (the route limiter stays the cap)
+  const anon = fake('anon'); const never = {reserve: async () => { throw new Error('should not reserve'); }};
+  ok((await createAdapter({providers: [anon.provider], budget: never}).chat({feature: 'coach', messages: msgs})).provider === 'anon', 'no learner id: no reservation');
+  await db.close();
+}
+
+console.log('-- timeout aborts the call, and a late reply is not used');
+{
+  const late = fake('late', {timeoutMs: 40}), next = fake('next'); late.next = {hang: 120, text: 'Late reply.'}; next.next = {text: 'On time.'};
+  const r = await createAdapter({providers: [late.provider, next.provider], budget: noBudget}).chat({feature: 'coach', messages: msgs});
+  await sleep(150);
+  ok(r.text === 'On time.' && late.signal?.aborted === true && late.abortedBeforeReply === true, 'the slow provider gets an aborted signal at its timeout; its late reply is dropped and the next provider answers');
+  let used = null; await callWithTimeout(async () => { await sleep(80); used = 'late'; return {text: 'late'}; }, 20).catch(() => {});
+  ok(used === null, 'callWithTimeout rejects at the timeout, before a late reply exists');
+  // ai.js passes the signal to fetch: the request in flight is cancelled
+  let closed = false, got = 0;
+  const slowSrv = createServer((req, res) => { got++; req.on('close', () => { if (!res.writableEnded) closed = true; }); setTimeout(() => { if (!res.destroyed) { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify({choices: [{message: {content: 'Too late.'}}]})); } }, 500); });
+  await new Promise(r2 => slowSrv.listen(0, '127.0.0.1', r2));
+  const saved = {k: process.env.OPENAI_API_KEY, b: process.env.OPENAI_BASE_URL, t: process.env.AI_TIMEOUT_MS};
+  Object.assign(process.env, {OPENAI_API_KEY: 'sk-test-fake-key-not-real-000000000000', OPENAI_BASE_URL: `http://127.0.0.1:${slowSrv.address().port}/v1`, AI_TIMEOUT_MS: '5000'});
+  const ac = new AbortController(); setTimeout(() => ac.abort(), 60);
+  const t0 = Date.now(); let err = null, reply = null;
+  try { reply = await aiChat({messages: msgs, feature: 'coach', signal: ac.signal}); } catch (e) { err = e; }
+  const took = Date.now() - t0;
+  await sleep(100);
+  ok(reply === null && err?.kind === 'timeout' && took < 400 && got === 1, `ai.js chat with an aborted signal: rejects as a timeout in ${took} ms, does not retry (${got} request)`);
+  ok(closed, 'the provider sees the request closed before it could answer (fetch was cancelled)');
+  for (const [k, v] of [['OPENAI_API_KEY', saved.k], ['OPENAI_BASE_URL', saved.b], ['AI_TIMEOUT_MS', saved.t]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  slowSrv.close();
 }
 
 console.log('-- failover: only 429, 5xx and timeout, at most once');
 {
-  const run = async (err, {hang} = {}) => { const a = fake('a', {timeoutMs: 50}), b = fake('b'); a.next = hang ? {hang, text: 'late'} : {error: err}; b.next = {text: 'From b.'}; const ad = createAdapter({providers: [a.provider, b.provider], usageToday: usage()}); let r = null, e = null; try { r = await ad.chat({feature: 'coach', messages: msgs}); } catch (x) { e = x; } return {r, e, a: a.calls, b: b.calls}; };
+  const run = async (err, {hang} = {}) => { const a = fake('a', {timeoutMs: 50}), b = fake('b'); a.next = hang ? {hang, text: 'late'} : {error: err}; b.next = {text: 'From b.'}; const ad = createAdapter({providers: [a.provider, b.provider], budget: noBudget}); let r = null, e = null; try { r = await ad.chat({feature: 'coach', messages: msgs}); } catch (x) { e = x; } return {r, e, a: a.calls, b: b.calls}; };
   const r429 = await run(http(429)), r500 = await run(http(500)), r503 = await run(Object.assign(new Error('x'), {kind: 'unavailable'})), rT = await run(null, {hang: 300});
   ok(r429.r?.provider === 'b' && r429.r.failovers === 1, '429 -> the next provider answers (1 failover)');
   ok(r500.r?.provider === 'b' && r503.r?.provider === 'b', '5xx and an unreachable provider -> fail over');
@@ -80,7 +169,7 @@ console.log('-- failover: only 429, 5xx and timeout, at most once');
   const r400 = await run(http(400)), rAuth = await run(Object.assign(new Error('x'), {kind: 'rejected'}));
   ok(r400.e && r400.b === 0 && rAuth.e && rAuth.b === 0, '400 or a rejected request -> no failover, the error goes to the route');
   const x = fake('x'), y = fake('y'), z = fake('z'); x.next = y.next = z.next = {error: http(503)};
-  const e = await fails(createAdapter({providers: [x.provider, y.provider, z.provider], usageToday: usage()}).chat({feature: 'coach', messages: msgs}));
+  const e = await fails(createAdapter({providers: [x.provider, y.provider, z.provider], budget: noBudget}).chat({feature: 'coach', messages: msgs}));
   ok(e && x.calls === 1 && y.calls === 1 && z.calls === 0 && e.tried === 2, 'all down: two providers tried, never a third (cap of 1 failover)');
   ok(retryable({status: 429}) && retryable({status: 502}) && retryable({kind: 'timeout'}) && !retryable({status: 401}) && !retryable({kind: 'not_configured'}), 'retryable(): 429, 5xx, timeout yes; 401 and not configured no');
 }
@@ -88,16 +177,16 @@ console.log('-- failover: only 429, 5xx and timeout, at most once');
 console.log('-- capabilities and configuration');
 {
   const speechOnly = fake('s', {caps: ['speech']}), off = fake('o', {configured: false}), chatter = fake('c');
-  const r = await createAdapter({providers: [speechOnly.provider, off.provider, chatter.provider], usageToday: usage()}).chat({feature: 'simulation', messages: msgs});
+  const r = await createAdapter({providers: [speechOnly.provider, off.provider, chatter.provider], budget: noBudget}).chat({feature: 'simulation', messages: msgs});
   ok(r.provider === 'c' && speechOnly.calls === 0 && off.calls === 0, 'providers without the task capability, or not configured, are skipped');
-  ok(await fails(createAdapter({providers: [off.provider], usageToday: usage()}).chat({feature: 'coach', messages: msgs}), 'not_configured'), 'no configured provider -> not_configured (the route falls back)');
-  ok(await fails(createAdapter({providers: [chatter.provider], usageToday: usage()}).chat({feature: 'essay', messages: msgs}), 'no_task'), 'an unknown task is refused');
+  ok(await fails(createAdapter({providers: [off.provider], budget: noBudget}).chat({feature: 'coach', messages: msgs}), 'not_configured'), 'no configured provider -> not_configured (the route falls back)');
+  ok(await fails(createAdapter({providers: [chatter.provider], budget: noBudget}).chat({feature: 'essay', messages: msgs}), 'no_task'), 'an unknown task is refused');
 }
 
 console.log('-- output validation per task');
 {
   ok(Object.keys(TASKS).join() === 'simulation,coach' && Object.values(TASKS).every(t => t.capability === 'chat' && t.schema.type === 'text'), 'a schema for each task the routes use (simulation, coach)');
-  const a = fake('a'), b = fake('b'); const ad = createAdapter({providers: [a.provider, b.provider], usageToday: usage()});
+  const a = fake('a'), b = fake('b'); const ad = createAdapter({providers: [a.provider, b.provider], budget: noBudget});
   for (const [text, why] of [['', 'empty'], ['   ', 'blank'], ['x'.repeat(701), 'too long'], ['User: I will answer for you.', 'speaks as the learner'], ['As an AI, I cannot.', 'breaks character']]) {
     a.next = {text}; b.calls = 0;
     ok(await fails(ad.chat({feature: 'simulation', messages: msgs}), 'invalid_output') && b.calls === 0, `simulation output rejected (${why}); no second provider, the route uses the rule-based scene`);

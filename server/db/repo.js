@@ -459,6 +459,7 @@ export const analytics = {
 export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
+  async remove(q, key) { await q.query('DELETE FROM meta WHERE key = $1', [key]); },
 };
 // ADM-19 win-back candidates (server/winback.js): active accounts with a verified email, whose last learning activity
 // (legacy imports left out) falls between fromDay and toDay, with learning activity on at least minDays different days

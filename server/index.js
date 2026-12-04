@@ -18,6 +18,7 @@ import {checkConfig} from './config.js';
 import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
 import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {createAdapter,openaiProvider,selectChat} from './aiadapter.js';
+import {createBudget} from './aibudget.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
 installProcessHandlers();
@@ -113,7 +114,7 @@ const aiQuota=async req=>{const user=await learnerOf(req),who=user?.id?'u:'+user
 setUsageSink(async u=>{await customer.repo.aiUsage.add(await customer.db(),{...u,day:learnerDay()})});
 // SHC-6: the provider adapter (budget from ai_usage, failover, output check) only when AI_ADAPTER_ENABLED=true;
 // otherwise aiChat is ai.js chat itself and the plan argument is ignored.
-const aiChat=selectChat({chat,adapter:createAdapter({providers:[openaiProvider()],usageToday:async({userId})=>customer.repo.aiUsage.dayTotal(await customer.db(),{userId,day:learnerDay()})})});
+const aiChat=selectChat({chat,adapter:createAdapter({providers:[openaiProvider()],budget:createBudget({db:()=>customer.db(),repo:customer.repo}),day:()=>learnerDay()})});
 const turnsOf=(req,n)=>Array.isArray(req.body?.turns)?req.body.turns.slice(-n).map(t=>({role:t?.role==='user'?'user':'coach',text:String(t?.text||'').slice(0,1000)})):[];
 app.post('/api/simulation',paid(),async(req,res)=>{
   const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});

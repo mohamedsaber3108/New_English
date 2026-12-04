@@ -2,16 +2,17 @@
 // with the flag off, routes call server/ai.js chat() exactly as before (selectChat below returns that same function).
 //
 // A provider declares its capabilities, an estimated cost per call and a timeout, and implements call(). The adapter:
-//   1. budget check before each call: the learner's calls today in ai_usage against the plan's daily cap, and, when
-//      AI_DAILY_COST_CAP_MICRO is set, today's estimated cost plus the provider's cost per call against that cap;
-//   2. calls the first provider that has the task's capability; on a retryable error (429, 5xx, timeout) it fails over to
-//      the next one, at most once; any other error stops at once;
+//   1. reserves the budget before each call (server/aibudget.js): one call against the plan's daily cap and the
+//      provider's cost per call against AI_DAILY_COST_CAP_MICRO, checked and reserved in one locked transaction, so
+//      parallel calls cannot all pass the cap; after the call it settles the reservation, on failure it releases it;
+//   2. calls the first provider that has the task's capability, with an AbortSignal that fires at the provider's
+//      timeout (the fetch in ai.js is cancelled, and a late reply is never used); on a retryable error (429, 5xx,
+//      timeout) it fails over to the next one, at most once, with its own reservation; any other error stops at once;
 //   3. checks the output against the task's schema.
 // Any refusal, error or invalid output throws an AdapterError. The routes already catch errors and answer with the
 // rule-based feedback (the guided scene) or "temporarily unavailable", so a fallback needs no new route code.
 // No text is logged; metrics carry the task, provider and outcome only.
 import {chat as openaiChat, aiConfigured, AiError} from './ai.js';
-import {dailyCap} from './aiusage.js';
 import {inc} from './observability.js';
 
 export const CAPABILITIES = ['chat', 'json', 'speech', 'transcribe'];
@@ -32,12 +33,13 @@ export function defineProvider({id, capabilities, costMicroPerCall = 0, timeoutM
 // The only network provider: the existing OpenAI-compatible client in server/ai.js (its own single retry, metrics and
 // ai_usage numbers are unchanged). Cost per call: AI_COST_PER_CALL_MICRO_OPENAI (default 0: an estimate is never invented).
 // Timeout: two attempts of AI_TIMEOUT_MS plus the 400 ms pause between them, so the adapter does not cut ai.js short.
+// The adapter's signal is passed to ai.js, which hands it to fetch: a timeout cancels the request itself.
 export const openaiProvider = (env = process.env) => defineProvider({
   id: 'openai', capabilities: ['chat'],
   costMicroPerCall: Math.max(0, Math.floor(Number(env.AI_COST_PER_CALL_MICRO_OPENAI) || 0)),
   timeoutMs: 2 * Math.max(1, Math.floor(Number(env.AI_TIMEOUT_MS) || 20000)) + 400,
   configured: aiConfigured,
-  call: ({messages, temperature, feature, userId}) => openaiChat({messages, temperature, feature, userId}),
+  call: ({messages, temperature, feature, userId, signal}) => openaiChat({messages, temperature, feature, userId, signal}),
 });
 
 // ---- output schemas, one per task ----
@@ -69,21 +71,22 @@ export function validateOutput(schema, text) {
 
 // ---- errors that may fail over ----
 export const retryable = e => ['rate_limited', 'unavailable', 'timeout'].includes(e?.kind) || e?.status === 429 || (Number(e?.status) >= 500 && Number(e?.status) < 600) || e?.name === 'TimeoutError';
-const withTimeout = (p, ms) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new AdapterError('provider timed out', 'timeout')), ms); })]).finally(() => clearTimeout(t)); };
+
+// Runs call(signal) and gives up at `ms`: the signal is aborted (the provider's fetch is cancelled) and the promise
+// rejects with a timeout at once, so a reply that arrives later is never used.
+export function callWithTimeout(call, ms) {
+  const ac = new AbortController();
+  let t;
+  const timer = new Promise((_, rej) => { t = setTimeout(() => { ac.abort(new AdapterError('provider timed out', 'timeout')); rej(new AdapterError('provider timed out', 'timeout')); }, ms); });
+  return Promise.race([Promise.resolve().then(() => call(ac.signal)), timer]).finally(() => clearTimeout(t));
+}
 
 // ---- the adapter ----
-// usageToday({userId}) -> {calls, costMicroUsd} for the learner's Cairo day (ai_usage). Without a user id (an anonymous
-// learner) the per-request limiter in the route is the only cap, as today.
-export function createAdapter({providers, usageToday, tasks = TASKS, env = process.env, maxFailovers = 1}) {
+// budget: {reserve({userId, day, plan, costMicro, ttlMs}) -> id, settle(userId, id), release(userId, id)}
+// (server/aibudget.js). day() gives the learner's Cairo day. Without a user id (an anonymous learner) nothing is
+// reserved: the per-request limiter in the route stays the only cap, as today.
+export function createAdapter({providers, budget, day = () => new Date().toISOString().slice(0, 10), tasks = TASKS, maxFailovers = 1}) {
   const list = providers.filter(Boolean);
-  async function budget(provider, {userId, plan}) {
-    if (!userId) return;
-    const used = await usageToday({userId});
-    const cap = dailyCap(plan, env);
-    if (used.calls + 1 > cap) throw new AdapterError('daily AI budget reached', 'budget', {cap, calls: used.calls});
-    const costCap = Math.floor(Number(env.AI_DAILY_COST_CAP_MICRO));
-    if (Number.isFinite(costCap) && costCap > 0 && used.costMicroUsd + provider.costMicroPerCall > costCap) throw new AdapterError('daily AI cost budget reached', 'budget', {costCap, cost: used.costMicroUsd});
-  }
   return {
     providers: list.map(p => p.id),
     // Same arguments and result as ai.js chat(): {text, usage, provider}.
@@ -95,9 +98,16 @@ export function createAdapter({providers, usageToday, tasks = TASKS, env = proce
       let last, tried = 0;
       for (const provider of usable.slice(0, 1 + maxFailovers)) {
         tried++;
-        await budget(provider, {userId, plan}); // checked before every call, the failover call too
+        // every call reserves its own budget, the failover call too; a refusal throws before the provider is called
+        let rid = null;
+        if (userId) {
+          try { rid = await budget.reserve({userId, day: day(), plan, costMicro: provider.costMicroPerCall, ttlMs: provider.timeoutMs}); }
+          catch (e) { if (e?.kind === 'budget') throw new AdapterError(e.message, 'budget', {cap: e.cap, costCap: e.costCap}); throw e; }
+        }
+        let spent = false;
         try {
-          const out = await withTimeout(Promise.resolve().then(() => provider.call({messages, temperature, feature, userId})), provider.timeoutMs);
+          const out = await callWithTimeout(signal => provider.call({messages, temperature, feature, userId, signal}), provider.timeoutMs);
+          spent = true; // the provider answered: the call counts, valid or not
           const v = validateOutput(task.schema, out?.text);
           if (!v.ok) { inc('ai_adapter_total', {feature, provider: provider.id, outcome: 'invalid'}); throw new AdapterError('provider output failed validation', 'invalid_output', {why: v.why, provider: provider.id}); }
           inc('ai_adapter_total', {feature, provider: provider.id, outcome: 'ok'});
@@ -107,6 +117,8 @@ export function createAdapter({providers, usageToday, tasks = TASKS, env = proce
           inc('ai_adapter_total', {feature, provider: provider.id, outcome: retryable(e) ? 'retryable' : 'error'});
           last = e;
           if (!retryable(e)) break;
+        } finally {
+          if (rid) await (spent ? budget.settle(userId, rid) : budget.release(userId, rid));
         }
       }
       throw new AdapterError('AI providers unavailable', last instanceof AiError || last instanceof AdapterError ? last.kind : 'unavailable', {tried});

@@ -35,12 +35,24 @@ provider and no new package were added; the tests use fake providers.
 
 1. **Task.** The route's `feature` (`coach`, `simulation`) picks a task: the capability it needs and its output schema.
    The providers that have the capability and are configured are used in the order given.
-2. **Budget, before every call** (the failover call too). For a signed-in learner: today's calls in `ai_usage`
-   (`repo.aiUsage.dayTotal`, all routes) plus this one must stay within the plan's daily cap. When
-   `AI_DAILY_COST_CAP_MICRO` is set, today's estimated cost plus the provider's cost per call must stay within it. A
-   refusal does not call the provider. Anonymous learners have no `ai_usage` row; the route's per-request limiter stays
-   their cap, as today.
-3. **Call with a timeout.**
+2. **Budget reservation, before every call** (the failover call makes its own). `server/aibudget.js` `reserve()`
+   runs in one transaction under `pg_advisory_xact_lock(hashtext('ai-budget:' || userId))`: today's calls in `ai_usage`
+   (`repo.aiUsage.dayTotal`, all routes) plus the open reservations plus this one must stay within the plan's daily cap,
+   and, when `AI_DAILY_COST_CAP_MICRO` is set, today's cost plus the open reservations' expected cost plus the provider's
+   cost per call must stay within it. If it fits, a reservation is written in the same transaction, so a parallel call
+   sees it. A refusal does not call the provider. After the call: `settle()` when the provider answered (its real numbers
+   are already in `ai_usage`, written by the usage sink before the reply), `release()` when it failed or timed out.
+   Anonymous learners have no `ai_usage` row; the route's per-request limiter stays their cap, as today.
+   - **Storage:** the `meta` table, key `ai-budget:<userId>`, a JSON list of open reservations; no migration. The row
+     is deleted when the list empties.
+   - **Crash safety:** a reservation expires at reserve time + the provider timeout + 5 s. Expired entries stop
+     counting and are pruned on the next reserve, settle or release, so a crashed instance holds a slot for at most one
+     timeout. Clearing reservations at start was not chosen: with several instances it would drop the open calls of the
+     others.
+   - Between the usage write and `settle()` a call counts twice for a moment; that errs on the safe side.
+3. **Call with a timeout.** The adapter passes an `AbortSignal` to the provider; at the timeout it aborts it and
+   rejects at once. `server/ai.js` hands the signal to `fetch` (with its own per-attempt timeout), so the request in
+   flight is cancelled, no retry starts, and a late reply is never used. Without a signal `ai.js` behaves as before.
 4. **Failover** to the next provider only for a retryable error: 429, 5xx, unreachable, or timeout. At most one
    failover, so at most two providers per request. Any other error (400, rejected, not configured) stops at once.
 5. **Output check** against the task schema. `simulation`: text of 1 to 700 characters that does not speak as the
