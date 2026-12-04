@@ -110,15 +110,16 @@ data export), so it never holds the admin or the reason: those are only in the a
 
 Tested: role checks (also in `tests/route-permissions.test.mjs`), the reason is required, the audit row is written.
 
-## Slow key probing (known limit)
+## Key probing (known limit)
 
-The test is adaptive, so the next item shows whether the last answer was right. A learner could map the answer key
-slowly, over many weeks of retakes, and then answer everything right. The limits that slow this down: one stored
-attempt per 7 days, the rate limits above, and the item order. For a signed-in learner, the order of the two items
-in each level depends on the learner and on how many v2 attempts they have stored. So a retake can start a level on
-the other item, and the path through the bank changes. This is a cheap guard, not a full fix: the bank and the
-answer keys are fixed (48 items), so a patient learner can still learn them. The real fix is a larger or rotating
-item bank, which is out of scope here. An admin override (above) can correct a level that looks wrong.
+The test is adaptive, so the next item shows whether the last answer was right. The weekly rule limits stored
+results, not probing. Anyone can send partial answers and read which item comes next, within the rate limit. The
+whole key can be learned in about an hour. Rotation only changes the item order: for a signed-in learner, which of
+the two items in a level comes first depends on the learner and on how many v2 attempts they have stored (a count of
+all their stored v2 results, so it cannot change in the middle of an attempt). It does not hide the key.
+
+Treat v2 as a self-estimate; use the admin override or a teacher check where it matters. The real fix is a larger or
+rotating item bank (later).
 
 ## Instructions in English and Arabic
 

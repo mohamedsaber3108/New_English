@@ -9,7 +9,9 @@ import {freePort, stopServer} from './helpers.mjs';
 import * as P from '../server/placement.js';
 import {getAssessment} from '../server/engine.js';
 import {buildModel} from '../server/learnermodel.js';
-import {learnerDay} from '../server/learning.js';
+import {learnerDay, createLearning} from '../server/learning.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -91,7 +93,7 @@ console.log('-- a whole test and its result');
   ok(JSON.stringify(clean) === '{"p2-g-a2-1":1}' && JSON.stringify(P.cleanAnswers([1])) === '{}' && JSON.stringify(P.cleanAnswers(null)) === '{}', 'cleanAnswers keeps only known v2 item ids with whole-number options');
 }
 
-console.log('-- item order on a retake (slow key probing)');
+console.log('-- item order on a retake (key probing limit)');
 {
   const firsts = seed => P.SKILLS.map(sk => P.walk(sk, {}, seed).next.id).join();
   const seeds = [...Array(6).keys()].map(n => firsts(`learner-1:${n}`));
@@ -100,6 +102,24 @@ console.log('-- item order on a retake (slow key probing)');
   const full = allRight('learner-1:3'), st = P.placementStep(full, {seed: 'learner-1:3'});
   ok(st.done && st.result.level === 'C2' && JSON.stringify(P.placementStep(full, {seed: 'learner-1:3'})) === JSON.stringify(st), 'a seeded attempt replays the same way and grades the same');
   ok(P.BANK.length === 48 && P.SKILLS.every(sk => P.BANK.filter(i => i.skill === sk).map(i => i.answer).sort().join() === '0,0,0,0,1,1,1,1,2,2,2,2'), 'the bank and the answer keys are unchanged (48 items, 4/4/4 per skill)');
+}
+
+console.log('-- the item-order seed counts every stored v2 attempt');
+{
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  try {
+    const learning = createLearning(repo), uid = 'u-seed';
+    await db.tx(q => repo.users.create(q, {id: uid, email: 'seed@example.com', name: 'Seed', password: 'x'}));
+    const add = (kind, result, at) => db.tx(q => repo.learning.insertAssessment(q, {id: 'as-' + Math.random().toString(36).slice(2), userId: uid, kind, answers: {}, result, createdAt: new Date(at).toISOString()}));
+    const t0 = Date.parse('2026-01-01T00:00:00Z');
+    await add('placement', {version: 2, level: 'B1'}, t0);
+    await add('placement', {version: 2, level: 'B2'}, t0 + 8 * 86400000);
+    for (let i = 0; i < 55; i++) await add(i % 2 ? 'placement-override' : 'placement', i % 2 ? {version: 2, level: 'A2'} : {level: 'A2'}, t0 + 9 * 86400000 + i * 1000);
+    const n1 = await learning.placementV2Attempts(db, uid);
+    await add('placement-override', {version: 2, level: 'C1'}, t0 + 20 * 86400000);
+    const n2 = await learning.placementV2Attempts(db, uid);
+    ok(n1 === 2 && n2 === 2, `the seed counts all stored v2 attempts, not the latest 50 rows: 2 attempts behind 55 newer v1 and override rows (got ${n1}); a new override does not change it (${n2})`);
+  } finally { await db.close(); }
 }
 
 console.log('-- time limits (WCAG 2.2.1)');
