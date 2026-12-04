@@ -49,6 +49,11 @@ The shared token is disabled by default. If staff still depend on it while accou
 Guards: nobody can change their own role or status; the last active owner cannot be removed; disabling an admin or
 changing their role ends their sessions immediately.
 
+A role is valid only when it is one of the roles in `server/admin.js` (`isRole`, an own key of `ROLES`). An account
+whose stored role is anything else (an old role name, or a value such as `constructor`) fails closed: the right
+password gets 403 "no valid role" with no session (audited as `admin_login_failed`, reason `unknown_role`), and an
+existing session gets 403 on every route. An owner fixes it by giving the account a valid role.
+
 ## 4. Common procedures
 
 - **Manual payment (bank transfer, cash):** reconcile the amount in the bank/merchant records first. Orders →
@@ -163,7 +168,10 @@ what the role may not read (it is not sent as 0), and the screen hides that card
   uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
   carries the list as `modules`).
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
-  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
+  (`tests/route-table.mjs`, also used by `tests/route-permissions.test.mjs`) do not name the same routes. A new admin
+  route needs an entry in both.
+- A section with a missing route stays hidden. In production (`NODE_ENV=production`) the server also logs one
+  warning per section, `admin module hidden: route not registered`, with the section id and the missing routes.
 
 ## CSV export (ADM-20)
 
