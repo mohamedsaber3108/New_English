@@ -163,6 +163,11 @@ export function createLearning(repo) {
     const last = await L.lastPlacementV2Since(q, userId, new Date(now - days * 86400000).toISOString());
     return last ? new Date(Date.parse(last) + days * 86400000).toISOString() : null;
   }
+  // How many completed v2 attempts the learner has stored (a count over all their rows): the item-order seed. Other
+  // rows (overrides, v1 results) do not move it, so the seed cannot change in the middle of an attempt.
+  async function placementV2Attempts(q, userId) {
+    return L.placementV2Count(q, userId);
+  }
   // Atomic: the learner row is locked (FOR UPDATE) for the check and the insert in one transaction, so of several
   // parallel attempts exactly one is stored; the others get {retryAt} and store nothing.
   async function recordPlacementV2(db, userId, answers, result, days) {
@@ -182,5 +187,5 @@ export function createLearning(repo) {
     return row;
   }
 
-  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment, placementV2RetryAt, recordPlacementV2};
+  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment, placementV2RetryAt, recordPlacementV2, placementV2Attempts};
 }
