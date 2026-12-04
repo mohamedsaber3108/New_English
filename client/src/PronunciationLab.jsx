@@ -4,6 +4,9 @@ import React, {useEffect, useRef, useState} from 'react';
 import {LESSON, TEXT, SLOW_RATE, NORMAL_RATE, MAX_RECORD_MS, compareWords} from './pronunciationLab.js';
 import './lab.css';
 
+// Recognition errors shown as "not available" (anything else, such as no-speech, is "did not catch the words").
+const UNAVAILABLE_ERRORS = ['not-allowed', 'service-not-allowed', 'network', 'audio-capture', 'aborted', 'language-not-supported'];
+
 // One text in English, then Arabic (right to left, Arabic language).
 const Both = ({t, as: Tag = 'span', className}) => <Tag className={className}><span lang="en" dir="ltr">{t.en}</span> <span lang="ar" dir="rtl">{t.ar}</span></Tag>;
 
@@ -22,14 +25,16 @@ function drawWave(canvas, samples) {
 export default function PronunciationLab() {
   const [index, setIndex] = useState(0), [mic, setMic] = useState('idle'), [audioUrl, setAudioUrl] = useState(null), [drawn, setDrawn] = useState(false);
   const [recog, setRecog] = useState(null);
-  const recorder = useRef(null), canvas = useRef(null), timer = useRef(null), discard = useRef(false);
+  const recorder = useRef(null), canvas = useRef(null), timer = useRef(null), discard = useRef(false), recogniser = useRef(null);
   const target = LESSON.targets[index];
   const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const canRecord = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder !== 'undefined';
   const Recognition = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
 
-  useEffect(() => { setAudioUrl(null); setDrawn(false); setRecog(null); }, [index]);
-  useEffect(() => () => { clearTimeout(timer.current); try { recorder.current?.stop(); } catch {} }, []);
+  // a new sentence, or leaving the lab, stops a running speech recognition (abort) and drops what it would say
+  const stopRecognition = () => { const r = recogniser.current; recogniser.current = null; try { r?.abort(); } catch {} };
+  useEffect(() => { stopRecognition(); setAudioUrl(null); setDrawn(false); setRecog(null); }, [index]);
+  useEffect(() => () => { clearTimeout(timer.current); stopRecognition(); try { recorder.current?.stop(); } catch {} }, []);
 
   const speak = rate => {
     if (!canSpeak) return;
@@ -66,16 +71,20 @@ export default function PronunciationLab() {
   };
   const stop = () => { clearTimeout(timer.current); if (recorder.current?.state === 'recording') recorder.current.stop(); };
   const tryRecognition = () => {
+    if (recog?.listening) return; // aria-disabled while listening: the button keeps focus but does nothing
     if (!Recognition) { setRecog({unavailable: true}); return; }
     const r = new Recognition();
+    recogniser.current = r;
     r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
     let done = false;
-    r.onresult = e => { done = true; setRecog(compareWords(target.text, e.results?.[0]?.[0]?.transcript || '')); };
-    // permission refused or no network: recognition is not available; no speech: "did not catch the words"
-    r.onerror = e => { done = true; setRecog(['not-allowed', 'service-not-allowed', 'network', 'audio-capture'].includes(e?.error) ? {unavailable: true} : compareWords(target.text, '')); };
-    r.onend = () => { if (!done) setRecog(compareWords(target.text, '')); };
+    const mine = () => recogniser.current === r; // a recogniser stopped by Next or unmount says nothing more
+    r.onresult = e => { if (!mine()) return; done = true; setRecog(compareWords(target.text, e.results?.[0]?.[0]?.transcript || '')); };
+    // permission refused, no network, no microphone, stopped by the browser, or the language not supported:
+    // recognition is not available; no speech: "did not catch the words"
+    r.onerror = e => { if (!mine()) return; done = true; setRecog(UNAVAILABLE_ERRORS.includes(e?.error) ? {unavailable: true} : compareWords(target.text, '')); };
+    r.onend = () => { if (!mine()) return; recogniser.current = null; if (!done) setRecog(compareWords(target.text, '')); };
     setRecog({listening: true});
-    try { r.start(); } catch { setRecog({unavailable: true}); }
+    try { r.start(); } catch { recogniser.current = null; setRecog({unavailable: true}); }
   };
 
   const nextSentence = () => { if (recorder.current?.state === 'recording') { discard.current = true; stop(); } setIndex(i => (i + 1) % LESSON.targets.length); };
@@ -95,7 +104,7 @@ export default function PronunciationLab() {
         <button type="button" onClick={() => speak(NORMAL_RATE)} disabled={!canSpeak}><Both t={TEXT.listen}/></button>
         <button type="button" onClick={() => speak(SLOW_RATE)} disabled={!canSpeak} data-rate="slow"><Both t={TEXT.listenSlow}/></button>
         {/* one toggle button, so keyboard focus stays on it between Record and Stop; it stays enabled after a refusal so the learner can retry */}
-        <button type="button" onClick={recording ? stop : record} disabled={!canRecord} className="pron-lab-record" data-state={recording ? 'recording' : 'idle'} aria-pressed={recording}><Both t={recording ? TEXT.stop : TEXT.record}/></button>
+        <button type="button" onClick={recording ? stop : record} disabled={!canRecord} className="pron-lab-record" data-state={recording ? 'recording' : 'idle'}><Both t={recording ? TEXT.stop : TEXT.record}/></button>
         {audioUrl && <button type="button" onClick={() => new Audio(audioUrl).play().catch(() => {})} className="pron-lab-play"><Both t={TEXT.playMine}/></button>}
       </div>
       {micMessage && <div role="status" className="pron-lab-mic"><Both as="p" t={micMessage}/></div>}
@@ -105,8 +114,8 @@ export default function PronunciationLab() {
         <figcaption><Both t={TEXT.waveform}/></figcaption>
       </figure>
       <div className="pron-lab-recognition">
-        {Recognition ? <><Both as="p" t={TEXT.recognitionNotice}/><button type="button" onClick={tryRecognition} disabled={!!recog?.listening}><Both t={TEXT.recognitionStart}/></button></> : <Both as="p" t={TEXT.recognitionUnavailable}/>}
-        {recog?.listening && <Both as="p" className="pron-lab-listening" t={TEXT.listening}/>}
+        {Recognition ? <><Both as="p" t={TEXT.recognitionNotice}/><button type="button" className="pron-lab-recog" onClick={tryRecognition} aria-disabled={recog?.listening ? 'true' : 'false'}><Both t={TEXT.recognitionStart}/></button></> : <Both as="p" t={TEXT.recognitionUnavailable}/>}
+        {recog?.listening && <div role="status" className="pron-lab-listening"><Both as="p" t={TEXT.listening}/></div>}
         {recog?.unavailable && <div role="status" className="pron-lab-unavailable"><Both as="p" t={TEXT.recognitionUnavailable}/></div>}
         {recog?.heard && <div role="status" className="pron-lab-result">
           {recog.tryAgain.length === 0 ? <Both as="p" t={TEXT.allHeard}/> : recog.heard.length === 0 ? <Both as="p" t={TEXT.noneHeard}/> : null}

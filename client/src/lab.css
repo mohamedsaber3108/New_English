@@ -7,7 +7,7 @@
 .pron-lab-tip,.pron-lab-privacy,.pron-lab-note{font-size:.92rem;opacity:.85;margin:0}
 .pron-lab-actions{display:flex;flex-wrap:wrap;gap:8px}
 .pron-lab button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
-.pron-lab button:disabled{opacity:.5;cursor:not-allowed}
+.pron-lab button:disabled,.pron-lab button[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
 .pron-lab button:focus-visible{outline:2px solid #8de5b9;outline-offset:2px}
 .pron-lab-mic{padding:10px 12px;border-radius:10px;border:1px dashed currentColor}
 .pron-lab-wave{margin:0;display:grid;gap:4px}

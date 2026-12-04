@@ -26,7 +26,8 @@ const STUBS = () => {
   window.speechSynthesis.cancel = () => {};
   window.__recogMade = 0;
   // window.__recogMode: 'result' (default), 'not-allowed' or 'network' (an error), set by a test before the press
-  window.SpeechRecognition = window.webkitSpeechRecognition = class { constructor() { window.__recogMade++; } start() { setTimeout(() => { const m = window.__recogMode || 'result'; if (m === 'result') this.onresult?.({results: [[{transcript: 'i think the tree is late'}]]}); else this.onerror?.({error: m}); this.onend?.(); }, 400); } };
+  window.__aborted = 0;
+  window.SpeechRecognition = window.webkitSpeechRecognition = class { constructor() { window.__recogMade++; } abort() { window.__aborted++; clearTimeout(this.t); setTimeout(() => { this.onerror?.({error: 'aborted'}); this.onend?.(); }, 10); } start() { this.t = setTimeout(() => { const m = window.__recogMode || 'result'; if (m === 'result') this.onresult?.({results: [[{transcript: 'i think the tree is late'}]]}); else this.onerror?.({error: m}); this.onend?.(); }, 400); } };
 };
 // a file under `root`, or null for a path that leaves it ("..", encoded or not)
 const safeFile = (root, urlPath) => {
@@ -90,18 +91,28 @@ try {
   // while listening the button is off; a refused permission or no network shows "not available", not "did not catch"
   for (const mode of ['not-allowed', 'network']) {
     await page.evaluate(m => { window.__recogMode = m; }, mode);
-    await page.locator('.pron-lab-recognition button').click();
-    const busy = await page.locator('.pron-lab-recognition button').isDisabled() && await page.locator('.pron-lab-listening').count() === 1;
+    await page.locator('.pron-lab-recog').focus();
+    await page.keyboard.press('Enter');
+    const made0 = await page.evaluate(() => window.__recogMade);
+    await page.keyboard.press('Enter'); // a second press while listening does nothing
+    const busy = await page.locator('.pron-lab-recog').getAttribute('aria-disabled') === 'true' && await page.locator('.pron-lab-listening[role="status"]').count() === 1 && await page.evaluate(() => document.activeElement?.classList.contains('pron-lab-recog')) && await page.evaluate(() => window.__recogMade) === made0;
     await page.waitForSelector('.pron-lab-unavailable', {timeout: 5000});
     const t = await page.locator('.pron-lab-unavailable').innerText();
-    ok(busy && t.includes(TEXT.recognitionUnavailable.en) && !(await page.locator('.pron-lab-recognition').innerText()).includes(TEXT.noneHeard.en) && !(await page.locator('.pron-lab-recognition button').isDisabled()), `recognition error "${mode}": the button is off while listening, then "not available" (not "did not catch the words")`);
+    ok(busy && t.includes(TEXT.recognitionUnavailable.en) && !(await page.locator('.pron-lab-recognition').innerText()).includes(TEXT.noneHeard.en) && await page.locator('.pron-lab-recog').getAttribute('aria-disabled') === 'false', `recognition error "${mode}": while listening the button is aria-disabled, keeps focus and ignores a second press; then "not available" (not "did not catch the words")`);
   }
+  // "Next sentence" while recognition runs aborts it; nothing from it shows on the new sentence
+  await page.evaluate(() => { window.__recogMode = 'result'; });
+  const abortedBefore = await page.evaluate(() => window.__aborted);
+  await page.locator('.pron-lab-recog').click();
+  await page.locator('.pron-lab-next').click();
+  await sleep(700);
+  ok(await page.evaluate(() => window.__aborted) === abortedBefore + 1 && await page.locator('.pron-lab-result, .pron-lab-unavailable, .pron-lab-listening').count() === 0, '"Next sentence" aborts a running recognition, and nothing from it shows on the next sentence');
   // "Next sentence" during a recording stops it and drops the take
   await page.locator('.pron-lab-record').click();
   await page.waitForSelector('.pron-lab-record[data-state="recording"]', {timeout: 5000});
   await page.locator('.pron-lab-next').click();
   await sleep(800);
-  ok(await page.locator('.pron-lab-record[data-state="idle"]').count() === 1 && await page.locator('.pron-lab-play').count() === 0 && (await page.locator('.pron-lab-target').innerText()) === 'Three tickets, please.', '"Next sentence" stops a running recording; the next sentence starts clean');
+  ok(await page.locator('.pron-lab-record[data-state="idle"]').count() === 1 && await page.locator('.pron-lab-play').count() === 0 && (await page.locator('.pron-lab-target').innerText()) === 'The weather is nice today.', '"Next sentence" stops a running recording; the next sentence starts clean');
 
   console.log('-- microphone denied');
   const denied = await open(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('denied'), {name: 'NotAllowedError'})); });

@@ -17,7 +17,10 @@ words it heard.
   no AI, no cost.
 - **Privacy.** The recording stays on the device: it is not uploaded or stored. Speech recognition
   (`SpeechRecognition`, where the browser has it) starts only after the notice and a press on its button, because in
-  some browsers (for example Chrome) it sends the voice to the browser maker's speech service.
+  Chrome it sends the voice to Google's speech service (other browsers may use their maker's service). A running
+  recognition is stopped (`abort()`) when the sentence changes or the lab closes.
+- **Build.** The lab is a lazy import gated on the string `VITE_PRONUNCIATION_LAB === 'true'` in `main.jsx`, so a
+  build without the flag ships none of it (tested: no output file holds `pron-lab` or «مختبر النطق»).
 - **Microphone refused** (`NotAllowedError`): a message that says how to allow it in the browser settings; **no
   microphone or a busy one** (any other error): a plain message. Both in English and Arabic; the Record button stays
   on for a retry, and listening at both speeds still works. Record and Stop are one toggle button, so keyboard focus
