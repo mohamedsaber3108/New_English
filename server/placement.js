@@ -193,8 +193,9 @@ export const OVERRIDE_NOTE_MAX = 200;
 export function overrideReasonFrom(body = {}) {
   const code = String(body?.reason ?? '').trim();
   if (!OVERRIDE_REASONS.includes(code)) return {error: `Choose a reason: ${OVERRIDE_REASONS.join(', ')}.`};
-  // control and bidi-control characters become spaces, so the note shows as plain text in the audit list
-  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  // control characters (C0, DEL, C1) and bidi or invisible format characters (U+061C, U+200B-U+200F, U+202A-U+202E,
+  // U+2060-U+206F, U+FEFF) become spaces, so the note shows as plain text in the audit list
+  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
   if (code !== 'other' && note) return {error: 'A note is only for the reason "other".'};
   if (code === 'other' && (note.length < 3 || note.length > OVERRIDE_NOTE_MAX)) return {error: `With "other", add a note of 3 to ${OVERRIDE_NOTE_MAX} characters.`};
   return {reason: code, ...(code === 'other' ? {note} : {})};
