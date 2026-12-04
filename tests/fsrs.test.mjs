@@ -1,4 +1,4 @@
-// FEA-8: FSRS-5 behind SCHEDULER=fsrs, next to SM-2. Same shape as SM-2; intervals grow on success and shrink on a
+// FEA-8: FSRS-6 behind SCHEDULER=fsrs, next to SM-2. Same shape as SM-2; intervals grow on success and shrink on a
 // lapse; deterministic; SM-2 cards convert on their first FSRS review with nothing lost; with the flag off, SM-2 is
 // unchanged (pure function and the stored card through gradeReview).
 import {readFile} from 'node:fs/promises';
@@ -30,7 +30,7 @@ ok(JSON.stringify(scheduleReview(cards[1], GOOD, T0, {SCHEDULER: 'fsrs'})) === J
 console.log('-- intervals grow on success, shrink on a lapse');
 const goods = run([GOOD, GOOD, GOOD, GOOD, GOOD]);
 ok(goods.every((c, i) => i === 0 || c.interval > goods[i - 1].interval) && goods.every((c, i) => i === 0 || c.stability > goods[i - 1].stability), `intervals and stability grow with each success (${goods.map(c => c.interval).join(', ')} days)`);
-ok(goods[0].interval === 3 && goods[0].stability === F.W[2], 'the first "good" uses the FSRS-5 initial stability for Good (w2 = 3.173, 3 days)');
+ok(goods[0].interval === 2 && goods[0].stability === F.W[2], 'the first "good" uses the FSRS-6 initial stability for Good (w2 = 2.3065, 2 days)');
 const lapse = run([GOOD, GOOD, GOOD, AGAIN]);
 ok(lapse[3].interval === 0 && lapse[3].due - lapse[2].due === 10 * 60 * 1000 && lapse[3].lapses === 1 && lapse[3].reps === 0, 'a lapse: back in 10 minutes, lapses + 1, reps reset (as SM-2 reads them)');
 ok(lapse[3].stability < lapse[2].stability && lapse[3].difficulty > lapse[2].difficulty, `a lapse lowers stability (${lapse[2].stability} -> ${lapse[3].stability}) and raises difficulty`);
@@ -44,13 +44,14 @@ console.log('-- deterministic, and the formulas hold');
 ok(JSON.stringify(run([GOOD, GOOD, AGAIN, GOOD])) === JSON.stringify(run([GOOD, GOOD, AGAIN, GOOD])), 'the same history gives the same schedule');
 ok(Math.abs(F.retrievability(10, 10) - 0.9) < 1e-12 && Math.abs(F.intervalFor(10) - 10) < 1e-9, 'recall is 90% when elapsed time equals stability, so the interval at 90% retention equals stability');
 ok(F.initStability(1) === F.W[0] && F.initStability(4) === F.W[3] && F.initDifficulty(1) > F.initDifficulty(4), 'initial stability per rating is w0..w3; again is harder than easy');
-ok(F.W.length === 19 && Object.isFrozen(F.W), '19 FSRS-5 weights, frozen');
+ok(F.W.length === 21 && Object.isFrozen(F.W) && F.DECAY === -F.W[20] && F.W[20] === 0.1542 && Math.abs(F.FACTOR - (Math.pow(0.9, 1 / F.DECAY) - 1)) < 1e-15, '21 FSRS-6 parameters, frozen; the decay is -w20 (0.1542) and FACTOR = 0.9^(1/DECAY) - 1');
+ok(F.FUZZ === false, 'interval fuzzing is off (py-fsrs has it on by default): schedules are deterministic');
 ok(F.forgetStability(5, 30, 0.9) <= 30, 'after a lapse, stability never exceeds what it was');
 // golden schedule from this implementation (snapshot): a change to the formulas or weights must be deliberate
 const golden = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD]).map(c => c.interval).join(',');
-ok(golden === '3,11,35,101,269,669', `golden schedule for six "good" reviews on time: ${golden} days`);
+ok(golden === '2,11,46,163,497,1342', `golden schedule for six "good" reviews on time: ${golden} days`);
 const goldenLapse = run([GOOD, GOOD, GOOD, GOOD, GOOD, GOOD, AGAIN]).at(-1);
-ok(goldenLapse.stability === 11.898737 && goldenLapse.difficulty === 6.765399, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
+ok(goldenLapse.stability === 9.429 && goldenLapse.difficulty === 7.39844, `golden lapse state: stability ${goldenLapse.stability}, difficulty ${goldenLapse.difficulty}`);
 
 console.log('-- SM-2 cards convert on their first FSRS review, nothing lost');
 const old = {word: 'luggage', reps: 4, interval: 20, ease: 2.6, due: T0, lapses: 2, lastReviewed: T0 - 20 * DAY};
@@ -64,18 +65,24 @@ const again = F.review(next, GOOD, next.due);
 ok(F.toFsrs(next).stability === next.stability && again.stability > next.stability, 'later reviews use the stored FSRS state, not the conversion');
 
 console.log('-- through gradeReview and the database');
-{
-  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+// The same checks run on the embedded database here and, when CI and DATABASE_URL are set, on PostgreSQL. The test
+// learners are created fresh and removed afterwards, so a shared CI database is left as it was.
+const dbChecks = async (db, tag) => {
+  const okT = (c, m) => ok(c, `${tag}: ${m}`);
   const saved = process.env.SCHEDULER;
+  const ids = ['u-fs-' + tag, 'u-par-' + tag];
+  const fresh = async id => db.tx(async q => { await q.query('DELETE FROM users WHERE id = $1', [id]); await repo.users.create(q, {id, email: id + '@example.com', name: 'FSRS ' + id, password: 'x'}); });
   try {
-    ok(db.applied.includes('013_review_cards_fsrs.sql'), 'migration 013 is applied');
+    okT((await db.query("SELECT 1 FROM schema_migrations WHERE name = '013_review_cards_fsrs.sql'")).rows.length === 1, 'migration 013 is applied');
     const learning = createLearning(repo);
-    await db.tx(q => repo.users.create(q, {id: 'u-fs', email: 'fs@example.com', name: 'FSRS Tester', password: 'x'}));
-    const user = {id: 'u-fs', learningImported: true};
-    for (const w of ['gate', 'luggage']) await db.tx(q => repo.learning.upsertCard(q, 'u-fs', {word: w, reps: 2, interval: 6, ease: 2.5, due: T0, lapses: 0}, T0 - 6 * DAY, {reviewed: true}));
+    await fresh(ids[0]);
+    const user = {id: ids[0], learningImported: true};
+    const ok = okT; // the checks below report with the backend tag
+    const uid = ids[0];
+    for (const w of ['gate', 'luggage']) await db.tx(q => repo.learning.upsertCard(q, uid, {word: w, reps: 2, interval: 6, ease: 2.5, due: T0, lapses: 0}, T0 - 6 * DAY, {reviewed: true}));
     // flag off: exactly the SM-2 result is stored, and no FSRS state appears
     delete process.env.SCHEDULER;
-    const before = (await repo.learning.cards(db, 'u-fs')).find(c => c.word === 'gate');
+    const before = (await repo.learning.cards(db, uid)).find(c => c.word === 'gate');
     const r1 = await learning.gradeReview(db, user, {word: 'gate', good: true});
     const expect = sm2(before, GOOD, Date.now());
     ok(r1.card.interval === expect.interval && r1.card.reps === expect.reps && r1.card.ease === expect.ease && !('stability' in r1.card), `flag off: gradeReview stores the SM-2 step (interval ${r1.card.interval}, reps ${r1.card.reps}) and no FSRS fields`);
@@ -83,22 +90,75 @@ console.log('-- through gradeReview and the database');
     // flag on: the first FSRS review converts and stores the state, keeping the SM-2 columns
     process.env.SCHEDULER = 'fsrs';
     const r2 = await learning.gradeReview(db, user, {word: 'luggage', good: true});
-    const row = (await db.query("SELECT * FROM review_cards WHERE user_id = 'u-fs' AND word = 'luggage'")).rows[0];
+    const row = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
     ok(Number.isFinite(r2.card.stability) && Number(row.stability) === r2.card.stability && Number(row.difficulty) === r2.card.difficulty && Number(row.ease) === 2.5 && Number(row.reps) === 3, 'flag on: the first review stores FSRS state; ease is kept and reps updated in the SM-2 columns');
     // back to SM-2: the FSRS state stays in the row (COALESCE), nothing is lost
     delete process.env.SCHEDULER;
     await learning.gradeReview(db, user, {word: 'luggage', good: true});
-    const row2 = (await db.query("SELECT * FROM review_cards WHERE user_id = 'u-fs' AND word = 'luggage'")).rows[0];
+    const row2 = (await db.query("SELECT * FROM review_cards WHERE user_id = $1 AND word = 'luggage'", [uid])).rows[0];
     ok(Number(row2.stability) === r2.card.stability && Number(row2.reps) === 4, 'switching back to SM-2 keeps the FSRS state in the row; SM-2 carries on');
-  } finally { if (saved === undefined) delete process.env.SCHEDULER; else process.env.SCHEDULER = saved; await db.close(); }
+    // two reviews of one card at the same moment: the row lock (SELECT ... FOR UPDATE in one transaction) makes them
+    // run one after the other, so both apply in order and neither update is lost
+    for (const sched of ['sm2', 'fsrs']) {
+      if (sched === 'fsrs') process.env.SCHEDULER = 'fsrs'; else delete process.env.SCHEDULER;
+      await fresh(ids[1]);
+      const pu = {id: ids[1], learningImported: true}, word = 'platform';
+      await db.tx(q => repo.learning.upsertCard(q, ids[1], {word, reps: 2, interval: 6, ease: 2.5, due: T0, lapses: 0}, T0 - 6 * DAY, {reviewed: true}));
+      const results = await Promise.allSettled([learning.gradeReview(db, pu, {word, good: true}), learning.gradeReview(db, pu, {word, good: true})]);
+      const final = (await repo.learning.cards(db, ids[1])).find(c => c.word === word);
+      const passed = results.filter(r => r.status === 'fulfilled');
+      okT(passed.length === 2 && final.reps === 4 && passed.map(r => r.value.card.reps).sort().join() === '3,4', `${sched}: two reviews of one card at once both apply in order (reps 2 -> 3 -> 4, final ${final.reps}); no lost update`);
+      if (sched === 'fsrs') okT(Number.isFinite(final.stability) && passed.some(r => r.value.card.stability === final.stability), 'fsrs: the stored FSRS state is the one the second review computed');
+    }
+    const learningSrc = await readFile(new URL('../server/learning.js', import.meta.url), 'utf8'), repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+    okT(/const card = await db\.tx\(async t => \{\s*const current = await L\.cardForUpdate\(t, user\.id, word\);[^]*?scheduleReview\(current[^]*?await L\.upsertCard\(t,/.test(learningSrc) && /SELECT \* FROM review_cards WHERE user_id = \$1 AND word = \$2 FOR UPDATE/.test(repoSrc), 'gradeReview reads the card FOR UPDATE, computes and writes it in one transaction');
+  } finally {
+    if (saved === undefined) delete process.env.SCHEDULER; else process.env.SCHEDULER = saved;
+    await db.tx(async q => { for (const id of ids) await q.query('DELETE FROM users WHERE id = $1', [id]); }); // cards go with them (cascade)
+  }
+};
+{
+  const mem = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  try { await dbChecks(mem, 'embedded'); } finally { await mem.close(); }
+  const pgUrl = process.env.CI && process.env.DATABASE_URL;
+  if (pgUrl) {
+    const pg = await createDb({databaseUrl: pgUrl, dataDir: 'memory://'});
+    ok(pg.backend === 'postgres', `CI: the second run uses PostgreSQL (backend ${pg.backend})`);
+    try { await dbChecks(pg, 'postgres'); } finally { await pg.close(); }
+  } else console.log('  (the database checks also run on PostgreSQL in CI, where DATABASE_URL is set)');
+}
+
+console.log('-- migration 013: up and down');
+{
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  try {
+    const cols = async () => (await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'review_cards' ORDER BY ordinal_position")).rows.map(r => r.column_name);
+    const up = await cols();
+    ok(up.includes('stability') && up.includes('difficulty') && db.applied.includes('013_review_cards_fsrs.sql'), 'up: review_cards has stability and difficulty, and 013 is recorded');
+    await db.tx(q => repo.users.create(q, {id: 'u-mig', email: 'mig@example.com', name: 'Mig', password: 'x'}));
+    await db.tx(q => repo.learning.upsertCard(q, 'u-mig', {word: 'gate', reps: 3, interval: 15, ease: 2.4, due: T0, lapses: 1, stability: 12.5, difficulty: 6}, T0, {reviewed: true}));
+    await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/013_review_cards_fsrs.down.sql', import.meta.url), 'utf8')));
+    const down = await cols();
+    ok(!down.includes('stability') && !down.includes('difficulty') && down.join() === up.filter(c => c !== 'stability' && c !== 'difficulty').join(), `down: only the two new columns are removed (${down.length} columns left)`);
+    ok((await db.query("SELECT 1 FROM schema_migrations WHERE name = '013_review_cards_fsrs.sql'")).rows.length === 0, 'down: the migration record is removed');
+    const r = (await db.query("SELECT * FROM review_cards WHERE user_id = 'u-mig'")).rows[0];
+    ok(Number(r.reps) === 3 && Number(r.interval_days) === 15 && Number(r.ease) === 2.4 && Number(r.lapses) === 1, 'down: the SM-2 state of the card is untouched');
+    const upSql = await readFile(new URL('../server/db/migrations/013_review_cards_fsrs.sql', import.meta.url), 'utf8');
+    await db.tx(async q => { await q.exec(upSql); await q.query("INSERT INTO schema_migrations (name) VALUES ('013_review_cards_fsrs.sql')"); });
+    ok((await cols()).join() === up.join(), 'up again after down: the same columns as before');
+  } finally { await db.close(); }
 }
 
 console.log('-- docs and registry');
-const doc = await readFile(new URL('../docs/FSRS.md', import.meta.url), 'utf8');
-ok(F.W.every(w => doc.includes(String(w))) && /open-spaced-repetition/.test(doc) && /SCHEDULER=fsrs/.test(doc) && /unconfirmed/.test(doc), 'docs/FSRS.md lists the 19 weights with their source, the flag, and what is unconfirmed');
+const doc = await readFile(new URL('../docs/FSRS6.md', import.meta.url), 'utf8');
+ok(F.W.every(w => doc.includes(String(w))) && /py-fsrs/.test(doc) && /SCHEDULER=fsrs/.test(doc) && /Fuzzing is off/.test(doc) && /MIT/.test(doc), 'docs/FSRS6.md lists the 21 parameters with their source (py-fsrs, MIT), the flag, and that fuzzing is off');
 const {SOURCES} = await import('../server/sources.js');
-const row = SOURCES.find(s => s.id === 'fsrs-5');
-ok(row && row.files.includes('server/fsrs.js') && row.status === 'not used' && row.tier === 'C' && /unconfirmed/.test(row.licence), 'server/sources.js registers FSRS-5 (licence unconfirmed, tier C, off by default)');
+const row = SOURCES.find(s => s.id === 'fsrs-6');
+const LICENSE_URL = 'https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE';
+ok(row && row.files.includes('server/fsrs.js') && row.status === 'not used' && row.tier === 'B' && /^MIT/.test(row.licence) && row.verified === LICENSE_URL && row.attribution.startsWith('FSRS algorithm by Open Spaced Repetition (MIT licence)') && row.attribution.includes(LICENSE_URL), 'server/sources.js registers FSRS-6: tier B, MIT, the credit and the LICENSE URL, not used while the flag is off');
+ok(!SOURCES.some(s => s.id === 'fsrs-5'), 'the old FSRS-5 row is gone');
+const srcDoc = await readFile(new URL('../docs/SOURCES.md', import.meta.url), 'utf8');
+ok(srcDoc.includes('"FSRS algorithm by Open Spaced Repetition (MIT licence)"') && srcDoc.includes(LICENSE_URL) && srcDoc.includes('| fsrs-6 |'), 'docs/SOURCES.md has the FSRS credit and the LICENSE URL');
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 ok(!Object.keys({...pkg.dependencies, ...pkg.devDependencies}).some(d => /fsrs/i.test(d)), 'no new package: our own implementation');
 

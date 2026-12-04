@@ -1,9 +1,9 @@
-// FEA-8: FSRS-5 scheduler, behind the flag SCHEDULER=fsrs (default sm2: server/scheduler.js stays in charge).
+// FEA-8: FSRS-6 scheduler, behind the flag SCHEDULER=fsrs (default sm2: server/scheduler.js stays in charge).
 //
 // Same shape as the SM-2 step in server/scheduler.js: review(card, quality, now) -> a NEW card with the next state and
-// due date. Pure, deterministic, dependency-free (no package: this is our own implementation of the published FSRS-5
-// formulas). Parameters and formulas: the open-spaced-repetition project (FSRS-5 default weights); see docs/FSRS.md,
-// where the values are listed with their source and the points still to check against it.
+// due date. Pure, deterministic, dependency-free (no package: our own implementation of the FSRS-6 formulas). The 21
+// default parameters are those of py-fsrs (open-spaced-repetition, MIT), fsrs/scheduler.py DEFAULT_PARAMETERS; the
+// last one is the decay. py-fsrs fuzzes intervals by default; we do NOT (deterministic schedules). See docs/FSRS6.md.
 //
 // The card keeps every SM-2 field ({word, reps, interval, ease, due, lapses}) and adds two:
 //   stability:  days until recall probability falls to 90% (FSRS "S")
@@ -16,10 +16,11 @@ const RELEARN_MS = 10 * 60 * 1000;       // after "again": back in 10 minutes, a
 const MAX_INTERVAL_DAYS = 36500;
 export const DESIRED_RETENTION = 0.9;    // the interval is the time until predicted recall falls to 90%
 
-// FSRS-5 default parameters w0..w18 (open-spaced-repetition, FSRS-5 defaults). See docs/FSRS.md.
-export const W = Object.freeze([0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621]);
-export const DECAY = -0.5;
-export const FACTOR = 19 / 81;           // so that recall is exactly 90% when elapsed time equals stability
+// FSRS-6 default parameters w0..w20 (py-fsrs main, fsrs/scheduler.py DEFAULT_PARAMETERS). w20 is the decay.
+export const W = Object.freeze([0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542]);
+export const DECAY = -W[20];
+export const FACTOR = Math.pow(0.9, 1 / DECAY) - 1; // so that recall is exactly 90% when elapsed time equals stability
+export const FUZZ = false;               // py-fsrs fuzzes intervals by default; off here so schedules are deterministic
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round = (x, d = 6) => Math.round(x * 10 ** d) / 10 ** d; // fixed precision: same output on every machine
@@ -35,7 +36,7 @@ export const initDifficulty = g => clamp(W[4] - Math.exp(W[5] * (g - 1)) + 1, 1,
 
 export function nextDifficulty(d, g) {
   const delta = -W[6] * (g - 3);
-  const damped = d + delta * (10 - d) / 9;                  // linear damping (FSRS-5)
+  const damped = d + delta * (10 - d) / 9;                  // linear damping
   return clamp(W[7] * initDifficulty(4) + (1 - W[7]) * damped, 1, 10); // mean reversion towards D0(easy)
 }
 export function recallStability(d, s, r, g) {
@@ -43,10 +44,15 @@ export function recallStability(d, s, r, g) {
   return s * (Math.exp(W[8]) * (11 - d) * Math.pow(s, -W[9]) * (Math.exp(W[10] * (1 - r)) - 1) * hard * easy + 1);
 }
 export function forgetStability(d, s, r) {
-  const sf = W[11] * Math.pow(d, -W[12]) * (Math.pow(s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r));
-  return Math.min(sf, s);                                    // after a lapse, never more stable than before
+  const longTerm = W[11] * Math.pow(d, -W[12]) * (Math.pow(s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r));
+  return Math.min(longTerm, s / Math.exp(W[17] * W[18]));   // FSRS-6: capped by the short-term term (below s)
 }
-export const shortTermStability = (s, g) => s * Math.exp(W[17] * (g - 3 + W[18])); // a second review on the same day
+// A second review on the same day (FSRS-6): S * e^(w17 (G - 3 + w18)) * S^(-w19); good and easy never lower S.
+export function shortTermStability(s, g) {
+  let inc = Math.exp(W[17] * (g - 3 + W[18])) * Math.pow(s, -W[19]);
+  if (g >= 3) inc = Math.max(inc, 1);
+  return s * inc;
+}
 
 // Converts an SM-2 card into FSRS state, the first time FSRS reviews it. Default taken, owner may change:
 //   a new card (never reviewed) gets no state here: its first rating sets the initial S and D;

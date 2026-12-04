@@ -57,7 +57,7 @@ export function parseActivity(body = {}) {
 // FSRS state is carried only when the card has it, so an SM-2 card keeps exactly its old shape.
 const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses,
   ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty} : {})});
-// FEA-8: SCHEDULER=fsrs picks FSRS-5 (server/fsrs.js); anything else keeps SM-2, unchanged.
+// FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
 export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
 
 // ---------------------------------------------------------------- services (database)
@@ -133,7 +133,7 @@ export function createLearning(repo) {
     return {...res, progress: await progress(db, user)};
   }
 
-  // Grades one review card (SM-2, or FSRS-5 under SCHEDULER=fsrs) and stores the new state.
+  // Grades one review card (SM-2, or FSRS-6 under SCHEDULER=fsrs) and stores the new state.
   async function gradeReview(db, user, body) {
     const word = cleanText(body?.word, 40).toLowerCase();
     if (word.length < 2 || typeof body?.good !== 'boolean') throw Object.assign(Error('Send {word, good: true|false}.'), {status: 400});

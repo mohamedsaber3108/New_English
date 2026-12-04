@@ -49,6 +49,8 @@ ok(uncA.every(s => s.tierNote === 'intent, unconfirmed') && SOURCES.filter(s => 
 const badVerify = [];
 for (const s of SOURCES) {
   if (s.verified === 'unconfirmed') { if (!/unconfirmed/.test(s.licence)) badVerify.push(s.id + ' (licence stated but not confirmed)'); continue; }
+  // a licence confirmed online names the LICENSE URL (checked by a person, not fetched here); a local record must exist
+  if (/^https:\/\/[^\s]+\/LICENSE$/.test(s.verified)) continue;
   if (!(await exists(s.verified))) badVerify.push(s.id + ' (' + s.verified + ' missing)');
 }
 ok(badVerify.length === 0, `each confirmed licence points to a file that exists (${badVerify.join(', ') || 'all found'})`);
