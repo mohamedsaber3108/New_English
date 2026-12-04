@@ -20,6 +20,7 @@ either way. This default (an English-only record ledger) was chosen for the owne
 | `order_reference` | the order (`USL-...`). **Required for a `payment_record`** (a CHECK); optional for the other kinds |
 | `actor_type`, `actor_id` | who recorded it: an `admin` with an id, or `system` |
 | `reason` | 5 to 500 characters, required. **Free text: it must never hold personal data** (see below) |
+| `idempotency_key` | 8 to 100 characters of `A-Z a-z 0-9 _ . : -`, **unique**. Required for `credit`, `refund` and `adjustment`; a `payment_record` may leave it empty (it has its own one-per-order rule) |
 | `created_at` | when |
 
 - **Sign rule (a CHECK):** `credit` and `payment_record` are positive, `refund` is negative, `adjustment` is either.
@@ -28,6 +29,19 @@ either way. This default (an English-only record ledger) was chosen for the owne
   double click cannot count a payment twice. Refunds and credits may repeat for an order (partial refunds).
 - **No foreign keys on purpose** (`user_id`, `order_reference`): the ledger survives the deletion of an account or an
   order row. It holds an opaque id only.
+
+## Idempotency: a retry or a double click writes once
+
+`wallet.insert` takes an `idempotencyKey`. The caller makes it once per intended entry (for example one random id when the
+administrator opens the form) and sends the same key again on a retry or a double click.
+
+- **Same key, same data** (user, kind, amount, order, actor and reason): nothing is written; the existing row comes back with
+  `replayed: true`. This holds when two requests arrive at the same moment: the second waits for the first, then returns its row.
+- **Same key, different data**: refused with **409** ("already used for a different entry"). Nothing is written.
+- **Different keys**: both are written. Two real entries of the same amount are two keys.
+- **No key** for a credit, refund or adjustment: refused (400). A `payment_record` needs no key; a second one for the same
+  order is refused with 409.
+- A route must **not write a second audit row for a replay** (`replayed: true`): one entry, one audit row.
 
 ## Append-only
 
@@ -68,7 +82,13 @@ An admin route that calls `wallet.insert` must:
    not know the order, so this check is the route's job; a record that does not match the order is refused, and a
    different amount is recorded as an `adjustment` or a `refund`, never as the payment);
 3. check that the user exists;
-4. write an audit row in the same transaction as the insert (like `order_refund_recorded`).
+4. write an audit row in the same transaction as the insert (like `order_refund_recorded`), and none for a replay;
+5. take the `idempotencyKey` from the form (made once per intended entry), never make a new one per request.
+
+**Hard rule for the read route (admin reads are audited too).** Every admin read of ledger rows (a list, `forOrder` or
+`totals`) must write an audit row once the read route exists: the administrator's id, the user id that was read, the number of
+rows returned, and **no amounts**. The audit row is written in the same request as the read, and a read that is refused writes
+none. The route PR may not merge without it, and its test must show the audit row.
 
 A learner route may only read the learner's own rows. Nothing may call a payment provider from here. Recording a refund
 here does not refund anyone: money is returned in the Paymob dashboard (docs/ADMIN_OPERATIONS.md, section 4).

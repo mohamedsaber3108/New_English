@@ -622,11 +622,16 @@ export const curriculum = {
 export const WALLET_KINDS = ['credit', 'refund', 'payment_record', 'adjustment'];
 const WALLET_MAX = 100000000000; // 1,000,000,000.00 EGP in piastres: a typo guard well inside JS safe integers
 const wBad = message => Object.assign(Error(message), {status: 400});
-const toWallet = r => r ? {seq: num(r.seq), id: r.id, userId: r.user_id, kind: r.kind, amountPiastres: num(r.amount_piastres), currency: r.currency, orderReference: r.order_reference, actor: {type: r.actor_type, id: r.actor_id}, reason: r.reason, createdAt: iso(r.created_at)} : null;
-const WALLET_COLUMNS = 'seq, id, user_id, kind, amount_piastres, currency, order_reference, actor_type, actor_id, reason, created_at';
+const toWallet = r => r ? {seq: num(r.seq), id: r.id, userId: r.user_id, kind: r.kind, amountPiastres: num(r.amount_piastres), currency: r.currency, orderReference: r.order_reference, actor: {type: r.actor_type, id: r.actor_id}, reason: r.reason, idempotencyKey: r.idempotency_key, createdAt: iso(r.created_at)} : null;
+const WALLET_COLUMNS = 'seq, id, user_id, kind, amount_piastres, currency, order_reference, actor_type, actor_id, reason, idempotency_key, created_at';
+const WALLET_KEY_RE = /^[A-Za-z0-9_.:-]{8,100}$/;
 export const wallet = {
   // Appends one row and returns it. Checks the same rules as the table (a bad row is refused before it reaches SQL).
-  async insert(q, {userId, kind, amountPiastres, orderReference = null, actor, reason}) {
+  // idempotencyKey (8 to 100 of A-Z a-z 0-9 _ . : -) is REQUIRED for credit, refund and adjustment: a retry or a double click with the
+  // same key and the same data returns the row that already exists (with replayed: true) and writes nothing; the same key with
+  // different data is refused (409). A route must not write a second audit row for a replay. A payment_record may leave the key
+  // out: it is guarded by "one per order" (a second one for the order is refused, 409).
+  async insert(q, {userId, kind, amountPiastres, orderReference = null, actor, reason, idempotencyKey = null}) {
     if (typeof userId !== 'string' || !userId) throw wBad('userId is required.');
     if (!WALLET_KINDS.includes(kind)) throw wBad('kind must be credit, refund, payment_record or adjustment.');
     if (!Number.isSafeInteger(amountPiastres) || amountPiastres === 0 || Math.abs(amountPiastres) > WALLET_MAX) throw wBad('amountPiastres must be a non-zero whole number of piastres.');
@@ -637,10 +642,23 @@ export const wallet = {
     if (!actor || !['admin', 'system'].includes(actor.type) || (actor.type === 'admin' && (typeof actor.id !== 'string' || !actor.id))) throw wBad('actor must be {type: "admin", id} or {type: "system"}.');
     const why = typeof reason === 'string' ? reason.trim() : '';
     if (why.length < 5 || why.length > 500) throw wBad('A reason of 5 to 500 characters is required.');
-    const id = randomUUID();
-    const row = (await q.query(`INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, order_reference, actor_type, actor_id, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${WALLET_COLUMNS}`,
-      [id, userId, kind, amountPiastres, orderReference, actor.type, actor.type === 'admin' ? actor.id : null, why])).rows[0];
-    return toWallet(row);
+    if (idempotencyKey !== null && (typeof idempotencyKey !== 'string' || !WALLET_KEY_RE.test(idempotencyKey))) throw wBad('idempotencyKey must be 8 to 100 characters of letters, digits and _ . : -');
+    if (idempotencyKey === null && kind !== 'payment_record') throw wBad(`A ${kind} needs an idempotencyKey (the same key makes a retry safe).`);
+    const id = randomUUID(), actorId = actor.type === 'admin' ? actor.id : null;
+    let row;
+    try {
+      // ON CONFLICT on the key: a second insert with the same key (even at the same moment, in another transaction) waits for the first, then does nothing
+      row = (await q.query(`INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, order_reference, actor_type, actor_id, reason, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (idempotency_key) DO NOTHING RETURNING ${WALLET_COLUMNS}`, [id, userId, kind, amountPiastres, orderReference, actor.type, actorId, why, idempotencyKey])).rows[0];
+    } catch (e) {
+      if (e?.code === '23505') throw Object.assign(Error('A payment record for this order already exists.'), {status: 409});
+      throw e;
+    }
+    if (row) return toWallet(row);
+    const old = toWallet((await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE idempotency_key = $1`, [idempotencyKey])).rows[0]);
+    const same = old && old.userId === userId && old.kind === kind && old.amountPiastres === amountPiastres && old.orderReference === orderReference && old.actor.type === actor.type && old.actor.id === actorId && old.reason === why;
+    if (!same) throw Object.assign(Error('This idempotencyKey was already used for a different entry.'), {status: 409});
+    return {...old, replayed: true};
   },
   // newest first; `limit` is capped at 200
   async listForUser(q, userId, {limit = 50} = {}) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE user_id = $1 ORDER BY seq DESC LIMIT $2`, [userId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).rows.map(toWallet); },

@@ -24,6 +24,12 @@ CREATE TABLE wallet_ledger (
   actor_id          text,
   reason            text NOT NULL CHECK (char_length(btrim(reason)) >= 5 AND char_length(reason) <= 500),
   created_at        timestamptz NOT NULL DEFAULT now(),
+  -- A caller-chosen key that makes a retry or a double click safe: the same key is stored once (UNIQUE). Required for a credit,
+  -- a refund and an adjustment. A payment record has its own guard (one per order) and may leave the key empty.
+  idempotency_key   text,
+  CONSTRAINT wallet_ledger_idempotency_key_uniq UNIQUE (idempotency_key),
+  CONSTRAINT wallet_ledger_idempotency_required_chk CHECK (kind = 'payment_record' OR idempotency_key IS NOT NULL),
+  CONSTRAINT wallet_ledger_idempotency_format_chk CHECK (idempotency_key IS NULL OR idempotency_key ~ '^[A-Za-z0-9_.:-]{8,100}$'),
   CONSTRAINT wallet_ledger_sign_chk CHECK (
     (kind IN ('credit', 'payment_record') AND amount_piastres > 0) OR (kind = 'refund' AND amount_piastres < 0) OR kind = 'adjustment'),
   CONSTRAINT wallet_ledger_payment_order_chk CHECK (kind <> 'payment_record' OR order_reference IS NOT NULL),
