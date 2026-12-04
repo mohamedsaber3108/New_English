@@ -42,7 +42,28 @@ Not removed by deletion:
 
 When `ANALYTICS_RETENTION_DAYS`, `BACKUP_RETENTION_DAYS` or `AUDIT_RETENTION_DAYS` changes, edit the privacy page text (`client/src/Customer.jsx`, `policies.privacy`) in the same change, because the page states the numbers.
 
+## Consent purposes (SHC-4)
+
+One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and the "your choices" part of the privacy page.
+
+| Purpose | Default | What it covers |
+|---|---|---|
+| necessary | always on | theme, language, local progress and the consent choice itself, in the browser only |
+| analytics | off until allowed | anonymous usage events sent to this server only (`POST /api/events`, kept `ANALYTICS_RETENTION_DAYS`) |
+
+- The choice is stored in the browser (`usam.language.consent`) as `{v: 1, necessary: true, analytics, at}`. The older
+  values (`necessary`, `analytics`, or `{necessary, analytics}`) still read correctly. There is no server-side record.
+- Any code that sends analytics must check `hasConsent('analytics')` first. No stored choice means no. Today the client
+  sends no analytics events at all.
+- The learner can change the choice at any time on the privacy page.
+- Nothing leaves the site's own origin before a choice is made: no third-party request, no speech-service call
+  (`tests/e2e/consent.e2e.mjs`). The speech service only starts when the learner presses a voice button.
+
 ## Providers
+
+The learner-facing data-flow table on the privacy page comes from `PROVIDERS` in `client/src/consent.js`: when each provider
+runs, what is sent, what is not, what our own logs keep, and when it is off. Keep it and this table in step
+(`tests/consent.test.mjs` checks both name the same providers). The legal wording stays with the owner.
 
 | Provider | When | What is sent | Not sent |
 |---|---|---|---|

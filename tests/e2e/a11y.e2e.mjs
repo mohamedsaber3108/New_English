@@ -35,6 +35,7 @@ const PAGES = [
   ['groups', 'groups', 'ar', {title: 'المجموعات | USAM Language'}],
   ['contact', 'contact', 'ar', {title: 'تواصل معنا | USAM Language'}],
   ['account', 'account', 'ar', {title: 'حسابي | USAM Language'}],
+  ['privacy', 'privacy', 'ar', {selector: '.x-dataflow table'}], // SHC-4: consent choices and the data-flow table
   ['home', 'home-dashboard', 'en', {selector: '.page.dashboard'}],
   ['coach', 'coach', 'en', {selector: '.coach-layout'}],
   ['admin', 'admin-signin', 'ar', {title: 'التشغيل | USAM Language', selector: 'input[type=password]'}],
