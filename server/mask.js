@@ -49,9 +49,10 @@ export const latinDigits = s => normalise(s).text;
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,10}[A-Za-z]{2,24}(?![A-Za-z0-9-])/g;
 // Separators between digit groups, any number of them: any whitespace (also NBSP, thin and narrow no-break spaces,
 // newlines), any dash (hyphen, non-breaking hyphen, en and em dash, minus ...), and . / _ , ٫ ٬ ( ).
+// The Arabic comma ، (U+060C) and semicolon ؛ (U+061B) count too.
 // Also + * = (and × ÷), so a line such as 3*3=9, 7*7=49, 11*11=121 is masked as [NUMBER] by the masker itself; the
 // final check stays a backstop only.
-const SEP = '[\\s\\p{Pd}\\u2212._/,\\u066B\\u066C()+*=\\u00D7\\u00F7]';
+const SEP = '[\\s\\p{Pd}\\u2212._/,\\u060C\\u061B\\u066B\\u066C()+*=\\u00D7\\u00F7]';
 const DIGIT_RUN = new RegExp(`\\+?\\(?\\d(?:${SEP}*\\d)*`, 'gu');
 const LONG_RUN = 9; // digits: an unclassified run this long is masked anyway ([NUMBER]); shorter runs are prices, years, times
 
@@ -122,14 +123,14 @@ export function maskOrDrop(text, {mask = maskText} = {}) {
 }
 
 // For an AI call: every message content, and a message name when there is one, masked, or nothing is sent (throws).
-export function maskMessages(messages, opts) {
+export function maskMessages(messages) {
   if (!Array.isArray(messages)) throw new MaskError('not a message list');
   return messages.map(m => {
-    const r = maskOrDrop(m?.content, opts);
+    const r = maskOrDrop(m?.content);
     if (!r.ok) throw new MaskError('a message could not be masked: ' + r.reason);
     const out = {...m, content: r.text};
     if (m && m.name !== undefined) {
-      const nm = maskOrDrop(m.name, opts);
+      const nm = maskOrDrop(m.name);
       if (!nm.ok) throw new MaskError('a message name could not be masked: ' + nm.reason);
       out.name = nm.text;
     }
@@ -138,4 +139,4 @@ export function maskMessages(messages, opts) {
 }
 
 // For a log field: the masked text, or a fixed marker when it cannot be masked (the original never goes to the log).
-export const forLog = (text, opts) => { const r = maskOrDrop(text, opts); return r.ok ? r.text : '[dropped]'; };
+export const forLog = text => { const r = maskOrDrop(text); return r.ok ? r.text : '[dropped]'; };
