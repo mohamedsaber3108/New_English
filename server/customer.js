@@ -70,6 +70,9 @@ function active(user, language = 'English', plan = 'essential') { const e = user
 // Brute-force protection for auth endpoints (shared across instances when REDIS_URL is set):
 //   10 attempts / 15 min per IP, and 20 attempts / 15 min per target email (blocks distributed guessing).
 const authLimiter = createRateLimiter();
+// FEA-10: session report rate limit, its own key prefix; SESSION_REPORT_RATE_LIMIT counts only as a positive whole number.
+const REPORT_RATE = {prefix: 'session-report', limit: 60, windowMs: 10 * 60 * 1000};
+const reportLimit = () => /^\s*[1-9]\d*\s*$/.test(String(process.env.SESSION_REPORT_RATE_LIMIT ?? '')) ? Number(process.env.SESSION_REPORT_RATE_LIMIT) : REPORT_RATE.limit;
 const AUTH_WINDOW = 900000;
 // Delete-account limit window: its own setting, so the sign-in window above is never changed by it.
 const deleteWindowMs = () => Number(process.env.AUTH_DELETE_WINDOW_MS) > 0 ? Number(process.env.AUTH_DELETE_WINDOW_MS) : 900000;
@@ -191,13 +194,16 @@ export function customerRouter() {
   }));
   // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
   // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
-  router.get('/customer/learning/sessions/:id/report', (req, res, next) => sessionReportEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
+  // Every answer of this route is no-store, the 404s too. Rate limited per learner with its own key prefix.
+  router.get('/customer/learning/sessions/:id/report', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); return sessionReportEnabled() ? next() : res.status(404).json({error: 'Not found.'}); }, requireUser, (req, res) => send(res, async () => {
+    const rl = await authLimiter.consume(`${REPORT_RATE.prefix}:${req.customer.id}`, reportLimit(), REPORT_RATE.windowMs);
+    if (!rl.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((rl.retryAfterMs || 1000) / 1000)))); return res.status(429).json({error: 'Too many requests. Please wait a few minutes and try again.', errorAr: 'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'}); }
     const sid = String(req.params.id || '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) throw Object.assign(Error('Not found.'), {status: 404});
     const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
     const activity = await repo.learning.activityById(db, id, sid);
     if (!activity) throw Object.assign(Error('Not found.'), {status: 404});
-    const earlier = await repo.learning.activitiesBefore(db, id, activity.createdAt, 500);
+    const earlier = await repo.learning.activitiesBefore(db, id, activity.createdAt, activity.id, 500);
     const model = await learnerModel(db, repo, id, {now});
     const {due} = await repo.learning.cardCounts(db, id, now); // a count, the cards are not read
     const next = nextBestActivity(model, {due, settings: {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level}});

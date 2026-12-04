@@ -16,11 +16,13 @@ export const TEXT = deepFreeze({
   unscored: {en: 'This session had no score; it counts as practice.', ar: 'لم تُسجَّل نتيجة لهذه الجلسة، وتُحتسب تدريبًا.'},
   newWords: {en: 'New words', ar: 'كلمات جديدة'},
   noNewWords: {en: 'No new words in this session.', ar: 'لا توجد كلمات جديدة في هذه الجلسة.'},
-  newWordsScope: {en: 'New means not seen in your last 500 sessions or fewer.', ar: 'الكلمة الجديدة هي التي لم تظهر في آخر 500 جلسة لك أو أقل.'},
-  repeated: {en: 'Errors seen before', ar: 'أخطاء تكررت من قبل'},
-  noRepeated: {en: 'No repeated errors in this session.', ar: 'لا توجد أخطاء متكررة في هذه الجلسة.'},
+  newWordsScope: {en: 'New means the word did not appear in your earlier sessions (we compare up to your last 500).', ar: 'الكلمة الجديدة هي التي لم تظهر في جلساتك السابقة (نقارن بآخر 500 جلسة).'},
+  repeated: {en: 'Mistakes to keep working on', ar: 'أخطاء نواصل العمل عليها'},
+  noRepeated: {en: 'No mistakes from earlier sessions came up in this session.', ar: 'لم تظهر في هذه الجلسة أخطاء من جلسات سابقة.'},
   pronunciation: {en: 'Words to practise saying', ar: 'كلمات تتدرب على نطقها'},
   noPronunciation: {en: 'No pronunciation targets from this session.', ar: 'لا توجد أهداف للنطق من هذه الجلسة.'},
+  pronunciationMarked: {en: 'These words were marked for practice in this session.', ar: 'حُدِّدت هذه الكلمات للتدريب في هذه الجلسة.'},
+  pronunciationLow: {en: 'These words come from this session\'s pronunciation practice, which scored under 70%.', ar: 'هذه الكلمات من تدريب النطق في هذه الجلسة، وكانت نتيجته أقل من 70%.'},
   next: {en: 'Next session', ar: 'الجلسة القادمة'},
   skillNames: {
     listening: {en: 'Listening', ar: 'الاستماع'}, reading: {en: 'Reading', ar: 'القراءة'},
@@ -53,7 +55,11 @@ export const PRONUNCIATION_TARGET_BELOW = 70;
 // the evidence (alsoPractised).
 export const MIN_SKILL_WEIGHT = 0.5;
 export const MAX_TARGETS = 10;
-const cleanWord = w => String(w ?? '').trim().toLowerCase().slice(0, 40);
+// Words compare after normalising: NFKC, lower case, and for Arabic no short vowels (tashkeel) or tatweel, one form of
+// alef (أ إ آ ٱ -> ا) and ى -> ي, so the same word written two ways is not "new".
+const cleanWord = w => String(w ?? '').normalize('NFKC').trim().toLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').slice(0, 40);
+export {cleanWord};
 const patternsOf = a => [...new Set((Array.isArray(a?.metrics?.patterns) ? a.metrics.patterns : []).filter(p => PATTERNS.includes(p)))];
 
 // activity: the stored session (toActivity shape); earlier: the same learner's sessions before it, newest first;
@@ -79,7 +85,7 @@ export function buildSessionReport({activity, earlier = [], model = null, next =
     newWordsScope: TEXT.newWordsScope,
     ...(newWords.length ? {} : {newWords: TEXT.noNewWords}),
     ...(repeatedErrors.length ? {} : {repeatedErrors: TEXT.noRepeated}),
-    ...(pronunciationTargets.length ? {} : {pronunciation: TEXT.noPronunciation}),
+    ...(pronunciationTargets.length ? {pronunciationReasons: [...(own.length ? [TEXT.pronunciationMarked] : []), ...(weak.length ? [TEXT.pronunciationLow] : [])]} : {pronunciation: TEXT.noPronunciation}),
   };
   return {
     session: {id: activity.id, kind: activity.kind, kindName: TEXT.kindNames[activity.kind] || null, ref: activity.ref, title: activity.title, createdAt: activity.createdAt},

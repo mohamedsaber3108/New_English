@@ -7,6 +7,9 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
 import * as P from '../server/placement.js';
+import {auditMetaText} from '../client/src/auditText.js';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {getAssessment} from '../server/engine.js';
 import {buildModel} from '../server/learnermodel.js';
 import {learnerDay, createLearning} from '../server/learning.js';
@@ -122,6 +125,23 @@ console.log('-- the item-order seed counts every stored v2 attempt');
   } finally { await db.close(); }
 }
 
+console.log('-- the "other" note in the audit list');
+{
+  const note = P.overrideReasonFrom({reason: 'other', note: 'moved \u202Eclass\u202C <b>A2</b>\u200F\u061C\u0085\u2061\n'});
+  ok(note.note === 'moved class <b>A2</b>', `the note loses control and bidi-control characters on input (${JSON.stringify(note.note)})`);
+  const text = auditMetaText({reason: 'other', note: '<img src=x onerror=alert(1)>\u202Eevil', skill: null});
+  const html = renderToStaticMarkup(React.createElement('bdi', {className: 'ad-meta', dir: 'ltr'}, text));
+  ok(text === 'reason: other · note: <img src=x onerror=alert(1)> evil' && html.includes('&lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img') && !html.includes('\u202E'), 'the audit list shows the note as escaped plain text (no HTML, no bidi override), next to the reason');
+  const hidden = auditMetaText({reason: 'other', note: 'a\u061Cb\u0085c\u2060d\u206Fe'});
+  ok(hidden === 'reason: other · note: a b c d e', `the audit list also drops U+061C, C1 controls and U+2060-U+206F (${JSON.stringify(hidden)})`);
+  const long = auditMetaText({reason: 'other', note: 'x'.repeat(250)});
+  ok(long.endsWith('x'.repeat(200) + '...') && !auditMetaText({reason: 'other', note: 'x'.repeat(200)}).endsWith('...'), 'a value cut at 200 characters ends with "..."');
+  // no CSV export reads audit meta (the export datasets are learners and orders); the CSV cell guard covers formula starts
+  const {DATASETS, cell} = await import('../server/exports.js');
+  ok(Object.keys(DATASETS).join() === 'learners,orders' && ['=1+1', '+cmd', '-2', '@SUM(A1)'].every(v => cell(v).startsWith("'")) && cell(P.overrideReasonFrom({reason: 'other', note: '=HYPERLINK("x")'}).note).startsWith('"\'='), 'audit meta is not in any CSV export; the CSV cell guard neutralises = + - @ starts, also for a note');
+  ok(auditMetaText({reason: 'teacher-interview'}) === 'reason: teacher-interview' && auditMetaText({}) === '—' && auditMetaText({count: 3, x: {a: 1}}) === 'count: 3 · x: {"a":1}', 'other audit rows show as before');
+}
+
 console.log('-- time limits (WCAG 2.2.1)');
 {
   const items = P.placementStep({}).next;
@@ -199,6 +219,7 @@ async function apiSuite(label, extraEnv) {
     const lc = await register(lim.o, 'lim');
     const lt = [await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}})];
     ok(lt[0].status === 200 && lt[1].status === 200 && lt[2].status === 429, `${label}: rate limit: a signed-in learner has their own count, apart from the address (limit 2 for the test)`);
+    ok(P.limitFrom('9'.repeat(30), 30) === 30 && P.limitFrom('9'.repeat(400), 120) === 120 && P.limitFrom(String(Number.MAX_SAFE_INTEGER + 2), 30) === 30 && P.limitFrom('1000000', 30) === 1000000, 'a very large limit (past the safe integer range, or 400 digits that would round to Infinity) uses the default; a large safe one is kept');
     ok(['abc', '0', '-5', '2.5', '', ' ', undefined, '1e3'].every(v => P.limitFrom(v, 30) === 30) && P.limitFrom('5', 30) === 5 && P.limitFrom(' 12 ', 30) === 12, 'a rate limit from the environment counts only as a positive whole number; anything else uses the default');
     ok(P.RATE_LIMIT.limit === 30 && P.RATE_LIMIT.anonLimit === 120, 'defaults: 30 per learner and 120 per address (signed out) per 10 minutes');
     await stopServer(lim.child);
@@ -275,6 +296,16 @@ async function apiSuite(label, extraEnv) {
     ok((await call(on.o, `/api/admin/users/${nid}/placement-level`, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher-interview'}})).status === 409, `${label}: override: a learner with no placement result -> 409`);
     ok((await v2(on.o, c, {answers: {}})).status === 429, `${label}: an override does not reset the retake rule`);
     await stopServer(on.child);
+
+    // an expired step-up: the override is refused again once ADMIN_STEP_UP_MS has passed
+    const expSrv = await start({PLACEMENT_V2: 'true', ADMIN_STEP_UP_MS: '3000'});
+    const eLogin = (await call(expSrv.o, '/api/admin/auth/login', {method: 'POST', body: {email: ownerEmail, password: PW}})).cookie;
+    await call(expSrv.o, '/api/admin/auth/step-up', {method: 'POST', cookie: eLogin, body: {password: PW}});
+    const freshUp = await call(expSrv.o, '/api/admin/users/no-such-user/placement-level', {method: 'POST', cookie: eLogin, body: {level: 'B1', reason: 'teacher-interview'}});
+    await sleep(3300);
+    const stale = await call(expSrv.o, '/api/admin/users/no-such-user/placement-level', {method: 'POST', cookie: eLogin, body: {level: 'B1', reason: 'teacher-interview'}});
+    ok(freshUp.status === 404 && stale.status === 403 && stale.data.stepUp === true, `${label}: override: a fresh step-up passes (then 404 for an unknown learner); once it has expired -> 403 stepUp (${freshUp.status}, ${stale.status})`);
+    await stopServer(expSrv.child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}
     await sleep(300);
