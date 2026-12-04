@@ -51,6 +51,7 @@ export function LandingScreen({onAuthLost}) {
       {FIELDS.map(f => <label className="ad-field" key={f.key}><span>{f.label} (حتى {L[f.key]} حرفًا)</span>
         {f.rows > 1 ? <textarea rows={f.rows} maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/> : <input maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/>}</label>)}
       <h3>الأسئلة الشائعة</h3>
+      <p><small>سؤالا «هل فيه نسخة مجانية؟» و«كيف أسجل أو أدفع؟» ثابتان: يظهران دائمًا بعد أسئلتك، ولا يمكن حذفهما أو تعديلهما من هنا، لأنهما يوضحان أن نموذج التواصل لا يحصّل مالًا ومتى يظهر الدفع الإلكتروني. إن كتبت سؤالًا بنفس نصهما فيُستبدل بالنص الثابت.</small></p>
       {form.faqs.length === 0 && <p><small>بدون أسئلة هنا تبقى الأسئلة الأصلية.</small></p>}
       {form.faqs.map((x, i) => <fieldset className="ad-field" key={i}><legend>سؤال {i + 1}</legend>
         <label className="ad-field"><span>السؤال</span><input maxLength={L.faqQ} value={x.q} onChange={e => setFaq(i, 'q', e.target.value)}/></label>

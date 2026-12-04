@@ -21,8 +21,9 @@ const asciiDigits = s => s.replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x
 const text = (v, max, name) => {
   if (typeof v !== 'string') throw bad(`${name} must be text.`);
   // control characters out; bidi embedding/override/isolate controls (U+202A-202E, U+2066-2069) out, because they can make text
-  // read differently from what was checked. The plain direction marks U+200E and U+200F stay (Arabic text needs them).
-  const s = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\r\n/g, '\n').trim();
+  // read differently from what was checked. Zero-width characters U+200B, U+200C, U+2060 and U+FEFF go too, so a price
+  // split by one of them is still seen as a price. The plain direction marks U+200E and U+200F stay (Arabic text needs them).
+  const s = v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200b\u200c\u2060\ufeff]/g, '').replace(/\r\n/g, '\n').trim();
   if (s.length > max) throw bad(`${name} is too long (at most ${max} characters).`);
   if (/<[a-z!/?]/i.test(s)) throw bad(`${name} is plain text: no HTML.`);
   if (PRICE_RE.test(asciiDigits(s))) throw bad(`${name} has a price. Prices are not allowed in landing text: they live on the pricing page.`);
