@@ -127,3 +127,197 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   identity out of band), with a reason. The admin re-enrolls at next sign-in. The reset is audited.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
+
+## Module registry (ADM-8)
+
+- `server/modules.js` lists each console section, the permission that opens it and every admin route its screen
+  uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
+  carries the list as `modules`).
+- `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
+  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
+
+## CSV export (ADM-20)
+
+- The section **تصدير البيانات** downloads a CSV of learners or orders (`POST /api/admin/export/:dataset`,
+  `server/exports.js`). It needs its own permission `data.export` (owner and administrator by default; finance,
+  support and viewer do not have it) AND the dataset's read permission (`users.read` for learners, `orders.read` for
+  orders), a recent password re-entry and a reason. Others get 403.
+- Every download writes one audit row in the same transaction as the read: `data_exported` with the dataset, the
+  number of rows, the reason, the file name and the sha256 of the file. Refused tries write no export row.
+- Learners: id, name, email, status, email verified, created, English plan and expiry. No password, phone, token or MFA
+  data. Orders: reference, dates, learner id, plan, term, amount, currency, status, paid, expiry, refunded.
+- The file is UTF-8 with a BOM (Excel shows Arabic). A cell starting with `=`, `+`, `-`, `@`, tab or carriage return
+  gets a leading apostrophe, so a learner-typed value can never run as a spreadsheet formula.
+- One file holds up to 10,000 rows, newest first, so a larger dataset drops the oldest rows (the response says
+  `truncated`).
+- Every download uses up the password re-entry: the next download asks for the password again. At most 10 downloads per
+  administrator per hour (counted from the audit log), then 429 (`EXPORT_LIMIT_PER_HOUR` changes it).
+- **Exported files are outside the deletion promise and the retention periods** (docs/PRIVACY_RETENTION.md): delete
+  the file after use. Deleting a learner's account does not change a file already exported.
+
+## Landing page text (ADM-23)
+
+- The section **نصوص الصفحة الرئيسية** (`/api/admin/landing`, `server/landing.js`) edits the home page text: hero title
+  (two lines), subtitle, main button and up to 12 FAQ items. It needs `content.write` (owner and administrator by
+  default; finance, support and viewer do not have it).
+- **Draft, then publish.** Saving makes the next version number (a new draft replaces the old unpublished one) and
+  visitors do not see it. Publishing needs the password again (step-up), a reason, and the version number that was read,
+  so a save made in between gives 409 instead of publishing text nobody read. Two saves at once get two version numbers.
+- **Plain text only.** The server refuses anything that looks like an HTML tag, removes control characters, limits each
+  block (title 80, subtitle 300, button 40, question 150, answer 600 characters) and refuses unknown block names. The page
+  prints the text as text (React escapes it); nothing is inserted as HTML. It also removes the bidi embedding, override
+  and isolate controls (U+202A to U+202E and U+2066 to U+2069), which can make text read differently from what was
+  checked. It also removes the zero-width characters U+200B, U+200C, U+2060 and U+FEFF (before the price check, so a price
+  split by one of them is still refused). The plain direction marks U+200E and U+200F stay.
+- **No prices.** An amount next to جنيه, EGP or ج.م (Latin or Arabic-Indic digits, either order) is refused with the
+  message "Prices are not allowed in landing text: they live on the pricing page." Only digits next to a currency are
+  caught; an amount written in words is not.
+- **FAQ.** Each question may appear once: a repeat (same text after trimming, spaces and letter case) is refused. The page
+  uses the position in the list as the item key. The Pricing page FAQ and the Home FAQ read the same published list.
+- **Fixed billing items.** The two built-in answers «هل فيه نسخة مجانية؟» and «كيف أسجل أو أدفع؟» say that the contact form
+  charges nothing and where online payment appears. They are not in the console form and a published list cannot remove or
+  edit them: they are always shown after the published items, on Home, Pricing and the FAQ page. On Home and Pricing (4
+  items at most) the published items give way, never these two. A published question that repeats one of them is replaced
+  by the fixed item. The console help text says so. Their wording lives in `client/src/landingContent.js` (`BILLING_FAQS`).
+- **Visitors** get the published version from `GET /api/landing-content` (public, `Cache-Control: public, max-age=30`: a
+  restore or a switch back to the built-in text shows within 30 seconds; the failure answer is `no-store`. The route sits
+  under the global per-IP limit, `API_RATE_LIMIT_PER_MIN`, default 120 a minute, set in `server/index.js`. The page shows
+  its built-in text first and swaps when the answer arrives). A block that is
+  empty or missing keeps the built-in text, and so does the whole page when nothing is published or the read fails. A
+  failed read is logged as `landing content read failed` with the error code only.
+- **Way back.** Publishing keeps the previous published text in full. Two buttons, each needing the password again, a
+  reason and the version that was shown (409 if it changed), and each audited:
+  - **استرجاع النص المنشور السابق** (`POST /api/admin/landing/restore`): the previous text goes live under a new version
+    number; the text it replaces becomes the previous one, so a second click undoes the first.
+  - **العودة إلى النص الأصلي للصفحة** (`POST /api/admin/landing/builtin`): nothing is published, visitors see the page's
+    own text, and the text that was live is kept as the previous one (restore brings it back).
+  Neither touches an unpublished draft. The **نشر المسودة** button stays disabled while the form differs from the saved
+  draft (save first, then publish).
+- **Audit:** `landing_draft_saved`, `landing_published`, `landing_restored` and `landing_reverted_to_builtin` (who, versions,
+  blocks, reason, a hash of the text; not the text). The meta row `landing_content` keeps the draft, the published version,
+  the previous published version with its text, and the last 30 history lines (not their text).
+- The section sits in the "الإدارة والأمان" navigation group.
+- Not included: no second approver, no HTML or images, only one previous version is kept (not a full text history).
+
+## Win-back list and draft (ADM-19)
+
+- The section **استعادة المتعلمين** (`GET /api/admin/winback`, `users.read`) lists learners to win back. **Sending is
+  OFF**: there is no send route and the screen has no send button. Nothing here contacts anyone.
+- Who (`server/winback.js`, `repo.winbackCandidates`): last learning activity 60-90 Cairo days ago (legacy imports left
+  out), learning activity on at least 2 different days in total (the last active day counts as one; this is the
+  "confirmed activity"), email verified, learning reminders on (`preferences.learning`, on by default), **an explicit
+  yes to the account choice «العروض والأخبار»** (`preferences.marketing` is true; it is off by default, and a missing
+  value is not a yes), account active. A learner who turned reminders off, or has not said yes to offers and news, is
+  left out; they are counted together as "opted out" (one number). Deleted accounts have no row, so they never
+  appear. Default taken, owner may change: the 60-90 day window and 2 active days. One condition (`CONTACT_OK` in
+  `repo.js`) decides this for the list and for every count, so they always agree.
+- **Each read of the list is audited**: one `winback_list_viewed` row per `GET /api/admin/winback` with the admin id and
+  role, the eligible count as the viewer saw it (null when it was hidden as "<5"), the list length and whether the
+  list was cut. No learner id or other personal data is in the row.
+- All counts (eligible, holdout, contactable, opted out) come from SQL `COUNT` over every candidate; the list on the
+  screen shows the first 500 and says so when there are more.
+- Holdout: a stable 10% by a hash of the learner id is marked as a comparison group that would get no message. The
+  database counts it with the same hash (`sha256`, first 16 bits, mod 100) as `winback.js`.
+- **A future send PR must re-check every rule at send time** for each learner (still idle, email still verified,
+  reminders still on, the offers-and-news choice still a yes, account still active and not deleted, not in the holdout)
+  and send only the approved draft whose hash it re-reads under the draft row lock. This list is a planning snapshot,
+  not a send list.
+- Learners are shown by opaque id, last active day and activity count only. Counts of 1-4 show "<5"; a group under 5
+  shows no list, and when the holdout or the contactable group is 1-4 both are hidden with the per-row flag.
+- Draft: one plain text of 20-1000 characters. Saving needs `users.write` and a reason. Approving needs
+  `users.write`, a recent password re-entry, a reason, the version and the text hash that were read (else 409), and a
+  different administrator from the one who last edited it. Saving and approving both lock the draft row
+  (`SELECT ... FOR UPDATE`), so two saves or a save and an approval never interleave. Editing clears the approval. Both are audited
+  (`winback_draft_saved`, `winback_draft_approved`) with the version, length and a hash, not the text. The draft lives in
+  the `meta` table (`winback_draft`), so there is no migration.
+## Quick search (ADM-18)
+
+- **Ctrl+K** (Windows, Linux) or **Cmd+K** (macOS), or the button **بحث سريع**, opens a search dialog. It works on an
+  Arabic keyboard too (the physical K key).
+- It lists the sections this role can open (the same list as the navigation) and common actions that open a section:
+  find a learner, activate a manual payment, record a refund, open tickets, new leads, the live-AI switch, verify the
+  audit log, add an administrator, review approvals. An action that needs a write permission (`orders.write`,
+  `ai.write`, `admins.write`) is shown only to a role that has it. Nothing is shown for a forbidden section.
+- Search ignores diacritics and tatweel and treats أ/إ/آ/ا, ى/ي and ة/ه as the same letter; English words work too.
+- Arrow keys move, Enter opens, Esc closes and puts focus back where it was. `client/src/palette.js` (rules) and
+  `client/src/AdminPalette.jsx` (the dialog); no new package.
+
+- The console takes Ctrl+K (Cmd+K on macOS) from the browser while it is open: in some browsers that key normally
+  focuses the address or search bar. It is not taken while the password or reason dialog is open. On macOS only Cmd+K
+  opens it (Ctrl+K stays a text-editing key); elsewhere only Ctrl+K. The page behind is inert while it is open.
+
+## Inbox and alert rules (ADM-16)
+
+- The section **التنبيهات** (`GET /api/admin/notifications`, `dashboard.read`) is an in-app inbox. Nothing is sent
+  by email, WhatsApp or any other outside channel.
+- Rules live in `server/alerts.js` (`ALERT_RULES`). Each says what it watches, when it fires, the impact and the
+  section where it is handled. Opening the inbox checks every rule: a rule whose condition holds raises (or refreshes)
+  its notification, one that clears resolves it. A rule that comes back later is a new occurrence (open again).
+
+| Rule | Fires when | Section (who sees it) |
+|---|---|---|
+| `backup` | no backup report, the last attempt failed, or the last good backup is older than 26 h | overview (`dashboard.read`) |
+| `config` | one or more server configuration warnings | overview (`dashboard.read`) |
+| `ai_off` | the live-AI switch is off | AI usage (`dashboard.read`) |
+| `approvals` | a two-person approval is pending (not expired) | approvals (`orders.write` or `admins.write`) |
+| `orders_waiting` | an order has waited for contact more than 48 h | orders (`orders.read`) |
+| `tickets_waiting` | a support ticket is open more than 48 h | support (`support.read`) |
+
+- Titles and details are fixed text plus a count: never a name, email, phone, order reference or message.
+- **تمت المتابعة** (acknowledge, `POST .../:id/ack`) and **أجّل** (snooze 1, 4, 24 or 72 h, `POST .../:id/snooze`)
+  need a reason and are audited (`notification_acknowledged`, `notification_snoozed`). Seeing an alert is not enough
+  to act on it: acting needs the write permission of what it is about (`actPerm`): `admins.write` for backup and
+  config, `ai.write` for ai_off, `orders.write` for waiting orders, `support.write` for old tickets, and for approvals
+  the same as the approvals screen (`orders.write` or `admins.write`). Others get 403 and see no buttons.
+- The approvals count follows the kinds a role can decide (refunds: `orders.write`; administrator changes:
+  `admins.write`), as the approvals screen does; a role with none of them pending sees no approvals alert.
+- Opening the inbox evaluates every rule in one transaction behind an advisory lock (`pg_advisory_xact_lock`, with
+  `SET LOCAL lock_timeout = '5s'`), so two consoles or instances opening it at once never interleave a raise with a
+  resolve. The backup file and config findings are read before the lock is taken.
+- The stored approvals count is the global one, so it is never sent: an open approvals alert carries the role's own
+  count, a resolved one `count: null`.
+- Only the owner can acknowledge or snooze the backup and config alerts (they need `admins.write`).
+- The migration runner records migrations by file name, not by the highest number, so `008_price_book.sql` still
+  applies if `009_admin_notifications.sql` is already live.
+- Table `admin_notifications` (migration `009_admin_notifications.sql`, rollback in `migrations-down/`: roll the app
+  back first; the audit log keeps every acknowledge and snooze).
+
+## Overview KPIs (ADM-10)
+
+- The overview card **المؤشرات اليومية** (`GET /api/admin/kpis`, `dashboard.read`) shows new learners, active learners,
+  paid orders and recorded revenue per Cairo day for the last 14 days, each with its definition, source, period and
+  last update, as a chart and a table with the same numbers.
+- The figures count surviving accounts only. Deleting an account removes its `users`, `orders` and
+  `learning_activities` rows, so earlier days can go down afterwards.
+- They are not a finance ledger. For money, use the payment provider's records and the audit log
+  (`order_manually_activated`, `order_refund_recorded`).
+
+## Settings and feature flags (ADM-7)
+
+- Section **الإعدادات والمفاتيح** (`admins.read`: owner and admin, `GET /api/admin/settings`) shows every flag that code
+  reads today, read-only. It never shows a secret value. Each value is coloured by risk (for example
+  `ADMIN_REQUIRE_MFA=true` is the safe one), with its meaning in Arabic.
+- The env values come from the environment of the instance that answered the request; with several instances they can
+  differ per instance.
+- The screen lists flags; it never writes one.
+- Audit rows and a revert exist only for the AI switch (`ai_live_off`, ADM-13), on the AI usage screen.
+- Nothing else on this screen can be changed, so there is nothing here to audit or revert.
+- Server environment, never switchable from the console (change the environment and restart): `ACCESS_ENFORCEMENT`,
+  `REQUIRE_VERIFIED_EMAIL`, `ADMIN_REQUIRE_MFA`, `ADMIN_LEGACY_TOKEN`. These guard access, sign-in and paid content, so
+  one administrator must not be able to turn them off.
+- Runtime (database, `meta` table): `ai_live_off`. It is changed on the AI usage screen (ADM-13: step-up, reason,
+  audit, and turning it back on is the revert).
+- A new flag is listed here only when code reads it. No flag store table and no secret field exist until a real
+  runtime flag or secret needs them.
+
+## AI usage and the live-AI switch (ADM-13)
+
+- Section **استخدام الذكاء الاصطناعي** (`dashboard.read`): cost per learner per day (ids only), the daily cap per
+  plan (`AI_DAILY_CAP_ESSENTIAL`, `AI_DAILY_CAP_PLUS`), and learners at 80% or more of today's cap. Cost shows "—"
+  until `AI_PRICE_IN_PER_1K_MICRO` / `AI_PRICE_OUT_PER_1K_MICRO` are set. A failed load shows the error.
+- Kill switch: `POST /api/admin/ai/live` with `{off: true|false, reason}`. Needs the `ai.write` permission (owner and
+  admin roles), a fresh password (step-up) and a reason. Audited as `ai_live_turned_off` / `ai_live_turned_on`.
+- While off, the coach answers 503 with a pause message (English and Arabic) and scenes continue in guided mode; no
+  request reaches the provider. The state is stored in the database (`meta.ai_live_off`), so every instance follows it
+  within about 3 seconds. If the database cannot be read, live AI counts as off.
+- Turn it back on from the same screen. No restart or deploy is needed.

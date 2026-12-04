@@ -1,6 +1,8 @@
+import {SOURCES} from './sources.js';
+
 // Production configuration check. Run at startup; each finding is logged once and shown to administrators in the
 // operations overview. Never includes secret values. Fatal findings stop the process (unsafe to serve).
-export function checkConfig(env = process.env) {
+export function checkConfig(env = process.env, sources = SOURCES) {
   const prod = env.NODE_ENV === 'production';
   const out = [];
   const add = (level, key, message) => out.push({level, key, message});
@@ -20,5 +22,8 @@ export function checkConfig(env = process.env) {
   if (env.REQUIRE_VERIFIED_EMAIL === 'true' && !(env.RESEND_API_KEY && env.EMAIL_FROM)) add('warn', 'RESEND_API_KEY', 'REQUIRE_VERIFIED_EMAIL=true but email delivery is not configured: learners cannot verify their email and therefore cannot pay.');
   const paymob = ['PAYMOB_SECRET_KEY', 'PAYMOB_PUBLIC_KEY', 'PAYMOB_INTEGRATION_IDS', 'PAYMOB_HMAC_SECRET'].filter(k => env[k]);
   if (paymob.length && paymob.length < 4) add('warn', 'PAYMOB', 'Paymob is partially configured; online checkout stays disabled until all four PAYMOB_* values are set.');
+  // FEA-8: the FSRS credit shows only for a registry row that is in use, so turning FSRS on needs that row updated.
+  const fsrsRow = sources.find(s => s.id === 'fsrs-6');
+  if (env.SCHEDULER === 'fsrs' && fsrsRow?.status !== 'in use') add('warn', 'SCHEDULER', `SCHEDULER=fsrs but the fsrs-6 row in server/sources.js says "${fsrsRow?.status}": set it to "in use" (and rebuild the credits) so the MIT credit for FSRS is shown.`);
   return out;
 }

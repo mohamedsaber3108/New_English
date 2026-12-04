@@ -114,7 +114,7 @@ try {
   const srv = app.listen(0, '127.0.0.1'); await new Promise(r => srv.once('listening', r));
   try {
     const b = `http://127.0.0.1:${srv.address().port}`, cookie = `usam_admin=${token}`;
-    const reads = ['/api/admin/overview', '/api/admin/users', '/api/admin/users/u1', '/api/admin/orders', '/api/admin/support', '/api/admin/leads', '/api/admin/audit', '/api/admin/audit/verify', '/api/admin/ai-usage', '/api/admin/admins', '/api/admin/approvals'];
+    const reads = ['/api/admin/overview', '/api/admin/users', '/api/admin/users/u1', '/api/admin/orders', '/api/admin/support', '/api/admin/leads', '/api/admin/audit', '/api/admin/audit/verify', '/api/admin/ai-usage', '/api/admin/admins', '/api/admin/approvals', '/api/admin/settings', '/api/admin/kpis'];
     const rs = await Promise.all(reads.map(p => call(b, 'GET', p, {cookie})));
     const numbers = d => JSON.stringify(d).match(/"\w+":\s*\d/g) || [];
     const bad = rs.map((r, i) => [reads[i], r]).filter(([, r]) => !(r.status >= 500 && typeof r.data.error === 'string' && r.data.error.length > 0 && numbers(r.data).length === 0));
