@@ -380,6 +380,9 @@ export const learning = {
   async totalXp(q, userId) { return Number((await q.query('SELECT COALESCE(sum(xp), 0) AS n FROM learning_activities WHERE user_id = $1', [userId])).rows[0].n); },
   async activeDays(q, userId) { return (await q.query("SELECT DISTINCT day FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY day DESC LIMIT 400", [userId])).rows.map(r => r.day); },
   async lastActivityAt(q, userId) { return (await q.query("SELECT max(created_at) AS t FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy'", [userId])).rows[0].t; },
+  // FEA-10: one session of one learner (null when it is not theirs), and their sessions before it (newest first).
+  async activityById(q, userId, id) { return toActivity((await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND id = $2 AND kind <> 'legacy'", [userId, id])).rows[0]) || null; },
+  async activitiesBefore(q, userId, createdAt, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' AND created_at < $2 ORDER BY created_at DESC, id LIMIT $3", [userId, createdAt, limit])).rows.map(toActivity); },
   async recentActivities(q, userId, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY created_at DESC, id LIMIT $2", [userId, limit])).rows.map(toActivity); },
   async history(q, userId, {page: p, pageSize} = {}) {
     const pg = page(p, pageSize);
