@@ -46,6 +46,8 @@ the owner records an approval its note must say "owner approval pending". The te
 | font-ibm-plex-sans-arabic | IBM Plex Sans Arabic | OFL-1.1 | B | in use | `node_modules/@fontsource/ibm-plex-sans-arabic/LICENSE` |
 | font-manrope | Manrope | OFL-1.1 | B | not used | `node_modules/@fontsource/manrope/LICENSE` |
 | icons-lucide | Lucide icons | ISC (parts MIT, Feather) | B | in use | `node_modules/lucide-react/LICENSE` |
+| cefr-descriptors | USAM CEFR can-do descriptors (`server/content/cefr-descriptors.js`) | unconfirmed (written by us; owner confirmation pending) | A (intent, unconfirmed) | not used | unconfirmed |
+| coe-cefr-descriptors | CEFR (Council of Europe, 2001; Companion Volume 2020) descriptors, reference only | unconfirmed | C | not used | unconfirmed |
 | staff-content | content entered in the console (curriculum, landing CMS) | unconfirmed | A (intent, unconfirmed) | in use | unconfirmed |
 | ai-replies | AI coach and live scene replies (OpenAI) | unconfirmed | C | runtime | unconfirmed |
 | browser-speech | browser speech voices | unconfirmed | C | runtime | unconfirmed |
@@ -60,6 +62,8 @@ finding.
   confirm nothing was copied from a third party.
 - usam-site-copy: same as above.
 - usam-language-mark: no origin recorded for the SVG mark and the old wordmark.
+- cefr-descriptors: written by us for this platform; the owner should confirm the wording shares nothing with the Council of Europe descriptors before use. Until then `loadDescriptors()` refuses to load them (docs/CEFR.md).
+- coe-cefr-descriptors: the framework is the CEFR (Council of Europe, 2001; Companion Volume 2020). The skill areas online interaction, mediation and strategies come from the 2020 Companion Volume. Its terms for the descriptor text are not recorded here. The USAM descriptors are written in our own wording and follow the level names and skill areas; the owner should confirm. If the owner confirms the terms, a tier B row with attribution could allow quoting.
 - staff-content: depends on what staff enter. A per-row source link for console content is not built yet (see below).
 - ai-replies: tier C, runtime, owner approval pending. The provider terms are not in the repo. Shown to one learner, not stored. Saving AI output as lesson content needs an approved tier C row first.
 - browser-speech: tier C, runtime, owner approval pending. Set by the learner's browser and operating system.

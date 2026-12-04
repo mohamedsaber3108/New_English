@@ -21,7 +21,7 @@ at-sign `＠` and the small `﹫` become `@`, fullwidth letters become ASCII, an
 
 Between digit groups, any number of separators is allowed: any whitespace (also NBSP U+00A0, thin space U+2009,
 narrow no-break space U+202F, tabs and newlines), any dash (hyphen, non-breaking hyphen, en and em dash, minus sign),
-`.` `/` `_` `,` `٫` `٬` `(` `)`, and `+` `*` `=` `×` `÷` (so a maths line such as `3*3=9, 7*7=49, 11*11=121` is
+`.` `/` `_` `,` `،` `؛` `٫` `٬` `(` `)`, and `+` `*` `=` `×` `÷` (so a maths line such as `3*3=9, 7*7=49, 11*11=121` is
 masked as `[NUMBER]` instead of being dropped by the final check, which stays a backstop). Examples: `(010) 1234-5678`, `٠١٠ ١٢٣٤ ٥٦٧٨`, `010‏1234‏5678` (with RLMs).
 
 Shorter numbers stay: prices, years, clock times, lesson and room numbers, as long as words stand between them. A
@@ -61,7 +61,7 @@ may hold learner text go through `forLog()`.
 **When it is wired into `ai.js`, every message field must be masked**, not only `content` and `name`. Today
 `maskMessages()` copies any other field (for example `tool_calls` arguments) unchanged, and array `content` (parts)
 throws, which is safe. Before any such field is sent, either mask each text value in it or strip the field. The
-injectable `mask` option of `maskOrDrop()` is for tests only and must not be passed at the call sites.
+injectable `mask` option exists on `maskOrDrop()` only, for tests; `maskMessages()` and `forLog()` take no options.
 
 ## Limits
 

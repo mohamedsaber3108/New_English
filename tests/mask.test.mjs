@@ -34,6 +34,7 @@ const sepCases = [
   ['en dash', '010\u20131234\u20135678'], ['em dash', '010\u20141234\u20145678'], ['minus sign', '010\u22121234\u22125678'], ['non-breaking hyphen', '010\u20111234\u20115678'],
   ['RLM between digits', '010\u200F1234\u200F5678'], ['LRM between digits', '0\u200E1\u200E0\u200E12345678'], ['ALM U+061C', '010\u061C1234\u061C5678'], ['zero-width joiner', '0101\u200D2345678'],
   ['fullwidth digits', fw('01012345678')], ['fullwidth with spaces', fw('010 1234 5678')],
+  ['Arabic comma ،', '010\u060C1234\u060C5678'], ['Arabic semicolon ؛', '010\u061B1234\u061B5678'], ['Arabic comma with spaces', '010 \u060C 1234 \u060C 5678'],
   ['slash', '010/1234/5678'], ['underscore', '010_1234_5678'], ['comma', '010,1234,5678'], ['Arabic decimal separator ٫', '010\u066B1234\u066B5678'], ['Arabic thousands separator ٬', '010\u066C1234\u066C5678'],
   ['three or more spaces', '010   1234     5678'], ['a newline between groups', '010\n1234\n5678'], ['a CRLF and a tab', '010\r\n1234\t5678'], ['mixed separators', '(010) \u2013 1234 / 5678'],
 ];
@@ -134,7 +135,11 @@ let threw = null; try { maskMessages([{role: 'user', content: 'hi'}, {role: 'use
 ok(threw instanceof MaskError && threw.kind === 'mask_failed', 'one message that cannot be masked: the whole call throws (no mask, no send)');
 threw = null; try { maskMessages('hi'); } catch (e) { threw = e; }
 ok(threw instanceof MaskError, 'not a message list: throws');
-ok(forLog('reach me on 01012345678') === 'reach me on [PHONE]' && forLog(null) === '[dropped]' && forLog('a@b.co', {mask: () => { throw new Error('x'); }}) === '[dropped]', 'forLog gives the masked text, or a fixed marker; never the original');
+ok(forLog('reach me on 01012345678') === 'reach me on [PHONE]' && forLog(null) === '[dropped]', 'forLog gives the masked text, or a fixed marker; never the original');
+// the test-only `mask` option lives on maskOrDrop only: the two call-site helpers take no options and ignore one
+const noop = {mask: t => ({text: t, found: {}})};
+ok(maskMessages.length === 1 && forLog.length === 1, 'maskMessages(messages) and forLog(text) take no options');
+ok(forLog('mail a@b.co', noop) === 'mail [EMAIL]' && maskMessages([{role: 'user', content: 'mail a@b.co'}], noop)[0].content === 'mail [EMAIL]', 'an injected mask passed to them is ignored: the real masker runs');
 
 if (failures) { console.error(`\nmask tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nmask tests passed.');
