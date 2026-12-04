@@ -12,8 +12,7 @@ const clientFiles = (await readdir(src)).filter(f => /\.(jsx?|css|html)$/.test(f
 const all = Object.fromEntries(await Promise.all(clientFiles.map(async f => [f, await read(f)])));
 all['index.html'] = await readFile(new URL('../client/index.html', import.meta.url), 'utf8');
 
-// sources.js (SHC-5 registry) names every content file, including the kept wordmark, but loads none of them
-const stale = Object.entries(all).filter(([f, t]) => f !== 'sources.js' && t.includes('usam-wordmark.png')).map(([f]) => f);
+const stale = Object.entries(all).filter(([, t]) => t.includes('usam-wordmark.png')).map(([f]) => f);
 ok(stale.length === 0, `no client file references usam-wordmark.png${stale.length ? ' - still in: ' + stale.join(', ') : ''}`);
 const rawImgs = Object.entries(all).filter(([f]) => f.endsWith('.jsx') && f !== 'Logo.jsx').flatMap(([f, t]) => [...t.matchAll(/<img[^>]*src=["'{][^>]*\/brand\/usam-[^>]*>/g)].map(() => f));
 ok(rawImgs.length === 0, `the USAM logo is only rendered through <Logo>${rawImgs.length ? ' - raw <img> in ' + rawImgs.join(', ') : ''}`);

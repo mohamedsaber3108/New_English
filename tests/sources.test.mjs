@@ -1,14 +1,15 @@
-// SHC-5 / SEC-9: the source and licence registry (client/src/sources.js) covers every content file, tier C is not used
-// without an approval note, docs/SOURCES.md lists every row, and the about page builds its attribution block from it.
+// SHC-5 / SEC-9: the source and licence registry (server/sources.js) covers every content file, tier C is not used
+// without an approval note, attribution text carries each package's own copyright line, docs/SOURCES.md lists every row,
+// and the browser gets only client/src/attributions.js (id, name, attribution), equal to the registry's attributions().
 import {readFile, readdir, access} from 'node:fs/promises';
-import {join, relative} from 'node:path';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {SOURCES, TIERS, attributions} from '../client/src/sources.js';
+import {SOURCES, TIERS, APPROVAL_PENDING, attributions} from '../server/sources.js';
+import {ATTRIBUTIONS} from '../client/src/attributions.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const rel = p => relative(ROOT, p).split('\\').join('/');
 const exists = async p => { try { await access(join(ROOT, p)); return true; } catch { return false; } };
 
 // ---- the rows themselves ----
@@ -16,15 +17,34 @@ const FIELDS = ['id', 'name', 'kind', 'licence', 'tier', 'commercial', 'redistri
 const STATUS = ['in use', 'runtime', 'planned', 'not used'];
 ok(SOURCES.length >= 10, `the registry has rows (${SOURCES.length})`);
 ok(new Set(SOURCES.map(s => s.id)).size === SOURCES.length, 'row ids are unique');
-const missing = SOURCES.filter(s => !FIELDS.every(f => typeof s[f] === 'string' && s[f].trim()) || !Array.isArray(s.files) || !Array.isArray(s.packages) || typeof s.attribution !== 'string' || typeof s.approval !== 'string');
+const missing = SOURCES.filter(s => !FIELDS.every(f => typeof s[f] === 'string' && s[f].trim()) || !Array.isArray(s.files) || !Array.isArray(s.packages) || ['attribution', 'approval', 'note', 'tierNote'].some(f => typeof s[f] !== 'string'));
 ok(missing.length === 0, `every row has every field (${missing.map(s => s.id).join(', ') || 'all complete'})`);
 ok(SOURCES.every(s => s.tier in TIERS), 'every tier is A, B or C');
 ok(SOURCES.every(s => STATUS.includes(s.status)), 'every status is in use, runtime, planned or not used');
 ok(SOURCES.every(s => /^\d{4}-\d{2}-\d{2}$/.test(s.lastVerified)), 'every row has a last-checked date');
 const cNoApproval = SOURCES.filter(s => s.tier === 'C' && s.status === 'in use' && !s.approval.trim());
 ok(cNoApproval.length === 0, `no tier C source is in use without an approval note (${cNoApproval.map(s => s.id).join(', ') || 'none'})`);
+// default taken, owner may change: runtime tier C rows skip the approval check but must say the approval is pending
+const runtimeC = SOURCES.filter(s => s.tier === 'C' && s.status === 'runtime');
+const runtimeNoNote = runtimeC.filter(s => !s.approval.trim() && s.note !== APPROVAL_PENDING);
+ok(runtimeC.length >= 2 && runtimeNoNote.length === 0, `every tier C runtime row without an approval says "${APPROVAL_PENDING}" (${runtimeC.map(s => s.id).join(', ')}; missing: ${runtimeNoNote.map(s => s.id).join(', ') || 'none'})`);
 const bNoAttr = SOURCES.filter(s => s.tier === 'B' && !s.attribution.trim());
 ok(bNoAttr.length === 0, `every tier B row has attribution text (${bNoAttr.map(s => s.id).join(', ') || 'all have it'})`);
+// the attribution text carries the copyright line of the package's own LICENSE file (the first Copyright statement,
+// up to the per-file list that some font licences add after it)
+const copyrightLine = text => { const l = text.split('\n').find(x => /^Copyright/.test(x.trim())); return l ? l.trim().split(/ \S+\.(?:ttf|otf)(?:\[[^\]]*\])?\.?\S*:/)[0].trim() : null; };
+const attrCheck = [];
+for (const s of SOURCES.filter(r => r.packages.length)) {
+  const lic = await readFile(join(ROOT, 'node_modules', s.packages[0], 'LICENSE'), 'utf8').catch(() => null);
+  const line = lic && copyrightLine(lic);
+  if (!line || !s.attribution.includes(line)) attrCheck.push(`${s.id} (${line || 'no LICENSE copyright line'})`);
+  if (s.verified !== `node_modules/${s.packages[0]}/LICENSE`) attrCheck.push(`${s.id} verified should be its LICENSE file`);
+}
+ok(attrCheck.length === 0, `each package row's attribution contains the copyright line of its own LICENSE, and points at that file (${attrCheck.join('; ') || 'all match'})`);
+ok(copyrightLine('Copyright 2019 IBM Corp. All rights reserved. IBMPlexSans-Italic[wdth,wght].ttf: Copyright 2019 IBM Corp.') === 'Copyright 2019 IBM Corp. All rights reserved.', 'the copyright-line reader stops before the per-file list');
+// rows whose origin is not confirmed keep their tier only as the recorded intent
+const uncA = SOURCES.filter(s => s.verified === 'unconfirmed' && s.tier === 'A');
+ok(uncA.every(s => s.tierNote === 'intent, unconfirmed') && SOURCES.filter(s => s.tierNote).every(s => s.verified === 'unconfirmed'), `tier A rows of unconfirmed origin are marked "intent, unconfirmed" (${uncA.map(s => s.id).join(', ')})`);
 // a licence the repo confirms names the confirming file, and that file exists; otherwise both say unconfirmed
 const badVerify = [];
 for (const s of SOURCES) {
@@ -61,7 +81,7 @@ const pkgRows = new Set(SOURCES.flatMap(s => s.packages));
 ok(contentPkgs.every(d => pkgRows.has(d)), `every font and icon package has a row (missing: ${contentPkgs.filter(d => !pkgRows.has(d)).join(', ') || 'none'})`);
 ok([...pkgRows].every(d => deps.includes(d)), 'every package a row names is a dependency');
 // a package row with status "in use" must really be imported somewhere; "not used" must not be
-const src = (await Promise.all(files.filter(f => /\.(jsx?|css)$/.test(f) && f !== 'client/src/sources.js').map(f => readFile(join(ROOT, f), 'utf8')))).join('\n');
+const src = (await Promise.all(files.filter(f => /\.(jsx?|css)$/.test(f) && f !== 'server/sources.js').map(f => readFile(join(ROOT, f), 'utf8')))).join('\n');
 const importedPkg = name => new RegExp(`['"]${name.replace(/[/.]/g, m => '\\' + m)}[/'"]`).test(src);
 const wrongUse = SOURCES.filter(s => s.packages.length && (s.status === 'in use') !== s.packages.every(importedPkg));
 ok(wrongUse.length === 0, `package rows say "in use" only when the package is imported (${wrongUse.map(s => s.id).join(', ') || 'all match'})`);
@@ -76,13 +96,26 @@ const unc = doc.slice(doc.indexOf('## Unconfirmed'), doc.indexOf('## What the te
 ok(SOURCES.every(s => doc.includes('| ' + s.id + ' |')), 'docs/SOURCES.md has a table row for every registry row');
 const uncIds = SOURCES.filter(s => s.verified === 'unconfirmed').map(s => s.id);
 ok(uncIds.every(id => unc.includes('- ' + id + ':')), `docs/SOURCES.md lists every unconfirmed row under "Unconfirmed" (${uncIds.length})`);
+ok(runtimeC.every(s => unc.includes('- ' + s.id + ':') && unc.slice(unc.indexOf('- ' + s.id + ':')).split('\n')[0].includes(APPROVAL_PENDING)), 'docs/SOURCES.md lists the tier C runtime rows under "needs the owner" with "owner approval pending"');
+ok(/Default taken, owner may change/.test(doc) && /runtime[^.]*exempt/i.test(doc) && /by file name/.test(doc), 'docs/SOURCES.md states the runtime exemption (default taken) and that detection is by file name');
+ok(!/\/home\//.test(JSON.stringify(ATTRIBUTIONS)) && !/\/home\//.test(doc), 'no absolute home path in what ships or in the doc');
 const marketing = await readFile(join(ROOT, 'client/src/Marketing.jsx'), 'utf8');
 const attr = await readFile(join(ROOT, 'client/src/Attribution.jsx'), 'utf8');
 ok(/function About\(\)\{[^]*?<Attribution\/>/.test(marketing), 'the about page renders the attribution block');
-ok(/attributions\(\)/.test(attr) && /s\.attribution/.test(attr), 'the attribution block is built from the registry');
+ok(/ATTRIBUTIONS\.map/.test(attr) && /import \{ATTRIBUTIONS\}/.test(attr) && attr.includes('./attributions.js'), 'the attribution block renders client/src/attributions.js');
+ok(!/ونلتزم بشروط تراخيصها/.test(attr), 'the about page makes no compliance promise (lists the notices only)');
+// what ships to the browser equals the registry's public part, and nothing more
 const shown = attributions();
-ok(shown.length >= 4 && shown.every(s => s.tier !== 'C'), `the block lists the attributions of shipped sources (${shown.map(s => s.id).join(', ')})`);
-ok(!shown.some(s => s.status === 'not used' || s.status === 'planned'), 'unused and planned sources are not shown');
+ok(JSON.stringify(ATTRIBUTIONS) === JSON.stringify(shown), `client/src/attributions.js equals the registry's attributions() (${ATTRIBUTIONS.length} vs ${shown.length}: ${shown.map(s => s.id).join(', ')})`);
+ok(ATTRIBUTIONS.every(a => Object.keys(a).join(',') === 'id,name,attribution'), 'each shipped row has only id, name and attribution');
+const shownIds = new Set(shown.map(s => s.id));
+ok(SOURCES.filter(s => shownIds.has(s.id)).every(s => s.tier !== 'C' && s.status !== 'not used' && s.status !== 'planned'), 'unused, planned and tier C sources are not shown');
+// the client never imports the full registry
+const clientSrc = files.filter(f => f.startsWith('client/') && /\.(jsx?|mjs)$/.test(f));
+const importsRegistry = [];
+for (const f of clientSrc) if (/(import|import\()\s*[^;]*?['"][^'"]*\/sources(\.js)?['"]/.test(await readFile(join(ROOT, f), 'utf8'))) importsRegistry.push(f);
+ok(/(import|import\()\s*[^;]*?['"][^'"]*\/sources(\.js)?['"]/.test("import {SOURCES} fr" + "om '../../server/sources.js';"), 'the import check catches a real import of the registry');
+ok(importsRegistry.length === 0 && !files.includes('client/src/sources.js'), `no client file imports the full registry (${importsRegistry.join(', ') || 'none'})`);
 
 if (failures) { console.error(`\nsources tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nsources tests passed.');

@@ -1,5 +1,6 @@
 import React from 'react';
-import {attributions} from './sources.js';
+import {ATTRIBUTIONS} from './attributions.js';
 
-// SHC-5: the attribution block on the about page, built from the source registry (client/src/sources.js).
-export default function Attribution(){const rows=attributions();return <section className="m-section m-attribution" aria-labelledby="m-attribution-title"><h2 id="m-attribution-title">المصادر والتراخيص</h2><p>نستخدم هذه المكونات المفتوحة ونلتزم بشروط تراخيصها:</p><ul>{rows.map(s=><li key={s.id} data-source={s.id} lang="en" dir="ltr">{s.attribution}</li>)}</ul></section>}
+// SHC-5: the attribution block on the about page. It ships only id, name and attribution (client/src/attributions.js);
+// the full source registry (server/sources.js) stays out of the browser bundle.
+export default function Attribution(){return <section className="m-section m-attribution" aria-labelledby="m-attribution-title"><h2 id="m-attribution-title">المصادر والتراخيص</h2><p>مكونات مفتوحة نستخدمها في المنصة:</p><ul>{ATTRIBUTIONS.map(s=><li key={s.id} data-source={s.id} lang="en" dir="ltr">{s.attribution}</li>)}</ul></section>}
