@@ -57,7 +57,7 @@ console.log('-- fixed learners give a fixed next activity');
 
 console.log('-- settings and levels');
 {
-  ok(JSON.stringify(N.settingsFrom({})) === '{"goal":null,"minutes":10,"level":"A2"}', 'defaults: no goal, 10 minutes, level A2');
+  ok(JSON.stringify(N.settingsFrom({})) === '{"goal":null,"minutes":10,"minutesSet":false,"level":"A2"}' && N.settingsFrom({minutes: 10}).minutesSet === true, 'defaults: no goal, 10 minutes (marked as not set), level A2');
   ok(N.settingsFrom({minutes: 1}).minutes === 5 && N.settingsFrom({minutes: 500}).minutes === 120 && N.settingsFrom({minutes: 'x'}).minutes === 10 && N.settingsFrom({goal: 'Be a pilot'}).goal === null, 'minutes are kept within 5..120; an unknown goal counts as none');
   let threw = false;
   try { N.nextBestActivity(model(60), {settings: {level: null}}); N.nextBestActivity(model(60), {settings: {level: 'Z9'}}); N.weeklyPlan(model(60), {settings: {level: undefined}}); } catch { threw = true; }
@@ -99,7 +99,13 @@ console.log('-- the "can this fit" note promises nothing (English and Arabic)');
   ok(notes.every(n => n.en && n.ar && /[\u0600-\u06FF]/.test(n.ar) && !/[\u0600-\u06FF]/.test(n.en)), 'each note has an English and an Arabic text');
   ok(notes.every(n => !PROMISE_EN.test(n.en) && !PROMISE_AR.test(n.ar)), 'no note promises a level, fluency, a result or a date');
   ok(notes.every(n => n.en.includes('not a promise of results') && n.ar.includes('وليست وعدًا بنتائج')), 'each note says the plan is a suggestion, not a promise of results');
-  ok(/140 minutes you set \(20 a day\)/.test(notes[0].en) && /7 days include practice linked to your goal/.test(notes[0].en) && /do not fit in one day/.test(notes[1].en) && !/goal/.test(notes[1].en) && !/goal/.test(notes[2].en), 'the note compares the planned minutes with the minutes set, names goal days only for a goal with activities, and says when long activities do not fit');
+  ok(/140 minutes you set \(20 a day\)/.test(notes[0].en) && /7 days include practice linked to your goal/.test(notes[0].en) && /do not fit in the daily time you set/.test(notes[1].en) && !/goal/.test(notes[1].en) && !/goal/.test(notes[2].en), 'the note compares the planned minutes with the minutes set, names goal days only for a goal with activities, and says when long activities do not fit');
+  // never-set minutes (the 10-minute default): a neutral form, no "you set"
+  const dflt = N.weeklyPlan(model(60), {now: NOW}).fit, set10 = N.weeklyPlan(model(60), {settings: {minutes: 10}, now: NOW}).fit;
+  ok(dflt.en.includes('out of your daily time (10 minutes a day).') && dflt.en.includes('do not fit in your daily time, so') && !/you set/.test(dflt.en) && dflt.ar.includes('من أصل وقتك اليومي (10 دقائق يوميًا).') && dflt.ar.includes('لا تتسع في وقتك اليومي،') && !dflt.ar.includes('حددته'),
+    'minutes never set: the note says "your daily time", not "you set", in both languages');
+  ok(set10.en.includes('out of the 70 minutes you set (10 a day).') && set10.en.includes('Some longer activities do not fit in the daily time you set, so the plan uses shorter ones.') && set10.ar.includes('بعض الأنشطة الأطول لا تتسع في الوقت اليومي الذي حددته، لذلك تستخدم الخطة أنشطة أقصر.'),
+    'minutes set: the note says "you set" / "الذي حددته"');
   // fix 3: Arabic counted minutes and the goal-days sentence
   ok(notes[0].ar.includes('(20 دقيقة يوميًا)') && notes[1].ar.includes('(5 دقائق يوميًا)') && notes[1].ar.includes('من أصل 35 دقيقة') && N.weeklyPlan(model(60), {settings: {minutes: 10}, now: NOW}).fit.ar.includes('(10 دقائق يوميًا)'), 'Arabic minutes: دقائق for 3 to 10, دقيقة for 11 and up');
   ok(N.arMinutes(3) === '3 دقائق' && N.arMinutes(10) === '10 دقائق' && N.arMinutes(11) === '11 دقيقة' && N.arMinutes(140) === '140 دقيقة', 'arMinutes: 3 and 10 take دقائق, 11 and 140 take دقيقة');
@@ -155,6 +161,15 @@ console.log('-- API');
     ok(r.data.next.kind === 'review' || r.data.week.days[0].items.length > 0, 'the plan uses the learner\'s cards and model');
     ok(before === after && JSON.stringify(r.data.next) === JSON.stringify(r2.data.next), 'reading the plan writes nothing (cards and history unchanged) and gives the same next activity twice');
     await stopServer(on.child);
+
+    // ACCESS_ENFORCEMENT=enforced: the route uses requireUser on purpose (read-only, behind its own flag), so it needs
+    // sign-in but no subscription
+    const enf = await start({NEXT_ACTIVITY_PLAN: 'true', ACCESS_ENFORCEMENT: 'enforced'});
+    ok((await call(enf.o, '/api/customer/learning/plan')).status === 401, 'enforced access: signed out -> 401');
+    const ec = await register(enf.o);
+    const er = await call(enf.o, '/api/customer/learning/plan', {cookie: ec});
+    ok(er.status === 200 && er.data.week?.days?.length === 7, 'enforced access: a signed-in learner without a subscription gets the plan (requireUser)');
+    await stopServer(enf.child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}
     await sleep(300);

@@ -35,6 +35,7 @@ export function settingsFrom({goal, minutes, level} = {}) {
   return {
     goal: Object.hasOwn(GOAL_KINDS, goal) ? goal : null,
     minutes: Number.isFinite(m) && m > 0 ? Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round(m))) : DEFAULT_MINUTES,
+    minutesSet: Number.isFinite(m) && m > 0, // false: the 10-minute default, so the note does not claim the learner set it
     level: LEVELS.includes(level) ? level : DEFAULT_LEVEL,
   };
 }
@@ -103,13 +104,17 @@ const goalSentence = n => n <= 0 ? null
 
 // The "can this fit" note. It describes the plan only and promises nothing (no level, no date, no fluency).
 // English and Arabic; the judges review this wording.
-export function fitNote({planned, minutes, goalDays, hasGoal}) {
+export function fitNote({planned, minutes, goalDays, hasGoal, minutesSet = true}) {
   const week = minutes * 7;
-  const en = [`This plan has about ${planned} minutes of practice this week, out of the ${week} minutes you set (${minutes} a day).`];
-  const ar = [`في هذه الخطة نحو ${arMinutes(planned)} من التدريب هذا الأسبوع، من أصل ${arMinutes(week)} حددتها (${arMinutes(minutes)} يوميًا).`];
+  const en = [minutesSet
+    ? `This plan has about ${planned} minutes of practice this week, out of the ${week} minutes you set (${minutes} a day).`
+    : `This plan has about ${planned} minutes of practice this week, out of your daily time (${minutes} minutes a day).`];
+  const ar = [minutesSet
+    ? `في هذه الخطة نحو ${arMinutes(planned)} من التدريب هذا الأسبوع، من أصل ${arMinutes(week)} حددتها (${arMinutes(minutes)} يوميًا).`
+    : `في هذه الخطة نحو ${arMinutes(planned)} من التدريب هذا الأسبوع، من أصل وقتك اليومي (${arMinutes(minutes)} يوميًا).`];
   if (minutes < DURATION.simulation) {
-    en.push('Some longer activities do not fit in one day, so the plan uses shorter ones.');
-    ar.push('بعض الأنشطة الأطول لا تتسع في يوم واحد، لذلك تستخدم الخطة أنشطة أقصر.');
+    en.push(minutesSet ? 'Some longer activities do not fit in the daily time you set, so the plan uses shorter ones.' : 'Some longer activities do not fit in your daily time, so the plan uses shorter ones.');
+    ar.push(minutesSet ? 'بعض الأنشطة الأطول لا تتسع في الوقت اليومي الذي حددته، لذلك تستخدم الخطة أنشطة أقصر.' : 'بعض الأنشطة الأطول لا تتسع في وقتك اليومي، لذلك تستخدم الخطة أنشطة أقصر.');
   }
   const g = hasGoal ? goalSentence(goalDays) : null;
   if (g) { en.push(g.en); ar.push(g.ar); }
@@ -149,7 +154,7 @@ export function weeklyPlan(model, {due = 0, cards = 0, settings = {}, now = Date
   }
   const planned = days.reduce((n, d) => n + d.minutes, 0);
   const goalDays = days.filter(d => d.items.some(i => goalKinds.includes(i.kind))).length;
-  return {days, planned, minutesPerDay: s.minutes, goal: s.goal, fit: fitNote({planned, minutes: s.minutes, goalDays, hasGoal: goalKinds.length > 0})};
+  return {days, planned, minutesPerDay: s.minutes, goal: s.goal, fit: fitNote({planned, minutes: s.minutes, goalDays, hasGoal: goalKinds.length > 0, minutesSet: s.minutesSet})};
 }
 
 export const nextActivityPlanEnabled = (env = process.env) => env.NEXT_ACTIVITY_PLAN === 'true';

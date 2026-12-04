@@ -2,8 +2,11 @@
 
 `server/nextactivity.js` picks the learner's next activity and builds a 7-day plan. It is **off by default**:
 `NEXT_ACTIVITY_PLAN=true` turns on `GET /api/customer/learning/plan`; without it the route is 404, signed in or
-not. No learner screen
-uses it yet. The old `nextActivity` in `server/engine.js` (`/api/recommendation`) is unchanged.
+not. No learner screen uses it yet.
+
+Access: the route uses `requireUser` (sign-in only, no subscription check) on purpose while the flag is off by
+default: it is read-only and shows no paid content. With `ACCESS_ENFORCEMENT=enforced` it still needs sign-in (401
+signed out) and works for a signed-in learner without a subscription (tested). Revisit this when the screen ships. The old `nextActivity` in `server/engine.js` (`/api/recommendation`) is unchanged.
 
 ## What it reads (read-only)
 
@@ -51,7 +54,7 @@ writing task wins over the review). With 10 or more due cards the review stays f
 ## The "can this fit" note
 
 The note describes the plan and promises nothing: no level, no fluency, no result, no date. It compares the planned
-minutes with the minutes the learner set, says when longer activities do not fit in a day, and counts the days with
+minutes with the learner's daily time, says when longer activities do not fit in it, and counts the days with
 practice linked to the goal. The judges review this wording. Example (20 minutes a day, travel goal, no cards; printed by the test):
 
 - English: "This plan has about 125 minutes of practice this week, out of the 140 minutes you set (20 a day).
@@ -65,8 +68,16 @@ Goal days: one day is "1 of the 7 days includes practice linked to your goal." /
 تدريب مرتبط بهدفك."; two days is "يومان من الأيام السبعة فيهما تدريب مرتبط بهدفك."; with no goal day the sentence
 is left out in both languages.
 
-Extra sentence when the daily minutes are under 15: "Some longer activities do not fit in one day, so the plan uses
-shorter ones." / "بعض الأنشطة الأطول لا تتسع في يوم واحد، لذلك تستخدم الخطة أنشطة أقصر."
+Extra sentence when the daily minutes are under 15: "Some longer activities do not fit in the daily time you set, so
+the plan uses shorter ones." / "بعض الأنشطة الأطول لا تتسع في الوقت اليومي الذي حددته، لذلك تستخدم الخطة أنشطة أقصر."
+
+"You set" only when the learner set minutes. When they never did (the 10-minute default), the note uses a neutral
+form:
+
+- "This plan has about N minutes of practice this week, out of your daily time (10 minutes a day)." /
+  "في هذه الخطة نحو N دقيقة من التدريب هذا الأسبوع، من أصل وقتك اليومي (10 دقائق يوميًا)."
+- "Some longer activities do not fit in your daily time, so the plan uses shorter ones." /
+  "بعض الأنشطة الأطول لا تتسع في وقتك اليومي، لذلك تستخدم الخطة أنشطة أقصر."
 
 `tests/next-activity.test.mjs` checks that every note has both languages, says it is not a promise of results, and
 contains no promise words (fluency, guarantee, a CEFR level, "you will", a time to a result) in either language.
