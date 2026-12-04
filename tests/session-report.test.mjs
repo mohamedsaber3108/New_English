@@ -19,10 +19,16 @@ console.log('-- report from a stored session');
   const r = S.buildSessionReport({activity, earlier, model: {skills: {reading: {estimate: 64, confidence: 0.4}}}, next: {kind: 'writing', minutes: 10, reason: {why: 'weak-skill'}}});
   ok(r.newWords.join() === 'ticket,luggage', `new words are the session's words never seen in an earlier session (${r.newWords.join(', ')})`);
   ok(r.repeatedErrors.length === 1 && r.repeatedErrors[0].id === 'articles' && r.repeatedErrors[0].sessionsBefore === 1 && r.repeatedErrors[0].name.ar, 'errors seen before: only patterns also stored in an earlier session (articles, not spelling), with English and Arabic names');
-  ok(r.skills.map(s => s.skill).join() === 'reading,listening' && r.skills.every(s => s.score === 80 && s.evidence.activityId === 'a2' && s.evidence.scored) && r.skills[0].estimate.value === 64, 'skills: the session kind\'s skills, with its stored score (80%) as evidence and the current estimate');
+  ok(r.skills.map(s => s.skill).join() === 'reading' && r.skills.every(s => s.score === 80 && s.evidence.activityId === 'a2' && s.evidence.scored && s.evidence.alsoPractised.join() === 'listening') && r.skills[0].estimate.value === 64, 'skills: only the kind\'s main skills (weight 0.5 or more; story = reading), with the stored score (80%) as evidence; listening only inside the evidence');
+  const kinds = k => S.buildSessionReport({activity: {id: 'k', kind: k, ref: k, words: [], metrics: {}}}).skills.map(x => x.skill).join();
+  ok(kinds('simulation') === 'spoken-interaction' && kinds('coach') === 'online-interaction,writing' && kinds('writing') === 'writing' && kinds('pronunciation') === 'spoken-production', 'simulation = spoken interaction, coach = online interaction and writing; lighter skills are left out');
+  ok(r.text.lines.newWordsScope.en.includes('500') && r.text.lines.newWordsScope.ar.includes('500 جلسة'), 'the "new words" note says it compares with up to 500 earlier sessions');
   ok(r.next.kind === 'writing' && r.next.kindName.ar && r.session.id === 'a2' && r.text.lines.score.en === 'Score in this session: 80%' && r.text.lines.score.ar === 'نتيجتك في هذه الجلسة: 80%', 'the next session and the score line in both languages');
   const pr = S.buildSessionReport({activity: {id: 'p', kind: 'pronunciation', ref: 'pronunciation', words: ['three', 'think'], metrics: {score: 0.5, pronunciationTargets: ['Weather', 'three']}}});
   ok(pr.pronunciationTargets.join() === 'weather,three,think', `pronunciation targets: the session's own targets, plus its words when the score is under 70% (${pr.pronunciationTargets.join(', ')})`);
+  const edge = v => S.buildSessionReport({activity: {id: 'p', kind: 'pronunciation', ref: 'pronunciation', words: ['three'], metrics: {score: v}}});
+  ok(edge(0.695).skills[0].score === 70 && edge(0.695).pronunciationTargets.length === 0 && edge(0.694).skills[0].score === 69 && edge(0.694).pronunciationTargets.join() === 'three' && edge(0.695).text.lines.score.en === 'Score in this session: 70%',
+    'the 70% rule uses the shown whole percentage: 0.695 shows 70% and is not under; 0.694 shows 69% and is');
   const good = S.buildSessionReport({activity: {id: 'p', kind: 'pronunciation', ref: 'pronunciation', words: ['three'], metrics: {score: 0.9}}});
   ok(good.pronunciationTargets.length === 0 && good.text.lines.pronunciation === S.TEXT.noPronunciation, 'a pronunciation session at 90% gives no targets');
   const empty = S.buildSessionReport({activity: {id: 'x', kind: 'coach', ref: 'coach', title: 'Coach', words: [], metrics: {}}});
@@ -37,8 +43,12 @@ console.log('-- English and Arabic text');
   walk(S.TEXT);
   ok(all.length >= 30 && all.every(t => t.en && AR.test(t.ar) && !AR.test(t.en)), `every learner-facing text has English and Arabic (${all.length} texts)`);
   ok(Object.isFrozen(S.TEXT) && all.every(Object.isFrozen), 'the text is deep-frozen');
+  const N = S.TEXT.skillNames, H = S.TEXT.skillHints;
+  ok(N.strategies.en === 'Communication strategies' && N.strategies.ar === 'استراتيجيات التواصل' && N.mediation.ar === 'الوساطة اللغوية' && H.mediation.en === 'explaining between people or languages' && H.mediation.ar === 'الشرح بين الأشخاص أو اللغات' && N['spoken-interaction'].ar === 'الحوار مع الآخرين' && N['spoken-production'].ar === 'التحدث', 'skill names: communication strategies, الوساطة اللغوية with its hint, الحوار مع الآخرين apart from التحدث');
+  ok(S.TEXT.scored.en.endsWith('{score}') && S.TEXT.scored.ar.endsWith('{score}'), '{score} carries the number and its % sign, so the screen wraps them in one left-to-right span');
   ok(!all.some(t => /certif|fluen|guarantee/i.test(t.en) || /شهادة معتمدة|طلاقة|نضمن/.test(t.ar)) && S.TEXT.note.en.includes('not a test result'), 'the report promises nothing and says it is not a test result');
   const doc = await readFile(new URL('../docs/SESSION_REPORT.md', import.meta.url), 'utf8');
+  ok(doc.includes(`${all.length} strings`) && /left-to-right span/.test(doc) && doc.includes('{score}'), `the doc gives the true string count (${all.length}) and the left-to-right note for {score}`);
   ok(/SESSION_REPORT=true/.test(doc) && doc.includes(S.TEXT.note.ar) && doc.includes(S.TEXT.unscored.ar) && /default taken, owner may change/i.test(doc), 'docs/SESSION_REPORT.md: the flag, the Arabic text and the defaults');
 }
 
@@ -94,7 +104,9 @@ console.log('-- API');
     const e = await act(on.o, B, {ref: 'coach', title: 'Quick chat'});
     const re = await report(on.o, B, e.id);
     ok(re.status === 200 && re.data.report.newWords.length === 0 && re.data.report.repeatedErrors.length === 0 && re.data.report.pronunciationTargets.length === 0 && re.data.report.text.lines.score.en === S.TEXT.unscored.en, 'an empty session (no words, no metrics) gives an empty report with the "none" lines');
-    ok((await report(on.o, A, 'not-a-real-id!')).status === 404 && (await report(on.o, A, '00000000-0000-0000-0000-000000000000')).status === 404, 'a malformed or unknown id is 404');
+    const ids = ['not-a-real-id!', 'aaaaaaaa', 'deadbeef-dead', `${s2.id}x`, s2.id.replace(/-/g, ''), '00000000-0000-0000-0000-000000000000'];
+    const idr = await Promise.all(ids.map(i => report(on.o, A, encodeURIComponent(i))));
+    ok(idr.every(x => x.status === 404), `a non-UUID or unknown id is 404, never 500 (${idr.map(x => x.status).join(',')})`);
     await stopServer(on.child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}

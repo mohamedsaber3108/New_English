@@ -166,8 +166,9 @@ console.log('-- the budget uses repo functions that both backends share');
   // server/customer.js builds one repo for either backend: the same module, plain SQL. The budget calls only these.
   const cust = await readFile(new URL('../server/customer.js', import.meta.url), 'utf8'), bsrc = await readFile(new URL('../server/aibudget.js', import.meta.url), 'utf8');
   const used = [...new Set([...bsrc.matchAll(/repo\.(\w+)\.(\w+)\(/g)].map(m => m[1] + '.' + m[2]))].sort();
-  // repo modules: an import whose module file name starts with "repo" (so ./sessionreport.js is not one)
-  const repoImports = cust.split('\n').filter(l => /^import\b/.test(l)).map(l => /['"]([^'"]+)['"];?\s*$/.exec(l)?.[1]).filter(p => p && /(^|\/)repo[^/]*$/i.test(p));
+  // repo imports: a binding named repo (from any file) or a module file whose name starts with "repo";
+  // ./sessionreport.js is neither
+  const repoImports = cust.split('\n').filter(l => /^import\b/.test(l)).map(l => ({l, p: /['"]([^'"]+)['"];?\s*$/.exec(l)?.[1]})).filter(({l, p}) => /\brepo\b/i.test(l.split(/\bfrom\b/)[0]) || (p && /(^|\/)repo[^/]*$/i.test(p))).map(({p}) => p);
   ok(repoImports.join() === './db/repo.js', `server/customer.js imports one repo module for both backends (${repoImports.join(', ')})`);
   ok(used.join() === 'aiUsage.dayTotal,meta.get,meta.remove,meta.set' && used.every(n => { const [a, b] = n.split('.'); return typeof repo[a]?.[b] === 'function'; }), `the budget uses only ${used.join(', ')}, and each exists on the repo`);
   const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
