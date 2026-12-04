@@ -116,6 +116,40 @@ console.log('-- order is stable');
   ok(t.map(u => u.slug).join() === 'zero,basics,third,second' && t[0].lessons.map(l => l.slug).join() === 'z0,z2,z3,z1', 'the tree has the same order as the single reads');
 }
 
+console.log('-- follow-ups: reserved slugs, re-publish, undefined patches');
+{
+  ok(db.applied.includes('012_curriculum_reserved_slugs.sql'), 'migration 012 is applied');
+  const reserved = ['coach', 'story', 'writing', 'pronunciation', 'other'];
+  let leaked = null; for (const s of reserved) if (!await refused(() => C.createLesson(db, {unitId: uid, slug: s, title: 'T'}))) leaked = s;
+  ok(leaked === null, 'lesson slugs coach, story, writing, pronunciation and other are refused');
+  ok(await refused(() => C.updateLesson(db, lid2, {slug: 'story'})) && (await C.getLesson(db, lid2)).slug === 'hotel', 'an update to a reserved slug is refused and changes nothing');
+  const near = ['coach-1', 'coaching', 'stories', 'other_2', 'writing1'];
+  let okNear = 0; for (const s of near) { const id = await C.createLesson(db, {unitId: uid, slug: s, title: 'T'}); await C.removeLesson(db, id); okNear++; }
+  ok(okNear === near.length, 'similar slugs (coach-1, coaching, stories, other_2, writing1) are still allowed');
+  const uCoach = await C.createUnit(db, {slug: 'coach', title: 'T'});
+  ok(!!uCoach && await C.removeUnit(db, uCoach), 'the reserved names are for lesson slugs only; a unit may use them');
+  // re-publish keeps the first published_at; going back to draft and publishing again gives a new one
+  await C.setExerciseStatus(db, eid, 'published');
+  const first = (await C.getExercise(db, eid)).publishedAt;
+  await new Promise(r => setTimeout(r, 25));
+  await C.setExerciseStatus(db, eid, 'published');
+  ok((await C.getExercise(db, eid)).publishedAt === first && !!first, 'publishing a row that is already published keeps its original published_at');
+  await C.setExerciseStatus(db, eid, 'draft');
+  await new Promise(r => setTimeout(r, 25));
+  await C.setExerciseStatus(db, eid, 'published');
+  const second = (await C.getExercise(db, eid)).publishedAt;
+  ok(second > first, 'draft, then publish again, sets a new published_at');
+  await C.setExerciseStatus(db, eid, 'draft');
+  // an explicit undefined in a patch is refused instead of wiping the column
+  const keyBefore = JSON.stringify((await C.getExercise(db, eid)).answerKey), contentBefore = JSON.stringify((await C.getExercise(db, eid)).content);
+  let all = true;
+  for (const p of [{content: undefined}, {answerKey: undefined}, {content: undefined, answerKey: {a: 1}}, {kind: 'x', answerKey: undefined}]) all = all && await refused(() => C.updateExercise(db, eid, p));
+  ok(all && await refused(() => C.updateLesson(db, lid2, {title: undefined})) && await refused(() => C.updateUnit(db, uid, {summary: undefined})), 'a patch with an explicit undefined (content, answerKey or any field) is refused');
+  const after = await C.getExercise(db, eid);
+  ok(JSON.stringify(after.answerKey) === keyBefore && JSON.stringify(after.content) === contentBefore && keyBefore !== '{}', 'a refused patch changed nothing: the answer key and the content are still there');
+  ok(await C.updateExercise(db, eid, {answerKey: {}}) && JSON.stringify((await C.getExercise(db, eid)).answerKey) === '{}' && await C.updateExercise(db, eid, {content: {}}), 'an explicit empty object is still allowed (clearing is a deliberate act)');
+}
+
 console.log('-- admin writes');
 {
   const before = (await C.getLesson(db, lid)).updatedAt;
@@ -134,6 +168,12 @@ console.log('-- admin writes');
 
 console.log('-- other tables unchanged, rollback');
 ok((await db.query('SELECT count(*) AS n FROM users')).rows[0].n == 0 && ['users', 'orders', 'learning_activities', 'analytics_events'].every(t => tables.includes(t)), 'existing tables are still there and untouched');
+await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/012_curriculum_reserved_slugs.down.sql', import.meta.url), 'utf8')));
+{
+  const id = await C.createLesson(db, {unitId: uid, slug: 'story', title: 'T'});
+  ok(!!id && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '012_curriculum_reserved_slugs.sql'")).rows.length === 0, 'the 012 down file removes the reserved-slug rule and its record (a reserved slug is accepted again)');
+  await C.removeLesson(db, id);
+}
 await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/010_curriculum.down.sql', import.meta.url), 'utf8')));
 ok((await db.query("SELECT 1 FROM information_schema.tables WHERE table_name LIKE 'curriculum_%'")).rows.length === 0 && (await db.query("SELECT 1 FROM schema_migrations WHERE name = '010_curriculum.sql'")).rows.length === 0, 'the down file removes the three tables and the migration record');
 await db.close();
