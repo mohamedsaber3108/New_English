@@ -77,6 +77,10 @@ ok(ROLES.every(r => get(dark, 'usam-color-' + r) === GOLD_DARK[r] && get(light, 
   ok(steps.length >= 10 && steps.every((s, i) => i === 0 || s[1] > steps[i - 1][1]) && steps[0][1] === 9, `a type scale of ${steps.length} steps, from ${steps[0]?.join('=')}px up, each larger than the one before`);
 }
 const styles = await read('../client/src/styles.css'), admin = await read('../client/src/admin.css');
+// admin.css has ONE rule that is new since the tokens: the pale focus value on the console's fixed-dark panels (checked below).
+// The "nothing else changed" comparisons use admin.css without it.
+const PANEL_RULE = /\/\* SHC-1 focus ring in the light theme\.[^\n]*\*\/\n\.x-card,\.ad-table-wrap,\.ad-pal\{--usam-color-focus:#8de5b9\}\n/;
+const adminBase = admin.replace(PANEL_RULE, '');
 {
   const first = styles.split('\n').slice(0, 2);
   ok(first[0].includes('/motion-tokens.css') && first[1].includes('/styles/tokens.css') && first.every(l => l.startsWith('@')), 'styles.css loads the motion tokens and then the design tokens first');
@@ -101,9 +105,10 @@ const vOld = varsOf([oldStyles, motion]), vNew = varsOf([styles, tokens, motion]
 ok(Object.keys(vNew.dark).length > Object.keys(vOld.dark).length && Object.keys(vOld.dark).length > 15, `variables read: ${Object.keys(vOld.dark).length} before, ${Object.keys(vNew.dark).length} after`);
 const dStyles = compare(oldStyles, styles, vOld, vNew);
 ok(parseCss(styles).length > 300 && dStyles.length === 0, `styles.css: all ${parseCss(styles).length} rules give the same values in the dark and the light theme as before${dStyles.length ? ' - DIFFERENT: ' + dStyles.slice(0, 5).join('; ') : ''}`);
-// the focus ring in LIGHT is meant to change (#8de5b9 -> the new light focus role); nothing else may
-const dAdmin = compare(oldAdmin, admin, vOld, vNew, {light: [[/outline:(\d+)px solid #8de5b9/g, 'outline:$1px solid #087c65']]});
-ok(parseCss(admin).length > 100 && dAdmin.length === 0, `admin.css: all ${parseCss(admin).length} rules give the same values in both themes as before${dAdmin.length ? ' - DIFFERENT: ' + dAdmin.slice(0, 5).join('; ') : ''}`);
+// The focus ring in LIGHT is meant to change at the ROOT (#8de5b9 -> the darker light focus role); nothing else may. (Inside the
+// console's fixed-dark panels the ring stays #8de5b9 through the panel rule; that is measured in a browser in tests/e2e/admin.e2e.mjs.)
+const dAdmin = compare(oldAdmin, adminBase, vOld, vNew, {light: [[/outline:(\d+)px solid #8de5b9/g, 'outline:$1px solid #087c65']]});
+ok(parseCss(adminBase).length > 100 && dAdmin.length === 0, `admin.css: all ${parseCss(adminBase).length} rules give the same values in both themes as before${dAdmin.length ? ' - DIFFERENT: ' + dAdmin.slice(0, 5).join('; ') : ''}`);
 {
   // the legacy variables still resolve to exactly what they were, in both themes
   const legacy = ['--bg', '--surface', '--surface2', '--surface3', '--border', '--text', '--muted', '--deep', '--mint', '--teal', '--gold', '--golddeep', '--blue', '--lilac', '--coral', '--shadow'];
@@ -117,10 +122,11 @@ console.log('-- the roles are used');
   ok(roleUses >= 15, `styles.css uses the colour roles (${roleUses} places, including the legacy variables that now point at them)`);
   ok(textUses >= 100, `styles.css uses the type scale for ${textUses} font sizes (only exact matches of a step were changed)`);
   ok(/--surface:var\(--usam-color-surface\)/.test(styles) && /--text:var\(--usam-color-text\)/.test(styles) && /--muted:var\(--usam-color-muted\)/.test(styles) && /--mint:var\(--usam-color-accent\)/.test(styles) && /--coral:var\(--usam-color-danger\)/.test(styles) && /--teal:var\(--usam-color-success\)/.test(styles) && /--gold:var\(--usam-color-warning\)/.test(styles), 'the legacy names are aliases of the roles (surface, text, muted, mint=accent, coral=danger, teal=success, gold=warning)');
-  const ringBefore = (oldAdmin.match(/outline:\d+px solid #8de5b9/g) || []).length, ringAfter = (admin.match(/outline:\d+px solid var\(--usam-color-focus, #8de5b9\)/g) || []).length;
+  const ringBefore = (oldAdmin.match(/outline:\d+px solid #8de5b9/g) || []).length, ringAfter = (adminBase.match(/outline:\d+px solid var\(--usam-color-focus, #8de5b9\)/g) || []).length;
   // each ring keeps the old value as the var() fallback, so a missing tokens file still gives the same ring
-  ok(ringBefore >= 3 && ringAfter === ringBefore && (admin.match(/#8de5b9/g) || []).length - ringAfter === (oldAdmin.match(/#8de5b9/g) || []).length - ringBefore, `admin.css: its ${ringBefore} focus rings use the focus role (with the old colour as the fallback); every other colour in admin.css is still the value it was`);
-  const adminDiff = admin.split('\n').filter((l, i) => l !== oldAdmin.split('\n')[i]).length, ringLines = oldAdmin.split('\n').filter(l => /outline:\d+px solid #8de5b9/.test(l)).length;
+  ok(ringBefore >= 3 && ringAfter === ringBefore && (adminBase.match(/#8de5b9/g) || []).length - ringAfter === (oldAdmin.match(/#8de5b9/g) || []).length - ringBefore, `admin.css: its ${ringBefore} focus rings use the focus role (with the old colour as the fallback); every other colour in admin.css is still the value it was`);
+  const adminDiff = adminBase.split('\n').filter((l, i) => l !== oldAdmin.split('\n')[i]).length, ringLines = oldAdmin.split('\n').filter(l => /outline:\d+px solid #8de5b9/.test(l)).length;
+  ok(PANEL_RULE.test(admin) && admin.length > adminBase.length && !/\.ad-page\s*\{[^}]*--usam-color-focus/.test(admin) && !/:root[^{]*\{[^}]*--usam-color-focus:#8de5b9/.test(admin), 'admin.css: the pale focus value is set on the fixed-dark panels (.x-card, .ad-table-wrap, .ad-pal) and NOT on the whole console, because in light mode the page behind the console is light and controls on it need the darker ring');
   ok(adminDiff === ringLines, `admin.css differs from before only on the lines that hold a focus ring (${adminDiff} of ${ringLines})`);
 }
 

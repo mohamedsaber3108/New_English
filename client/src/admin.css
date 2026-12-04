@@ -145,5 +145,7 @@
 .ad-pal-list li.active{background:#1f5444;outline:2px solid var(--usam-color-focus, #8de5b9)}
 .ad-pal-empty{margin:10px 4px;color:#dcebe2}
 .ad-pal-hint{margin:8px 4px 0;color:#b9d2c9}
+/* SHC-1 focus ring in the light theme. Cards, the table panel and the quick-search panel have FIXED dark fills in both themes, so inside them the focus role stays the pale dark-theme value; the page behind them is light in the light theme, so controls directly on the page (the section tabs, the header buttons) keep the darker light ring. Set per panel, not on the console root, for that reason. */
+.x-card,.ad-table-wrap,.ad-pal{--usam-color-focus:#8de5b9}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

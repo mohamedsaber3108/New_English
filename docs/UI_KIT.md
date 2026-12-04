@@ -3,8 +3,8 @@
 `client/src/ui/`: Button, Dialog, Toast, Tabs and Select. **No existing screen uses them yet** (a test fails if one imports
 the kit). They are the building blocks for later screens, so each new screen does not write its own dialog or tabs.
 
-This branch is based on `english/feat-design-tokens` (SHC-1, not merged to main when this was written), because the kit
-takes every colour, font size and animation time from those tokens. Merge SHC-1 first.
+The kit takes every colour, font size and animation time from the SHC-1 design tokens (`docs/DESIGN_TOKENS.md`), which are
+already on main.
 
 ```js
 import {Button, Dialog, ToastProvider, useToast, Tabs, Select} from './ui/index.js';
@@ -20,7 +20,7 @@ import {Button, Dialog, ToastProvider, useToast, Tabs, Select} from './ui/index.
 - **Colours are roles, not hex values** (`--usam-color-surface`, `text`, `muted`, `accent`, `danger`, `success`, `focus`),
   so light and dark both work. Sizes are the type scale (`--usam-text-*`), timing is the motion tokens. A test fails if
   `ui.css` has a hex colour or a font size outside the scale.
-- **A visible focus ring** from the `focus` role on every control: `#8de5b9` in dark, the darker `#087c65` in light (over 4.4:1 on every light surface; the old pale ring was 1.5:1).
+- **A visible focus ring** from the `focus` role on every control: `#8de5b9` in dark, the darker `#087c65` in light (over 4.4:1 on every light surface; the old pale ring was 1.5:1). A kit component placed on a panel that is dark in both themes (the operations console's cards) must sit under a rule that sets `--usam-color-focus: #8de5b9` on that panel, as `admin.css` does.
 - **Reduced motion** is honoured through the motion tokens (their durations become near zero).
 
 ## Components

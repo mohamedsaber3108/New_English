@@ -70,6 +70,48 @@ try {
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
   ok(tabs.length === 14, `owner sees all 14 sections (${tabs.length})`);
 
+  // ---- SHC-1 focus ring in the LIGHT theme (the console can be shown in light: the page header has the theme switch) ----
+  // The console sits on the page background, which is LIGHT in the light theme, but its cards, tables, palette and dialog have fixed DARK
+  // fills in both themes. So the ring must be dark on the page and pale inside those panels. This measures every focusable control it
+  // can reach that uses the focus role and checks the ring against the opaque background right behind it (at least 3:1).
+  const FOCUS_ROLE = {pale: 'rgb(141, 229, 185)', dark: 'rgb(8, 124, 101)'};
+  const lightRings = async (scope, all = false) => {
+    await page.keyboard.press('Shift'); await page.keyboard.press('Shift'); // keyboard modality, so a programmatic focus() shows :focus-visible
+    return page.evaluate(({scope, all, pale, dark}) => {
+      const root = scope ? document.querySelector(scope) : document;
+      const lum = rgb => { const c = rgb.match(/[\d.]+/g).slice(0, 3).map(n => n / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const behind = el => { for (let n = el.parentElement; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor, m = c.match(/[\d.]+/g); if (m && (m.length < 4 || Number(m[3]) > 0.9)) return c; } return 'rgb(255, 255, 255)'; };
+      const out = {checked: 0, pale: 0, dark: 0, other: [], bad: []};
+      for (const el of root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])')) {
+        if (!(el.offsetWidth || el.offsetHeight)) continue;
+        el.focus();
+        const cs = getComputedStyle(el);
+        if (cs.outlineStyle === 'none' || (!all && cs.outlineColor !== pale && cs.outlineColor !== dark)) continue;
+        out.checked++; if (cs.outlineColor === pale) out.pale++; else if (cs.outlineColor === dark) out.dark++; else out.other.push(cs.outlineColor);
+        const bg = behind(el), a = lum(cs.outlineColor), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 3) out.bad.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} ring ${cs.outlineColor} on ${bg} = ${ratio.toFixed(2)}:1`);
+      }
+      document.activeElement?.blur?.();
+      return out;
+    }, {scope, all, ...FOCUS_ROLE});
+  };
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.waitForTimeout(300);
+  const onOverview = await lightRings('.ad-page');
+  ok(onOverview.checked >= 8 && onOverview.dark >= 1 && onOverview.bad.length === 0, `light theme, overview: every focus ring that uses the focus role has at least 3:1 against what is behind it (${onOverview.checked} checked: ${onOverview.dark} dark on the light page, ${onOverview.pale} pale inside the dark panels; failing: ${onOverview.bad.join(' | ') || 'none'})`);
+  await page.getByRole('button', {name: /بحث سريع/}).focus();
+  await page.keyboard.press('Control+k');
+  const palLight = page.getByRole('combobox', {name: 'ابحث عن قسم أو إجراء'});
+  await palLight.waitFor({timeout: 5000});
+  const palRing = await palLight.evaluate(el => ({ring: getComputedStyle(el).outlineColor, width: getComputedStyle(el).outlineWidth, bg: getComputedStyle(el.closest('.ad-pal')).backgroundColor}));
+  ok(palRing.ring === FOCUS_ROLE.pale && palRing.width === '3px' && palRing.bg === 'rgb(16, 46, 38)', `light theme, quick search (it is drawn outside the page root, on a dark panel): the ring is the pale #8de5b9 (${palRing.ring} on ${palRing.bg})`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name: /المتعلمون/}).first().click();
+  await page.locator('.ad-table tbody tr').first().waitFor({timeout: 10000});
+  const onTable = await lightRings('.ad-page');
+  ok(onTable.pale >= 1 && onTable.bad.length === 0, `light theme, a table screen: rows and controls inside the dark table panel have the pale ring, none under 3:1 (${onTable.checked} checked, ${onTable.pale} pale; failing: ${onTable.bad.join(' | ') || 'none'})`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(300);
   // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
   await page.getByRole('button', {name: /تصدير البيانات/}).click();
   await page.getByRole('heading', {name: 'تصدير البيانات (CSV)'}).waitFor({timeout: 10000});
@@ -117,6 +159,16 @@ try {
   const su = page.getByRole('dialog', {name: 'تأكيد إجراء حساس'});
   await su.waitFor({timeout: 10000});
   ok(true, 'a sensitive action opens the step-up dialog (labelled dialog)');
+  // the same dialog in the LIGHT theme. Its buttons are .marketing buttons, and `.marketing button:focus-visible` (the marketing
+  // --m-lime ring, #b88727 in light) outranks `.ad-btn:focus-visible`, so they do not use the focus role. Measure every ring here,
+  // whatever its colour, against the dark card behind it.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.waitForTimeout(300);
+  await su.locator('input[type=password]').focus(); await page.keyboard.press('Tab'); // a real Tab: the last input was a mouse click, so Chrome would not show :focus-visible on a programmatic focus
+  const suRings = await lightRings('.ad-modal', true);
+  ok(suRings.checked >= 1 && suRings.dark === 0 && suRings.bad.length === 0, `light theme, step-up dialog: no ring in the dark dialog is under 3:1, and none is the dark light-page ring (${suRings.checked} checked: ${suRings.pale} pale, other ${suRings.other.join(', ') || 'none'}; failing: ${suRings.bad.join(' | ') || 'none'})`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await su.locator('input[type=password]').focus();
   ok(await su.locator('input[type=password]').evaluate(el => el === document.activeElement), 'focus moves into the dialog (password field)');
   for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
   ok(await su.evaluate(el => el.contains(document.activeElement)), 'focus stays inside the dialog while tabbing');

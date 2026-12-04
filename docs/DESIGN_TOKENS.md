@@ -20,8 +20,16 @@ Dark is the default. Light applies under `:root[data-theme=light]`, the same swi
 
 **`focus` in light mode changed on purpose.** The old ring (`#8de5b9`) is about 1.5:1 on white, below the 3:1 that WCAG asks
 for a focus indicator. Light now uses `#087c65`: about 5.2:1 on white and about 4.5:1 on every light surface (checked in
-`tests/design-tokens.test.mjs` with a contrast calculation). Dark keeps `#8de5b9` (about 10:1). **This darkens the focus ring in
-light mode on every screen that uses the role** (today the four focus rings in `admin.css`); the other roles are unchanged.
+`tests/design-tokens.test.mjs` with a contrast calculation). Dark keeps `#8de5b9` (about 10:1). **Where this shows.** Only on a light
+surface. The operations console can be shown in light (the page header has the theme switch): the page behind it is light, but
+its cards, tables, quick-search panel and step-up dialog have **fixed dark fills in both themes**. So `admin.css` sets
+`--usam-color-focus: #8de5b9` on those panels (`.x-card`, `.ad-table-wrap`, `.ad-pal`) and the ring inside them is unchanged,
+while controls directly on the light page (the section tabs, the header buttons) get the darker ring. It is set per panel, not on
+the console root, because a pale ring on the light page would be 1.4:1. `tests/e2e/admin.e2e.mjs` measures this in light mode:
+every focusable control that uses the role has at least 3:1 against the opaque colour right behind it. Any new fixed-dark panel
+must be added to that rule. The console's buttons (`.ad-btn`, including the step-up dialog's) do not use the role: inside
+`.marketing`, `.marketing button:focus-visible` outranks `.ad-btn:focus-visible`, so they show the marketing `--m-lime` ring
+(`#b88727` in light, about 4:1 on the dark card; the e2e measures it). The other roles are unchanged.
 
 The older names now point at the roles with the same values: `--surface`, `--text`, `--muted`, `--mint` (accent), `--coral`
 (danger), `--teal` (success), `--gold` (warning). New CSS should use the `--usam-color-*` names.
