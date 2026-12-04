@@ -128,8 +128,10 @@ export function operationsRouter(customer) {
 
   // ADM-23: the published landing text (server/landing.js). Public, no personal data. {content: null} means "use the built-in text".
   router.get('/landing-content', async (_req, res) => {
-    // no-store: a restore or a switch back to the built-in text must show at the next visit, not after a browser cache expires
-    try { res.set('Cache-Control', 'no-store').json(publicView(await repo.meta.get(await customer.db(), LANDING_KEY))); }
+    // a short public cache (30 s) keeps the landing page cheap under load; a restore or a switch back to the built-in text
+    // shows within 30 seconds. The global limiter (server/index.js: app.use('/api', limiter.middleware(...)), registered before
+    // this router) already covers this route, which has no other limit.
+    try { res.set('Cache-Control', 'public, max-age=30').json(publicView(await repo.meta.get(await customer.db(), LANDING_KEY))); }
     catch (e) { log('error', 'landing content read failed', {code: String(e?.code || e?.name || 'unknown').slice(0, 40)}); res.set('Cache-Control', 'no-store').json({version: null, content: null}); } // never blank the page; log the error code only, no text
   });
   router.post('/events', async (req, res) => {
