@@ -16,6 +16,16 @@ async function sendEmail({to, subject, body}) {
   return {sent: true};
 }
 
+// SHC-4: every event at POST /api/events is optional analytics. Default taken, owner may change: it is stored only
+// when the request says the learner allowed analytics (X-Consent-Analytics: 1, set only by client/src/send.js
+// sendOptional). This is a statement by the browser, not proof of consent: the choice is kept in the browser only.
+// It is checked before the body, so a request without consent learns nothing about what a valid event looks like.
+// The custom header also makes any cross-site request a CORS preflight, which this server never allows (no
+// Access-Control-Allow-Origin anywhere), so only the site's own pages can send it.
+export const hasAnalyticsConsent = req => req.get('X-Consent-Analytics') === '1';
+const refuseAnalytics = res => res.status(403).json({error: 'Analytics consent is required for this event.'});
+export const requireAnalyticsConsent = (req, res, next) => hasAnalyticsConsent(req) ? next() : refuseAnalytics(res);
+
 export function operationsRouter(customer) {
   const router = express.Router();
   const {repo} = customer;
@@ -135,12 +145,11 @@ export function operationsRouter(customer) {
     catch (e) { log('error', 'landing content read failed', {code: String(e?.code || e?.name || 'unknown').slice(0, 40)}); res.set('Cache-Control', 'no-store').json({version: null, content: null}); } // never blank the page; log the error code only, no text
   });
   router.post('/events', async (req, res) => {
+    // SHC-4 consent check: also mounted in server/index.js before the JSON parser, so even a malformed body without
+    // consent gets 403 first. Kept here too in case the router is mounted elsewhere.
+    if (!hasAnalyticsConsent(req)) return refuseAnalytics(res);
     const name = customer.clean(req.body?.name, 60), allowed = ['page_view', 'cta', 'lesson_start', 'lesson_complete', 'checkout_start', 'support_open', 'consent'];
     if (!allowed.includes(name)) return res.status(400).json({error: 'Invalid event'});
-    // SHC-4: every event here is optional analytics. Default taken, owner may change: it is stored only when the
-    // request says the learner allowed analytics (X-Consent-Analytics: 1, set only by client/src/send.js sendOptional).
-    // This is a statement by the browser, not proof of consent: the choice itself is kept in the browser only.
-    if (req.get('X-Consent-Analytics') !== '1') return res.status(403).json({error: 'Analytics consent is required for this event.'});
     try {
       const found = await customer.sessionFromRequest(req);
       const meta = req.body?.meta && typeof req.body.meta === 'object' && !Array.isArray(req.body.meta) && JSON.stringify(req.body.meta).length <= 2000 ? req.body.meta : {};
