@@ -178,8 +178,8 @@ export function customerRouter() {
   router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
   // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
   // model and the review cards and writes nothing (no legacy import here either); nothing is stored.
-  router.get('/customer/learning/plan', requireUser, (req, res) => send(res, async () => {
-    if (!nextActivityPlanEnabled()) throw Object.assign(Error('Not found.'), {status: 404});
+  // The flag is checked first, so with it off the route is 404 for everyone, signed in or not.
+  router.get('/customer/learning/plan', (req, res, next) => nextActivityPlanEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
     const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
     const model = await learnerModel(db, repo, id, {now});
     const cards = await repo.learning.cards(db, id), due = cards.filter(c => c.due <= now).length;

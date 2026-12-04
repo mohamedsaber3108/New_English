@@ -40,26 +40,29 @@ export function settingsFrom({goal, minutes, level} = {}) {
 }
 
 // Ranks every activity for one learner. model: buildModel() output; due: number of due review cards.
-// Returns [{kind, score, skill, pattern}] best first; ties keep the KINDS order, so the same input gives the same order.
+// Returns [{kind, score, skill, pattern, parts}] best first; parts holds the weighted share of each signal (skill,
+// pattern, goal, due). Ties keep the KINDS order, so the same input gives the same order. Review is ranked only
+// when cards are due.
 export function rankActivities(model, {due = 0, goal = null} = {}) {
   const need = s => 1 - (model?.skills?.[s]?.estimate ?? 50) / 100; // 0 (strong) .. 1 (weak)
   const seen = (model?.errorPatterns || []).filter(p => p.count > 0).sort((a, b) => b.count - a.count); // stable: ties keep the PATTERNS order
   const goalKinds = GOAL_KINDS[goal] || [];
-  const rows = KINDS.map((kind, order) => {
-    let score = 0, skill = null, pattern = null;
+  const rows = KINDS.filter(k => k !== 'review' || due > 0).map(kind => {
+    const parts = {skill: 0, pattern: 0, goal: 0, due: 0};
+    let skill = null, pattern = null;
     if (kind === 'review') {
-      score = due > 0 ? Math.min(1, due / REVIEW_FIRST_AT) * WEIGHTS.skill : 0;
+      parts.due = Math.min(1, due / REVIEW_FIRST_AT) * WEIGHTS.skill;
     } else {
       const ws = Object.entries(KIND_SKILLS[kind]);
       const total = ws.reduce((n, [, w]) => n + w, 0);
-      score = WEIGHTS.skill * ws.reduce((n, [s, w]) => n + w * need(s), 0) / total;
+      parts.skill = WEIGHTS.skill * ws.reduce((n, [s, w]) => n + w * need(s), 0) / total;
       skill = ws.slice().sort((a, b) => b[1] * need(b[0]) - a[1] * need(a[0]) || SKILLS.indexOf(a[0]) - SKILLS.indexOf(b[0]))[0][0];
     }
     const p = seen.find(x => (PATTERN_KINDS[x.id] || []).includes(kind));
-    if (p) { score += WEIGHTS.pattern; pattern = p.id; }
-    if (goalKinds.includes(kind)) score += WEIGHTS.goal;
-    if (kind === 'review' && due >= REVIEW_FIRST_AT) score = Infinity;
-    return {kind, score, skill, pattern, order};
+    if (p) { parts.pattern = WEIGHTS.pattern; pattern = p.id; }
+    if (goalKinds.includes(kind)) parts.goal = WEIGHTS.goal;
+    const score = kind === 'review' && due >= REVIEW_FIRST_AT ? Infinity : parts.skill + parts.pattern + parts.goal + parts.due;
+    return {kind, score, skill, pattern, parts, order: KINDS.indexOf(kind)};
   });
   return rows.sort((a, b) => b.score - a.score || a.order - b.order).map(({order, ...r}) => r);
 }
@@ -72,45 +75,72 @@ const focusFor = (level, model) => {
   return {level: pol.level, explain: pol.explain, tone: pol.tone, pattern: top?.pattern || null, action: top?.action || null};
 };
 
-// The one next activity, with the reason as codes (no learner text): why = 'due-reviews', 'weak-skill' or 'goal'.
+// The reason code is the largest part of the winning score: 'due-reviews', 'weak-skill', 'error-pattern' or 'goal'
+// (ties in that order).
+const WHY = [['due', 'due-reviews'], ['skill', 'weak-skill'], ['pattern', 'error-pattern'], ['goal', 'goal']];
+const whyOf = parts => WHY.reduce((best, [k, code]) => parts[k] > best.v ? {v: parts[k], code} : best, {v: -1, code: 'weak-skill'}).code;
+// The kinds that fit in the learner's daily minutes; when none does, the shortest.
+const fitting = (ranked, minutes) => {
+  const fit = ranked.filter(r => DURATION[r.kind] <= minutes);
+  if (fit.length) return fit;
+  const shortest = Math.min(...ranked.map(r => DURATION[r.kind]));
+  return ranked.filter(r => DURATION[r.kind] === shortest);
+};
+
+// The one next activity, with the reason as codes (no learner text). Only an activity that fits the daily minutes.
 export function nextBestActivity(model, {due = 0, settings = {}} = {}) {
   const s = settingsFrom(settings);
-  const best = rankActivities(model, {due, goal: s.goal})[0];
-  const why = best.kind === 'review' ? 'due-reviews' : (GOAL_KINDS[s.goal] || []).includes(best.kind) && !best.pattern ? 'goal' : 'weak-skill';
-  return {kind: best.kind, minutes: DURATION[best.kind], reason: {why, skill: best.skill, pattern: best.pattern, due}, focus: focusFor(s.level, model)};
+  const best = fitting(rankActivities(model, {due, goal: s.goal}), s.minutes)[0];
+  return {kind: best.kind, minutes: DURATION[best.kind], reason: {why: whyOf(best.parts), skill: best.skill, pattern: best.pattern, due}, focus: focusFor(s.level, model)};
 }
+
+// Arabic counted nouns: 3 to 10 take the plural (دقائق); 11 and up, the singular (دقيقة).
+export const arMinutes = n => n === 1 ? 'دقيقة واحدة' : n === 2 ? 'دقيقتان' : n >= 3 && n <= 10 ? `${n} دقائق` : `${n} دقيقة`;
+const goalSentence = n => n <= 0 ? null
+  : n === 1 ? {en: '1 of the 7 days includes practice linked to your goal.', ar: 'يوم واحد من الأيام السبعة فيه تدريب مرتبط بهدفك.'}
+  : n === 2 ? {en: '2 of the 7 days include practice linked to your goal.', ar: 'يومان من الأيام السبعة فيهما تدريب مرتبط بهدفك.'}
+  : {en: `${n} of the 7 days include practice linked to your goal.`, ar: `${n} من الأيام السبعة فيها تدريب مرتبط بهدفك.`};
 
 // The "can this fit" note. It describes the plan only and promises nothing (no level, no date, no fluency).
 // English and Arabic; the judges review this wording.
 export function fitNote({planned, minutes, goalDays, hasGoal}) {
   const week = minutes * 7;
   const en = [`This plan has about ${planned} minutes of practice this week, out of the ${week} minutes you set (${minutes} a day).`];
-  const ar = [`في هذه الخطة نحو ${planned} دقيقة من التدريب هذا الأسبوع، من أصل ${week} دقيقة حددتها (${minutes} دقيقة يوميًا).`];
+  const ar = [`في هذه الخطة نحو ${arMinutes(planned)} من التدريب هذا الأسبوع، من أصل ${arMinutes(week)} حددتها (${arMinutes(minutes)} يوميًا).`];
   if (minutes < DURATION.simulation) {
     en.push('Some longer activities do not fit in one day, so the plan uses shorter ones.');
     ar.push('بعض الأنشطة الأطول لا تتسع في يوم واحد، لذلك تستخدم الخطة أنشطة أقصر.');
   }
-  if (hasGoal) {
-    en.push(`${goalDays} of the 7 days include practice linked to your goal.`);
-    ar.push(`${goalDays} من الأيام السبعة فيها تدريب مرتبط بهدفك.`);
-  }
+  const g = hasGoal ? goalSentence(goalDays) : null;
+  if (g) { en.push(g.en); ar.push(g.ar); }
   en.push('This is a suggested plan, not a promise of results. You can change it at any time.');
   ar.push('هذه خطة مقترحة، وليست وعدًا بنتائج. يمكنك تغييرها في أي وقت.');
   return {en: en.join(' '), ar: ar.join(' ')};
 }
 
-// A 7-day plan from today (learner days in Cairo time). Each day fills the learner's minutes with ranked activities,
-// starting one place further down the ranking each day for variety; a review opens every day when cards are due.
+// Days between two planned reviews when the learner has cards but none is due yet (our estimate).
+export const REVIEW_EVERY_DAYS = 2;
+
+// A 7-day plan from today (learner days in Cairo time). Each day fills the learner's minutes with the activities that
+// fit, starting one place further down the ranking each day for variety. A review is planned today when cards are due,
+// then every second day while the learner has cards; it is dropped on a day that the top-ranked activity leads when it
+// would leave no room for it (except today when the review comes first). Minutes are at least 5, so a day is never empty.
 export function weeklyPlan(model, {due = 0, cards = 0, settings = {}, now = Date.now()} = {}) {
   const s = settingsFrom(settings);
-  const ranked = rankActivities(model, {due, goal: s.goal}).filter(r => r.kind !== 'review');
+  const all = rankActivities(model, {due, goal: s.goal});
+  const ranked = fitting(all.filter(r => r.kind !== 'review'), s.minutes);
+  const top = ranked[0];
+  const reviewFirst = all[0]?.kind === 'review' && all[0].score === Infinity;
   const goalKinds = GOAL_KINDS[s.goal] || [];
   const days = [];
+  let lastReview = -Infinity;
   for (let d = 0; d < 7; d++) {
     const items = [];
     let left = s.minutes;
-    const reviewToday = d === 0 ? due > 0 : cards > 0;
-    if (reviewToday && left >= DURATION.review) { items.push({kind: 'review', minutes: DURATION.review}); left -= DURATION.review; }
+    let review = d === 0 ? due > 0 : cards > 0 && d - lastReview >= REVIEW_EVERY_DAYS;
+    const blocksTop = ranked[d % ranked.length] === top && DURATION.review + DURATION[top.kind] > s.minutes;
+    if (review && blocksTop && !(d === 0 && reviewFirst)) review = false;
+    if (review && left >= DURATION.review) { items.push({kind: 'review', minutes: DURATION.review}); left -= DURATION.review; lastReview = d; }
     for (let j = 0; j < ranked.length && left > 0; j++) {
       const r = ranked[(d + j) % ranked.length];
       if (DURATION[r.kind] <= left && !items.some(i => i.kind === r.kind)) { items.push({kind: r.kind, minutes: DURATION[r.kind], skill: r.skill}); left -= DURATION[r.kind]; }

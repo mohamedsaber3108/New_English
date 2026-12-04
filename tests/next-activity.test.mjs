@@ -32,8 +32,12 @@ console.log('-- fixed learners give a fixed next activity');
   ok(weakSpeaking.kind === 'pronunciation', `weak spoken production -> ${weakSpeaking.kind}`);
   const manyDue = N.nextBestActivity(model(60, {writing: 20}), {due: 12});
   ok(manyDue.kind === 'review' && manyDue.reason.why === 'due-reviews' && manyDue.reason.due === 12 && manyDue.minutes === 5, `12 due cards -> ${manyDue.kind} first (memory before new practice)`);
-  const travel = N.nextBestActivity(model(50), {settings: {goal: 'Travel & everyday life'}});
-  ok(travel.kind === 'simulation' && travel.reason.why === 'goal', `even skills, travel goal -> ${travel.kind} (${travel.reason.why})`);
+  const travel = N.nextBestActivity(model(90), {settings: {goal: 'Travel & everyday life', minutes: 20}});
+  ok(travel.kind === 'simulation' && travel.reason.why === 'goal', `strong skills, travel goal, 20 min -> ${travel.kind} (${travel.reason.why}: the goal is the largest part)`);
+  const even = N.nextBestActivity(model(50), {settings: {goal: 'Travel & everyday life', minutes: 20}});
+  ok(even.kind === 'simulation' && even.reason.why === 'weak-skill', `even skills at 50, travel goal -> ${even.kind} (${even.reason.why}: the skill part 0.5 is larger than the goal part 0.3)`);
+  const pat = N.nextBestActivity(model(90, {}, {articles: 3}));
+  ok(['writing', 'coach'].includes(pat.kind) && pat.reason.why === 'error-pattern' && pat.reason.pattern === 'articles', `strong skills, article errors -> ${pat.kind} (${pat.reason.why})`);
   const articles = N.nextBestActivity(model(60, {}, {articles: 3}), {settings: {level: 'A1'}});
   const pol = feedbackPolicy('A1', ['articles']);
   ok(['writing', 'coach'].includes(articles.kind) && articles.reason.pattern === 'articles' && articles.focus.pattern === 'articles' && articles.focus.action === (pol.raise[0] || pol.later[0]).action && articles.focus.explain === pol.explain && articles.focus.level === 'A1',
@@ -41,7 +45,14 @@ console.log('-- fixed learners give a fixed next activity');
   const m = model(55, {writing: 30, listening: 40}, {'verb-tense': 2, vocabulary: 1});
   ok(JSON.stringify(N.nextBestActivity(m, {due: 3, settings: {goal: 'Study & university', minutes: 20}})) === JSON.stringify(N.nextBestActivity(structuredClone(m), {due: 3, settings: {goal: 'Study & university', minutes: 20}})), 'the same learner always gets the same next activity');
   const empty = N.nextBestActivity(buildModel({now: NOW}));
-  ok(N.KINDS.includes(empty.kind) && empty.focus.level === 'A2', `a new learner with no evidence gets ${empty.kind}, focus level A2`);
+  ok(N.KINDS.includes(empty.kind) && empty.focus.level === 'A2' && empty.minutes <= 10, `a new learner with no evidence (10 min a day) gets ${empty.kind}, ${empty.minutes} min, focus level A2`);
+  // fix 1: only activities that fit the daily minutes
+  const fits = [5, 10, 14, 20].map(m => N.nextBestActivity(model(60, {'spoken-interaction': 5, listening: 5}), {settings: {minutes: m}}));
+  ok(fits.every((f, i) => f.minutes <= [5, 10, 14, 20][i]) && fits[3].kind === 'simulation' && fits[0].minutes === 5, `the next activity fits the daily minutes (5, 10, 14, 20 min: ${fits.map(f => f.kind + ' ' + f.minutes).join(', ')})`);
+  // two learners: each gets their own pick, whatever order they are asked in
+  const A = model(60, {writing: 20}), Bm = model(60, {reading: 15});
+  const a1 = N.nextBestActivity(A), b1 = N.nextBestActivity(Bm), a2 = N.nextBestActivity(A);
+  ok(a1.kind === 'writing' && b1.kind === 'story' && JSON.stringify(a1) === JSON.stringify(a2), 'two learners get different picks, and asking for one does not change the other');
 }
 
 console.log('-- settings and levels');
@@ -58,7 +69,16 @@ console.log('-- weekly plan');
   const w = N.weeklyPlan(model(60, {writing: 20}), {due: 4, cards: 10, settings: {minutes: 20, goal: 'Career & interviews'}, now: NOW});
   ok(w.days.length === 7 && w.days.every((d, i) => d.day === learnerDay(NOW + i * 86400000)), '7 days from today (learner days, Cairo time)');
   ok(w.days.every(d => d.minutes <= 20 && d.minutes === d.items.reduce((n, i) => n + i.minutes, 0) && new Set(d.items.map(i => i.kind)).size === d.items.length) && w.planned === w.days.reduce((n, d) => n + d.minutes, 0), 'each day fits the 20 minutes a day, with no activity twice in a day');
-  ok(w.days.every(d => d.items[0].kind === 'review'), 'with due cards and a review list, each day opens with a short review');
+  const rdays = w.days.map((d, i) => d.items.some(x => x.kind === 'review') ? i : null).filter(i => i !== null);
+  ok(rdays.join() === '0,2,4,6' && w.days.every(d => d.items.filter(x => x.kind === 'review').every(x => d.items[0] === x)), `a review today when cards are due, then every second day (days ${rdays.join(', ')})`);
+  // fix 2: at 10 minutes a day with cards, the review does not crowd out the top-ranked activity
+  const w10 = N.weeklyPlan(model(60, {writing: 20}), {due: 3, cards: 10, settings: {minutes: 10}, now: NOW});
+  ok(w10.days[0].items.map(i => i.kind).join() === 'writing' && w10.days.some(d => d.items.some(i => i.kind === 'review')) && new Set(w10.days.map(d => d.items.map(i => i.kind).join())).size >= 3,
+    `10 min a day with cards: weak writing leads day 0 (the review is dropped there) and reviews still appear (${w10.days.map(d => d.items.map(i => i.kind).join('+')).join(' | ')})`);
+  const fresh = N.weeklyPlan(buildModel({now: NOW}), {due: 0, cards: 5, now: NOW});
+  ok(new Set(fresh.days.map(d => d.items.map(i => i.kind).join())).size >= 3, `a new learner with cards at the default 10 minutes gets varied days (${fresh.days.map(d => d.items.map(i => i.kind).join('+')).join(' | ')})`);
+  const first = N.weeklyPlan(model(60), {due: 12, cards: 12, settings: {minutes: 10}, now: NOW});
+  ok(first.days[0].items[0].kind === 'review', 'with 10 or more due cards, the review stays first today even at 10 minutes');
   ok(new Set(w.days.map(d => d.items.map(i => i.kind).join())).size > 1, 'the days vary');
   const short = N.weeklyPlan(model(60), {settings: {minutes: 5}, now: NOW});
   ok(short.days.every(d => d.items.length === 1 && d.items[0].minutes === 5) && short.planned === 35, 'with 5 minutes a day, each day holds one 5-minute activity');
@@ -80,6 +100,13 @@ console.log('-- the "can this fit" note promises nothing (English and Arabic)');
   ok(notes.every(n => !PROMISE_EN.test(n.en) && !PROMISE_AR.test(n.ar)), 'no note promises a level, fluency, a result or a date');
   ok(notes.every(n => n.en.includes('not a promise of results') && n.ar.includes('وليست وعدًا بنتائج')), 'each note says the plan is a suggestion, not a promise of results');
   ok(/140 minutes you set \(20 a day\)/.test(notes[0].en) && /7 days include practice linked to your goal/.test(notes[0].en) && /do not fit in one day/.test(notes[1].en) && !/goal/.test(notes[1].en) && !/goal/.test(notes[2].en), 'the note compares the planned minutes with the minutes set, names goal days only for a goal with activities, and says when long activities do not fit');
+  // fix 3: Arabic counted minutes and the goal-days sentence
+  ok(notes[0].ar.includes('(20 دقيقة يوميًا)') && notes[1].ar.includes('(5 دقائق يوميًا)') && notes[1].ar.includes('من أصل 35 دقيقة') && N.weeklyPlan(model(60), {settings: {minutes: 10}, now: NOW}).fit.ar.includes('(10 دقائق يوميًا)'), 'Arabic minutes: دقائق for 3 to 10, دقيقة for 11 and up');
+  ok(N.arMinutes(3) === '3 دقائق' && N.arMinutes(10) === '10 دقائق' && N.arMinutes(11) === '11 دقيقة' && N.arMinutes(140) === '140 دقيقة', 'arMinutes: 3 and 10 take دقائق, 11 and 140 take دقيقة');
+  const g = n => N.fitNote({planned: 70, minutes: 10, goalDays: n, hasGoal: true});
+  ok(g(1).en.includes('1 of the 7 days includes practice linked to your goal.') && g(1).ar.includes('يوم واحد من الأيام السبعة فيه تدريب مرتبط بهدفك.'), 'one goal day: "1 of the 7 days includes" / "يوم واحد ... فيه"');
+  ok(g(2).en.includes('2 of the 7 days include practice') && g(2).ar.includes('يومان من الأيام السبعة فيهما تدريب مرتبط بهدفك.'), 'two goal days: "يومان ... فيهما"');
+  ok(!/goal/.test(g(0).en) && !g(0).ar.includes('بهدفك') && g(0).en.includes('not a promise of results'), 'no goal day: the sentence is left out in both languages');
   console.log('  note (en): ' + notes[0].en);
   console.log('  note (ar): ' + notes[0].ar);
 }
@@ -109,11 +136,15 @@ console.log('-- API');
   try {
     const off = await start({});
     const c0 = await register(off.o);
-    ok((await call(off.o, '/api/customer/learning/plan', {cookie: c0})).status === 404, 'flag off: the plan route is 404');
+    ok((await call(off.o, '/api/customer/learning/plan', {cookie: c0})).status === 404 && (await call(off.o, '/api/customer/learning/plan')).status === 404, 'flag off: the plan route is 404, signed in or not');
     await stopServer(off.child);
 
     const on = await start({NEXT_ACTIVITY_PLAN: 'true'});
     ok((await call(on.o, '/api/customer/learning/plan')).status === 401, 'flag on: the plan needs sign-in');
+    const nobody = await register(on.o);
+    const n0 = await call(on.o, '/api/customer/learning/plan', {cookie: nobody});
+    ok(n0.status === 200 && n0.data.next.kind !== 'review' && n0.data.next.minutes <= 10 && n0.data.week.days.every(d => d.items.length > 0 && !d.items.some(i => i.kind === 'review')) && n0.data.week.fit.ar.includes('يوميًا'),
+      `a learner with no cards or activities gets a plan (${n0.data.next?.kind}, no review)`);
     const c = await register(on.o);
     await call(on.o, '/api/customer/learning/activities', {method: 'POST', cookie: c, body: {ref: 'story', title: 'The last train', words: ['platform', 'ticket']}});
     const before = JSON.stringify((await call(on.o, '/api/customer/export', {cookie: c})).data.reviewCards) + JSON.stringify((await call(on.o, '/api/customer/learning/history', {cookie: c})).data);
