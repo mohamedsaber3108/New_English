@@ -121,6 +121,26 @@ try {
   ok(!(await banner(cur.page).isVisible()), 'a choice under the current policy version counts: no banner');
   await cur.ctx.close();
 
+  // ---- 4b. speech starts only from the learner's own click, never later on its own ----
+  // A click gives the page "transient user activation" for about 5 seconds (Chrome). fromUserGesture() reads it, so a
+  // speak call that runs after an await (a slow reply) or a scripted click outside that window does not start.
+  const v = await open(JSON.stringify({v: 1, policy: POLICY_VERSION, necessary: true, analytics: false}));
+  await v.page.goto(o + '/#landing');
+  await settle(v.page);
+  const playBtn = v.page.getByRole('button', {name: /اسمع مثالًا|بيشغّل الجملة/});
+  await playBtn.waitFor({timeout: 10000});
+  ok((await counts(v.page)).speak === 0, 'speech: nothing speaks when the page loads');
+  await playBtn.click(); // a real click (Playwright input): the learner's own gesture
+  const afterClick = (await counts(v.page)).speak;
+  ok(afterClick === 1, `speech: the learner's click on the voice button starts it (${afterClick})`);
+  // the same handler, run after an await long enough for the click's activation to expire (a slow reply)
+  const late = await v.page.evaluate(() => new Promise(r => setTimeout(() => { const b = [...document.querySelectorAll('.m-demo button')].find(x => /اسمع مثالًا|بيشغّل الجملة/.test(x.textContent)); b?.click(); r({clicked: !!b, active: navigator.userActivation?.isActive}); }, 5600)));
+  const afterLate = (await counts(v.page)).speak;
+  ok(late.clicked && late.active === false && afterLate === 1, `speech: 5.6 s later, a scripted click (no user activation) does not start it (${afterLate}; activation ${late.active})`);
+  await sleep(500);
+  ok((await counts(v.page)).speak === 1, 'speech: and nothing starts later on its own');
+  await v.ctx.close();
+
   // ---- 5. positive controls: the counters and the outside() filter really see a call when one is made ----
   const p = await open(null);
   await p.page.goto(o + '/#pricing');

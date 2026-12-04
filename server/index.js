@@ -11,7 +11,7 @@ import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
-import {operationsRouter} from './operations.js';
+import {operationsRouter,requireAnalyticsConsent} from './operations.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
@@ -19,6 +19,7 @@ import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
 import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {createAdapter,openaiProvider,selectChat} from './aiadapter.js';
 import {createBudget} from './aibudget.js';
+import {learnerLanguages} from './languages.js';
 import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
 installProcessHandlers();
@@ -29,7 +30,7 @@ if(configFindings.some(f=>f.level==='fatal')){log('error','refusing to start: fi
 const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 // SEC-6: deployed git sha (REVISION written by scripts/deploy.sh, or APP_REVISION), read once; 'unknown' when absent.
 const revision=readRevision({root});const port=Number(process.env.PORT||4100);
-app.disable('x-powered-by');app.use(requestMiddleware());app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+app.disable('x-powered-by');app.use(requestMiddleware());app.post('/api/events',requireAnalyticsConsent);app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
 // CSP: scripts only from this origin (no inline/eval) — the main XSS defence. Inline style attributes are needed by
 // React style props (progress bars). Fonts are self-hosted. Paymob checkout is a top-level navigation (not framed).
 res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:","worker-src 'self'","manifest-src 'self'","frame-ancestors 'none'","base-uri 'self'","form-action 'self'","object-src 'none'"].join('; '));
@@ -62,7 +63,7 @@ app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
 const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json({error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
-app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:Object.keys(packs)}));
+app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
 // (the limiter falls back to per-instance memory limits so the service stays available and limited).

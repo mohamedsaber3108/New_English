@@ -13,7 +13,7 @@
 // rule-based feedback (the guided scene) or "temporarily unavailable", so a fallback needs no new route code.
 // No text is logged; metrics carry the task, provider and outcome only.
 import {chat as openaiChat, aiConfigured, AiError} from './ai.js';
-import {inc} from './observability.js';
+import {inc, log} from './observability.js';
 
 export const CAPABILITIES = ['chat', 'json', 'speech', 'transcribe'];
 export const adapterEnabled = (env = process.env) => env.AI_ADAPTER_ENABLED === 'true';
@@ -118,7 +118,9 @@ export function createAdapter({providers, budget, day = () => new Date().toISOSt
           last = e;
           if (!retryable(e)) break;
         } finally {
-          if (rid) await (spent ? budget.settle(userId, rid) : budget.release(userId, rid));
+          // never throw from here: a failed settle or release must not replace the reply or the real error. The
+          // reservation then expires on its own (provider timeout + grace). Fixed code only, no ids or text.
+          if (rid) { try { await (spent ? budget.settle(userId, rid) : budget.release(userId, rid)); } catch { inc('ai_adapter_total', {feature, provider: provider.id, outcome: spent ? 'settle_failed' : 'release_failed'}); log('warn', 'ai budget reservation not closed', {code: spent ? 'settle_failed' : 'release_failed'}); } }
         }
       }
       throw new AdapterError('AI providers unavailable', last instanceof AiError || last instanceof AdapterError ? last.kind : 'unavailable', {tried});
