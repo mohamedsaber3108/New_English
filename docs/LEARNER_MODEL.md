@@ -35,7 +35,8 @@ every 60 days, so recent work counts more.
 **Default taken, owner may change:** an activity row has no score today (the app records completions), so a finished
 activity counts as outcome 0.7. When an activity carries a real `metrics.score` that score is used. A score is a
 number or a numeric string: up to 1 it is a share (**1 means 100%**), above 1 a percentage (`80` = 0.8); values are
-clamped to 0..1. `null`, `undefined`, `''`, booleans, arrays, objects and other text mean "unscored" and use the 0.7
+clamped to 0..1 (decided: a negative score, such as -5 or "-20", is clamped to 0, a real bad score, not dropped;
+default taken, owner may change). `null`, `undefined`, `''`, booleans, arrays, objects and other text mean "unscored" and use the 0.7
 default. Legacy import rows are not evidence.
 
 **Default taken, owner may change:** a scene (`simulation`) is mostly typed today, so it is weak spoken evidence: weight
@@ -60,15 +61,16 @@ What feeds them today:
 |---|---|
 | a wrong placement answer on `g1` or `g2` (our own grammar items) | `verb-tense` |
 | a wrong placement answer on `v1` or `v2` | `vocabulary` |
-| each lapse of a review card | `vocabulary` |
+| each lapse of a review card (at most 20 per card) | `vocabulary` |
 | `metrics.patterns` on an activity (ids from the fixed set only; others ignored) | that pattern |
 
 `classifyText(text)` groups one piece of learner text into pattern ids with simple rules (for example "Yesterday I go"
 -> `verb-tense`, "a apple" -> `articles`, "in Monday" -> `prepositions`, "Always I drink" -> `word-order`, a short list
 of common misspellings -> `spelling`). It returns ids only. The rules are narrow on purpose and fire only on clear
 errors: "I was", "if she were", fronted "Sometimes", "Usually" and "Often", "Yesterday I didn't go", "we decided to go"
-and "an FBI", "an MBA", "an SQL" are correct and give no pattern; the test keeps a block of 30 correct sentences that
-must give none. No rule emits `punctuation` (missing end punctuation is normal in chat); the id stays in the fixed set
+and "an FBI", "an MBA", "an SQL", "a utility", "a unique", and a capital A that names a letter ("Vitamin A is",
+"Plan A is"; capital A counts as the article only at the start of a sentence) are correct and give no pattern; the
+test keeps a block of correct sentences that must give none. No rule emits `punctuation` (missing end punctuation is normal in chat); the id stays in the fixed set
 for other sources.
 
 **Activity refs:** the `ref` in an example comes from `learning_activities.ref`, which the server validates when the
