@@ -16,7 +16,7 @@
 .ad-envbar-origin{font-size:13px;color:#cfe8dd}
 .ad-state{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .ad-empty.ad-state{justify-content:center}
-.ad-tabs button:focus-visible,.ad-btn:focus-visible,.ad-table tr:focus-visible{outline:2px solid #8de5b9;outline-offset:2px}
+.ad-tabs button:focus-visible,.ad-btn:focus-visible,.ad-table tr:focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 .ad-stack{display:grid;gap:14px;align-content:start;min-width:0}
 .ad-split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
 .ad-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
@@ -122,7 +122,7 @@
 .ad-kpi-chart{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid #46736a;direction:ltr}
 .ad-kpi-chart i{flex:1;min-height:2px;background:#4f8a72;border-radius:3px 3px 0 0}
 .ad-kpi-scroll{max-height:200px;overflow:auto;border-radius:8px}
-.ad-kpi-scroll:focus-visible{outline:2px solid #8de5b9;outline-offset:2px}
+.ad-kpi-scroll:focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 .ad-kpi-table{border-collapse:collapse;font-size:13px;width:100%}
 .ad-kpi-table th,.ad-kpi-table td{padding:2px 8px;text-align:start;border-bottom:1px solid #2c5a4f}
 @media(max-width:560px){.ad-kpi-body{grid-template-columns:1fr}}
@@ -130,5 +130,26 @@
 .ad-engine-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ad-engine-detail,.ad-engine-ok{margin:0;font-size:13px;color:#b9d2c9;overflow-wrap:anywhere}
 .ad-engine-error{margin:0;font-size:13px;color:#ffc2b9;overflow-wrap:anywhere}
+/* ADM-18 command palette (AdminPalette.jsx) */
+.ad-pal-open{align-self:flex-start}
+.ad-pal-open kbd{font:inherit;font-size:12px;border:1px solid #4f8a72;border-radius:6px;padding:0 6px;color:#b9d2c9}
+.ad-pal-back{position:fixed;inset:0;background:rgba(4,18,14,.72);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;z-index:60}
+.ad-pal{width:min(560px,100%);background:#102e26;border:1px solid #4f8a72;border-radius:14px;padding:12px;color:#e6f6ec;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.ad-pal-input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #4f8a72;background:#0a221c;color:#e6f6ec}
+.ad-pal-input:focus{outline:3px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
+.ad-pal-input::placeholder{color:#b9d2c9;opacity:1}
+.ad-pal-hint kbd{font:inherit;border:1px solid #4f8a72;border-radius:5px;padding:0 4px}
+.ad-pal-list{list-style:none;margin:10px 0 0;padding:0;max-height:50vh;overflow:auto}
+.ad-pal-list li{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;cursor:pointer}
+.ad-pal-list li small{color:#b9d2c9}
+.ad-pal-list li.active{background:#1f5444;outline:2px solid var(--usam-color-focus, #8de5b9)}
+.ad-pal-empty{margin:10px 4px;color:#dcebe2}
+.ad-pal-hint{margin:8px 4px 0;color:#b9d2c9}
+/* SHC-1 focus ring in the light theme. Cards, the table panel, the quick-search panel and the table search box have FIXED dark fills in both themes, so inside them the focus role stays the pale dark-theme value; the page behind them is light in the light theme, so controls directly on the page (the section tabs, the header buttons) keep the darker light ring. Set per panel, not on the console root, for that reason. */
+.x-card,.ad-table-wrap,.ad-pal,.ad-search{--usam-color-focus:#8de5b9}
+/* The console sits inside .marketing, whose `.marketing button:focus-visible` (and input, select, textarea) ring is the
+   marketing --m-lime: #b88727 in light, 2.9:1 on the light page. This rule outranks it (0,4,1 against 0,2,1) so every
+   console control, on the page or in a panel or the step-up dialog, uses the focus role set above. */
+.marketing :is(.ad-page,.ad-modal-back) :is(button,a[href],input,select,textarea):focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

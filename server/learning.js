@@ -3,6 +3,8 @@
 // records; the browser can no longer set XP, streaks or review state directly.
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
+import {review as fsrsReview, schedulerName} from './fsrs.js';
+import {award as awardPoints, awardActivity, pointsLedgerEnabled} from './points.js';
 
 // ---------------------------------------------------------------- rules (pure)
 export const KINDS = ['simulation', 'coach', 'story', 'writing', 'pronunciation'];
@@ -43,7 +45,7 @@ const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').t
 export function parseActivity(body = {}) {
   const ref = cleanText(body.ref ?? body.id, 40).toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(ref)) throw Object.assign(Error('Invalid activity reference.'), {status: 400});
-  const kind = KIND_BY_REF[ref] || 'simulation';
+  const kind = Object.hasOwn(KIND_BY_REF, ref) ? KIND_BY_REF[ref] : 'simulation'; // own keys only: ref 'constructor' is a plain simulation
   const title = cleanText(body.title, 120);
   if (title.length < 2) throw Object.assign(Error('Activity title is required.'), {status: 400});
   const words = Array.isArray(body.words) ? [...new Set(body.words.map(w => cleanText(w, 40).toLowerCase()).filter(w => w.length >= 2))].slice(0, MAX_WORDS_PER_ACTIVITY) : [];
@@ -53,7 +55,18 @@ export function parseActivity(body = {}) {
   return {ref, kind, title, words, clientId, summary: cleanText(body.summary, 400), metrics, skill: SKILL_BY_KIND[kind]};
 }
 
-const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses});
+// FSRS state is carried only when the card has it, so an SM-2 card keeps exactly its old shape.
+const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses,
+  ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty, fsrsState: c.fsrsState, fsrsStep: c.fsrsStep ?? null} : {})});
+// FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
+export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
+// What the learner gets back: with the flag off, a card keeps its old shape even when its row holds FSRS state
+// (from an earlier FSRS run); the state stays in the row. The data export still returns the whole row.
+export const learnerCard = (card, env = process.env) => {
+  if (schedulerName(env) === 'fsrs') return card;
+  const {stability, difficulty, fsrsState, fsrsStep, ...old} = card;
+  return old;
+};
 
 // ---------------------------------------------------------------- services (database)
 // repo: server/db/repo.js; q: db or transaction handle.
@@ -96,7 +109,7 @@ export function createLearning(repo) {
     const latest = await L.latestAssessment(q, user.id);
     const out = {
       xp, streak: streakFrom(days), lastActive: last ? new Date(last).toDateString() : '',
-      evidence, completed, reviews: cards,
+      evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),
     };
     if (latest) Object.assign(out, {level: latest.result.level, skills: latest.result.skills, assessmentDone: true, assessedAt: latest.createdAt});
@@ -115,6 +128,8 @@ export function createLearning(repo) {
       const xp = today < DAILY_XP_ACTIVITIES() ? XP_PER_ACTIVITY : 0;
       const activity = {id: randomUUID(), userId: user.id, ...a, xp, day, createdAt: new Date(now).toISOString()};
       await L.insertActivity(t, activity);
+      // FEA-11: points in the same transaction (learner row locked above); nothing when POINTS_LEDGER is off
+      const points = await awardActivity(t, {userId: user.id, activity, day, now});
       let added = 0;
       if (a.words.length) {
         let count = await L.cardCount(t, user.id);
@@ -123,25 +138,55 @@ export function createLearning(repo) {
           if (await L.upsertCard(t, user.id, toCardRow(newCard(w, now)), now, {onlyIfMissing: true})) { count++; added++; }
         }
       }
-      return {activity: {id: activity.id, ref: a.ref, kind: a.kind, xp, createdAt: activity.createdAt, newCards: added}, duplicate: false};
+      return {activity: {id: activity.id, ref: a.ref, kind: a.kind, xp, createdAt: activity.createdAt, newCards: added, ...(pointsLedgerEnabled() ? {points} : {})}, duplicate: false};
     });
     return {...res, progress: await progress(db, user)};
   }
 
-  // Grades one review card with SM-2 and stores the new state.
+  // Grades one review card (SM-2, or FSRS-6 under SCHEDULER=fsrs) and stores the new state.
   async function gradeReview(db, user, body) {
     const word = cleanText(body?.word, 40).toLowerCase();
     if (word.length < 2 || typeof body?.good !== 'boolean') throw Object.assign(Error('Send {word, good: true|false}.'), {status: 400});
     await ensureImported(db, user);
     const now = Date.now();
+    let points = null;
     const card = await db.tx(async t => {
+      // with points on, the learner row is locked first, in the same order as recordActivity (no deadlock)
+      if (pointsLedgerEnabled()) await L.lockUser(t, user.id);
       const current = await L.cardForUpdate(t, user.id, word);
       if (!current) throw Object.assign(Error('This word is not in your review list.'), {status: 404});
-      const next = sm2(current, gradeFromBinary(body.good), now);
-      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true});
+      const next = scheduleReview(current, gradeFromBinary(body.good), now);
+      // An SM-2 step after FSRS state: empty the FSRS columns (stale once SM-2 moves the card); FSRS converts afresh.
+      await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true, clearFsrs: Number.isFinite(current.stability) && !Number.isFinite(next.stability)});
+      // FEA-11: a remembered card earns retrieval points once per card per learner day
+      if (body.good) { const day = learnerDay(now); points = await awardPoints(t, {userId: user.id, rule: 'retrieval', source: `${word}:${day}`, day, now}); }
       return next;
     });
-    return {card: toCardRow(card), reviews: await L.cards(db, user.id)};
+    return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c)), ...(pointsLedgerEnabled() ? {points: points ? [points] : []} : {})};
+  }
+
+  // FEA-5 retake rule: one completed placement v2 attempt per learner per `days` days. retryAt is when the next one is
+  // allowed, or null when one is allowed now.
+  async function placementV2RetryAt(q, userId, days, now = Date.now()) {
+    const last = await L.lastPlacementV2Since(q, userId, new Date(now - days * 86400000).toISOString());
+    return last ? new Date(Date.parse(last) + days * 86400000).toISOString() : null;
+  }
+  // How many completed v2 attempts the learner has stored (a count over all their rows): the item-order seed. Other
+  // rows (overrides, v1 results) do not move it, so the seed cannot change in the middle of an attempt.
+  async function placementV2Attempts(q, userId) {
+    return L.placementV2Count(q, userId);
+  }
+  // Atomic: the learner row is locked (FOR UPDATE) for the check and the insert in one transaction, so of several
+  // parallel attempts exactly one is stored; the others get {retryAt} and store nothing.
+  async function recordPlacementV2(db, userId, answers, result, days) {
+    return db.tx(async t => {
+      await L.lockUser(t, userId);
+      const now = Date.now(), retryAt = await placementV2RetryAt(t, userId, days, now);
+      if (retryAt) return {stored: false, retryAt};
+      const row = {id: randomUUID(), userId, kind: 'placement', answers, result, createdAt: new Date(now).toISOString()};
+      await L.insertAssessment(t, row);
+      return {stored: true, row};
+    });
   }
 
   async function recordAssessment(db, userId, answers, result) {
@@ -150,5 +195,5 @@ export function createLearning(repo) {
     return row;
   }
 
-  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment};
+  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment, placementV2RetryAt, recordPlacementV2, placementV2Attempts};
 }
