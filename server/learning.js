@@ -157,11 +157,30 @@ export function createLearning(repo) {
     return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c))};
   }
 
+  // FEA-5 retake rule: one completed placement v2 attempt per learner per `days` days. retryAt is when the next one is
+  // allowed, or null when one is allowed now.
+  async function placementV2RetryAt(q, userId, days, now = Date.now()) {
+    const last = await L.lastPlacementV2Since(q, userId, new Date(now - days * 86400000).toISOString());
+    return last ? new Date(Date.parse(last) + days * 86400000).toISOString() : null;
+  }
+  // Atomic: the learner row is locked (FOR UPDATE) for the check and the insert in one transaction, so of several
+  // parallel attempts exactly one is stored; the others get {retryAt} and store nothing.
+  async function recordPlacementV2(db, userId, answers, result, days) {
+    return db.tx(async t => {
+      await L.lockUser(t, userId);
+      const now = Date.now(), retryAt = await placementV2RetryAt(t, userId, days, now);
+      if (retryAt) return {stored: false, retryAt};
+      const row = {id: randomUUID(), userId, kind: 'placement', answers, result, createdAt: new Date(now).toISOString()};
+      await L.insertAssessment(t, row);
+      return {stored: true, row};
+    });
+  }
+
   async function recordAssessment(db, userId, answers, result) {
     const row = {id: randomUUID(), userId, kind: 'placement', answers, result, createdAt: new Date().toISOString()};
     await L.insertAssessment(db, row);
     return row;
   }
 
-  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment};
+  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment, placementV2RetryAt, recordPlacementV2};
 }

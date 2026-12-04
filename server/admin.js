@@ -16,6 +16,7 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
+import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
@@ -32,7 +33,7 @@ const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGR
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
   'users.read': 'View learner accounts, subscriptions and activity summaries',
-  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified',
+  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified, override a placement level (reason and audit)',
   'orders.read': 'View orders and payment status',
   'orders.write': 'Activate manual payments, record refunds, grant/revoke entitlements',
   'support.read': 'View support tickets',
@@ -696,6 +697,29 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     await audit(q, {event: 'entitlement_revoked', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {language: 'English', existed: had, reason}});
     return {revoked: had};
   }, {sensitive: true}));
+
+  // FEA-5: override a learner's placement level (overall, or one skill of a v2 result). No earlier admin path set a
+  // level. The learner's latest result is copied with the new level into a new assessments row of kind
+  // 'placement-override' (no migration); the profile level and the learner model read the latest row, so they follow.
+  // A reason is required; the audit row holds who, the learner, the old and new level and the reason.
+  router.post('/admin/users/:id/placement-level', ...userAction('users.write', async (q, u, req) => {
+    const reason = reasonOf(req), level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
+    if (!PLACEMENT_LEVELS.includes(level)) throw httpError(400, 'Choose a level: A1, A2, B1, B2, C1 or C2.');
+    if (skill !== null && !PLACEMENT_SKILLS.includes(skill)) throw httpError(400, 'Skill must be Listening, Reading, Grammar or Vocabulary.');
+    const latest = await repo.learning.latestAssessment(q, u.id);
+    if (!latest) throw httpError(409, 'This learner has no placement result to override.');
+    if (skill && latest.result?.version !== 2) throw httpError(409, 'Per-skill levels exist only on placement v2 results.');
+    const from = skill ? latest.result.skillLevels?.[skill] ?? null : latest.result?.level ?? null;
+    // detail is emptied so the learner model does not count the same answers twice (it reads every row's detail)
+    const result = {...structuredClone(latest.result || {}), detail: []};
+    if (skill) { result.skillLevels = {...result.skillLevels, [skill]: level}; result.skills = {...result.skills, [skill]: scoreFor(level)}; } else result.level = level;
+    const at = nowIso();
+    result.override = {by: req.admin.legacy ? 'legacy-token' : req.admin.id, skill, from, to: level, reason, at, basedOn: latest.id};
+    const row = {id: randomUUID(), userId: u.id, kind: 'placement-override', answers: {}, result, createdAt: at};
+    await repo.learning.insertAssessment(q, row);
+    await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, assessmentId: row.id, basedOn: latest.id}});
+    return {placement: {level: result.level ?? null, skillLevels: result.skillLevels ?? null, assessmentId: row.id}};
+  }));
 
   // ---------------- Orders ----------------
   router.get('/admin/orders', requireAdmin('orders.read'), async (req, res) => {
