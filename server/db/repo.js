@@ -435,6 +435,8 @@ export const learning = {
   },
   // FEA-5: the newest completed placement v2 attempt (kind placement, result version 2) after `since` (ISO time).
   async lastPlacementV2Since(q, userId, since) { const r = (await q.query("SELECT created_at FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2' AND created_at > $2 ORDER BY created_at DESC LIMIT 1", [userId, since])).rows[0]; return r ? iso(r.created_at) : null; },
+  // FEA-5: how many completed placement v2 attempts a learner has stored (all of them, not a window of rows).
+  async placementV2Count(q, userId) { return Number((await q.query("SELECT count(*) AS n FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2'", [userId])).rows[0].n); },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
   async latestAssessment(q, userId) { const r = (await q.query('SELECT * FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 1', [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
