@@ -25,6 +25,8 @@ const PLACEMENT_SKILL = {Reading: 'reading', Listening: 'listening'};
 export const COMPLETION_OUTCOME = 0.7;
 export const HALF_LIFE_DAYS = 60;
 const PRIOR = 1;            // Beta(1, 1): with no evidence the estimate is 50 and the confidence 0
+// At most this many lapses count from one review card (a bad or huge value cannot flood the vocabulary pattern).
+export const MAX_LAPSES_PER_CARD = 20;
 const CONFIDENCE_K = 4;     // confidence = evidence / (evidence + 4): 1 activity -> 0.2, 4 -> 0.5, 12 -> 0.75
 
 // A score is a real number or a numeric string. null, undefined, '', booleans, objects and other text mean "unscored"
@@ -36,8 +38,10 @@ export const scoreOf = m => {
   else if (typeof raw === 'string' && /^\s*-?\d+(?:\.\d+)?\s*$/.test(raw)) s = Number(raw);
   else return null;
   if (!Number.isFinite(s)) return null;
+  // Decided (default taken, owner may change): a negative score is clamped to 0, a real bad score, not dropped.
+  if (s < 0) return 0;
   const v = s > 1 ? s / 100 : s;
-  return Math.min(1, Math.max(0, v));
+  return Math.min(1, v);
 };
 const decay = (atMs, now) => Math.pow(0.5, Math.max(0, now - atMs) / 86400000 / HALF_LIFE_DAYS);
 
@@ -57,8 +61,10 @@ const RULES = [
   // a past marker followed straight by a subject and a base verb ("Yesterday I go"), or a subject and a base verb
   // with a past marker shortly after ("I see him last week"); NOT "Yesterday I didn't go" or "we decided to go"
   ['verb-tense', new RegExp(String.raw`\b${PAST},? (i|we|they|he|she|it|you) ${BASE}\b|\b(i|we|they) ${BASE}\b[^.!?,;]{0,30}\b${PAST}\b`, 'i')],
-  // "a apple", "an book" (lower-case words); NOT "a university", "an hour", or acronyms such as "an FBI", "an MBA"
-  ['articles', /\b[Aa] (?![A-Z]{2,}\b)(?!(uni|use|usu|one|eu|us\b|u\b))[aeiou][a-z]*|\b[Aa]n (?![A-Z]{2,}\b)(?!(h|u|x\b|f\b|l\b|m\b|n\b|s\b))[bcdfgjklmnpqrstvwyz][a-z]*/],
+  // "a apple", "an book" (lower-case words); NOT "a university", "a utility", "an hour", acronyms such as "an FBI",
+  // "an MBA", or a capital A that is a letter name ("Vitamin A is", "Plan A is"): capital A counts only at the start
+  // of a sentence
+  ['articles', /(?:\ba|(?:^|[.!?]\s+)A) (?![A-Z]{2,}\b)(?!(uni|use|usu|uti|ura|ure|uri|uro|ubi|one|once|eu|ewe|us\b|u\b))[aeiou][a-z]*|\b[Aa]n (?![A-Z]{2,}\b)(?!(h|u|x\b|f\b|l\b|m\b|n\b|s\b))[bcdfgjklmnpqrstvwyz][a-z]*/],
   ['prepositions', /\b(in|at) (monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\bon (19|20)\d\d\b|\barrive to\b|\bdiscuss about\b|\bdepend of\b|\bmarried with\b/i],
   // "Always I drink", "Never I go"; fronted Sometimes, Usually and Often are fine and are not flagged
   ['word-order', /(^|[.!?]\s+)(always|never) (i|we|you|they|he|she) \w+/i],
@@ -110,7 +116,7 @@ export function buildModel({activities = [], assessments = [], cards = [], now =
   for (const c of cards) {
     const lapses = Math.max(0, Math.floor(Number(c.lapses) || 0)); if (!lapses) continue;
     const at = Number(c.lastReviewed) || now;
-    for (let i = 0; i < lapses; i++) seen('vocabulary', at, {source: 'review', ref: 'review-card'});
+    for (let i = 0; i < Math.min(lapses, MAX_LAPSES_PER_CARD); i++) seen('vocabulary', at, {source: 'review', ref: 'review-card'});
   }
 
   const skills = Object.fromEntries(SKILLS.map(s => {

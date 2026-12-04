@@ -405,6 +405,8 @@ export const learning = {
   async completedRefs(q, userId) { return (await q.query("SELECT DISTINCT ref FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY ref", [userId])).rows.map(r => r.ref); },
   async cards(q, userId) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 ORDER BY due, word', [userId])).rows.map(toCard); },
   async dueCards(q, userId, now = Date.now()) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND due <= $2 ORDER BY due, word', [userId, now])).rows.map(toCard); },
+  // FEA-9: how many cards a learner has and how many are due, without reading the cards.
+  async cardCounts(q, userId, now = Date.now()) { const r = (await q.query('SELECT count(*) AS n, count(*) FILTER (WHERE due <= $2) AS due FROM review_cards WHERE user_id = $1', [userId, now])).rows[0]; return {total: Number(r.n), due: Number(r.due)}; },
   async cardCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0].n); },
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.

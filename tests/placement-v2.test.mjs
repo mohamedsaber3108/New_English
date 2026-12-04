@@ -9,6 +9,7 @@ import {freePort, stopServer} from './helpers.mjs';
 import * as P from '../server/placement.js';
 import {getAssessment} from '../server/engine.js';
 import {buildModel} from '../server/learnermodel.js';
+import {learnerDay} from '../server/learning.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -102,6 +103,8 @@ console.log('-- Arabic and English instructions (for the screen PR)');
 {
   const T = P.INSTRUCTIONS, ar = /[\u0600-\u06FF]/;
   const texts = [T.intro, T.timing, T.result, T.retake, ...Object.values(T.timing.choices), ...Object.values(T.skills)];
+  ok(Object.isFrozen(T) && texts.every(Object.isFrozen) && Object.isFrozen(T.timing.choices) && Object.isFrozen(T.skills), 'INSTRUCTIONS is deep-frozen');
+  ok(T.intro.en.includes('unless this site has turned one on') && T.intro.ar.includes('إلا إذا فعّله الموقع.') && T.timing.en.includes('ten times as long') && T.timing.ar.includes('جعله عشرة أضعاف') && T.timing.choices.extend.en === 'More time (ten times as long)' && T.timing.choices.extend.ar === 'وقت أطول (عشرة أضعاف)', 'the timing and intro wording (this site, ten times as long / عشرة أضعاف)');
   ok(texts.every(t => t.en && ar.test(t.ar) && !ar.test(t.en)) && Object.keys(T.skills).join() === P.SKILLS.join() && Object.keys(T.timing.choices).join() === P.TIME_CHOICES.join(), 'intro, timing choice, result, retake and per-skill instructions exist in English and Arabic');
   const first = P.placementStep({});
   ok(first.intro === T.intro && first.timing === T.timing && first.next.every(i => i.instruction === T.skills[i.skill]) && !('intro' in P.placementStep({[first.next[0].id]: 0})), 'the first step carries the intro and timing text; every item carries its skill instruction');
@@ -125,7 +128,7 @@ async function apiSuite(label, extraEnv) {
   const procs = [];
   const PW = rnd(), RUN = 'p2' + Date.now();
   const baseEnv = {...process.env, NODE_ENV: 'test', REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '100000', AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd(), LEADS_FILE: join(dir, 'l.jsonl'), CUSTOMER_DB_FILE: join(dir, 'db.json'), ...extraEnv};
-  delete baseEnv.PLACEMENT_V2; delete baseEnv.PLACEMENT_TIME_LIMITS; delete baseEnv.PLACEMENT_V2_RATE_LIMIT;
+  delete baseEnv.PLACEMENT_V2; delete baseEnv.PLACEMENT_TIME_LIMITS; delete baseEnv.PLACEMENT_V2_RATE_LIMIT; delete baseEnv.PLACEMENT_V2_ANON_RATE_LIMIT;
   const start = async env => {
     const port = await freePort();
     const child = spawn(process.execPath, ['server/index.js'], {env: {...baseEnv, ...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
@@ -156,13 +159,15 @@ async function apiSuite(label, extraEnv) {
     await stopServer(off.child);
 
     // rate limit: its own prefix, per learner (per address when signed out)
-    const lim = await start({PLACEMENT_V2: 'true', PLACEMENT_V2_RATE_LIMIT: '5'});
+    const lim = await start({PLACEMENT_V2: 'true', PLACEMENT_V2_ANON_RATE_LIMIT: '5', PLACEMENT_V2_RATE_LIMIT: '2'});
     const tries = [];
     for (let i = 0; i < 6; i++) tries.push(await v2(lim.o, null, {answers: {}}));
-    ok(tries.slice(0, 5).every(r => r.status === 200) && tries[5].status === 429 && Number(tries[5].retryAfter) > 0 && tries[5].data.errorAr, `${label}: rate limit: the 6th call in the window gets 429 with Retry-After (limit 5 for the test)`);
+    ok(tries.slice(0, 5).every(r => r.status === 200) && tries[5].status === 429 && Number(tries[5].retryAfter) > 0 && tries[5].data.errorAr, `${label}: rate limit: the 6th call in the window gets 429 with Retry-After (signed-out limit 5 for the test)`);
     ok((await call(lim.o, '/api/assessment')).status === 200 && (await call(lim.o, '/api/assessment', {method: 'POST', body: {answers: {}}})).status === 200, `${label}: rate limit: other routes are not limited by it (own key prefix)`);
     const lc = await register(lim.o, 'lim');
-    ok((await v2(lim.o, lc, {answers: {}})).status === 200, `${label}: rate limit: a signed-in learner has their own count`);
+    const lt = [await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}}), await v2(lim.o, lc, {answers: {}})];
+    ok(lt[0].status === 200 && lt[1].status === 200 && lt[2].status === 429, `${label}: rate limit: a signed-in learner has their own count, apart from the address (limit 2 for the test)`);
+    ok(P.RATE_LIMIT.limit === 30 && P.RATE_LIMIT.anonLimit === 120, 'defaults: 30 per learner and 120 per address (signed out) per 10 minutes');
     await stopServer(lim.child);
 
     const ownerEmail = `owner-${RUN}@example.com`;
@@ -181,7 +186,7 @@ async function apiSuite(label, extraEnv) {
     ok(mine?.data.stored === true && me.profile.level === 'C2' && me.profile.assessmentDone === true && me.profile.skills.Reading === 90, `${label}: a signed-in learner's result is stored; the profile level and skills come from it, as for v1`);
     const again = await v2(on.o, c, {answers: {}});
     const days = (Date.parse(again.data.retryAt) - Date.now()) / 86400000;
-    ok(again.status === 429 && again.data.error === 'retake_too_soon' && days > 6.9 && days <= 7 && Number(again.retryAfter) > 6.9 * 86400 && again.data.message.ar.includes(again.data.retryAt.slice(0, 10)), `${label}: retake within 7 days: 429 with retryAt ${again.data.retryAt?.slice(0, 10)} (in ${days.toFixed(2)} days) and Retry-After`);
+    ok(again.status === 429 && again.data.error === 'retake_too_soon' && days > 6.9 && days <= 7 && Number(again.retryAfter) > 6.9 * 86400 && again.data.message.en === `You can take the placement test again after ${learnerDay(Date.parse(again.data.retryAt))}.` && again.data.message.ar === `يمكنك إعادة اختبار تحديد المستوى بعد ${learnerDay(Date.parse(again.data.retryAt))}.`, `${label}: retake within 7 days: 429 with retryAt ${again.data.retryAt?.slice(0, 10)} (in ${days.toFixed(2)} days) and Retry-After`);
     const full = await v2(on.o, c, {answers: allRight()});
     const hist = (await call(on.o, '/api/customer/learning/assessments', {cookie: c})).data.assessments;
     ok(full.status === 429 && hist.length === 1, `${label}: a blocked complete attempt stores nothing (1 row)`);
@@ -211,6 +216,14 @@ async function apiSuite(label, extraEnv) {
     const auditRows = (await call(on.o, '/api/admin/audit?event=placement_level_overridden', {cookie: owner})).data.items || [];
     const a1 = auditRows.find(e => e.meta?.to === 'B1'), a2 = auditRows.find(e => e.meta?.skill === 'Reading');
     ok(auditRows.length === 2 && a1?.actor?.type === 'admin' && a1.target?.id === uid && a1.meta.from === 'C2' && a1.meta.reason === 'teacher interview on 4 Dec' && a2?.meta.from === 'C2' && a2.meta.to === 'A2', `${label}: override: each writes an audit row (who, learner, old level, new level, reason)`);
+    // privacy: the learner's own rows carry no admin id and no reason; only the audit row has them
+    const ownRows = (await call(on.o, '/api/customer/learning/assessments', {cookie: c})).data.assessments;
+    const exp = JSON.stringify((await call(on.o, '/api/customer/export', {cookie: c})).data);
+    const adminId = a1?.actor?.id;
+    const ovRow = ownRows.find(r => r.kind === 'placement-override');
+    ok(ovRow && Object.keys(ovRow.result.override).sort().join() === 'at,basedOn,from,skill,to' && !JSON.stringify(ownRows).includes('teacher interview') && !JSON.stringify(ownRows).includes('"by"') && !(adminId && JSON.stringify(ownRows).includes(adminId)),
+      `${label}: privacy: the learner's assessments hold only from, to, skill, at and basedOn (no admin, no reason)`);
+    ok(exp.includes('placement-override') && !exp.includes('teacher interview') && !exp.includes('reading check with teacher') && !exp.includes('"by"') && !(adminId && exp.includes(adminId)), `${label}: privacy: the data export has no reason and no admin id`);
     const nobody = await register(on.o, 'none');
     const nid = (await call(on.o, '/api/customer/me', {cookie: nobody})).data.user.id;
     ok((await call(on.o, `/api/admin/users/${nid}/placement-level`, {method: 'POST', cookie: owner, body: {level: 'B1', reason: 'teacher interview'}})).status === 409, `${label}: override: a learner with no placement result -> 409`);

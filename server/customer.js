@@ -183,10 +183,10 @@ export function customerRouter() {
   router.get('/customer/learning/plan', (req, res, next) => nextActivityPlanEnabled() ? next() : res.status(404).json({error: 'Not found.'}), requireUser, (req, res) => send(res, async () => {
     const db = await getDb(), id = req.customer.id, now = Date.now(), p = req.customer.profile || {};
     const model = await learnerModel(db, repo, id, {now});
-    const cards = await repo.learning.cards(db, id), due = cards.filter(c => c.due <= now).length;
+    const {total, due} = await repo.learning.cardCounts(db, id, now); // counts only, the cards are not read
     const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
     res.setHeader('Cache-Control', 'no-store');
-    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: cards.length, settings, now})});
+    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
   }));
   // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
   // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
