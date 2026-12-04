@@ -34,6 +34,11 @@ console.log('-- item bank');
   ok(new Set(B.map(i => i.id)).size === B.length && B.every(i => /^p2-[lrgv]-[abc][12]-[12]$/.test(i.id) && i.options.length === 3 && new Set(i.options).size === 3 && Number.isInteger(i.answer) && i.answer >= 0 && i.answer < 3 && i.question), 'ids are unique, each item has 3 different options and an answer among them');
   ok(B.filter(i => i.skill === 'Listening').every(i => i.audio && i.timeLimitSec === 90) && B.filter(i => i.skill === 'Reading').every(i => i.text && !i.timeLimitSec), 'Listening items have audio text and a 90 s limit (off by default); Reading items have a text and no limit');
   ok(Object.isFrozen(B) && B.every(Object.isFrozen), 'the bank is frozen');
+  // the key is spread over the option positions, so always picking one position does not place a learner high
+  const spread = P.SKILLS.map(s => { const items = B.filter(i => i.skill === s), c = [0, 0, 0]; items.forEach(i => c[i.answer]++); return {s, c, max: Math.max(...c) / items.length}; });
+  ok(spread.every(x => x.max <= 0.4), `per skill, no option position is the right answer for more than 40% of items (${spread.map(x => x.s + ' ' + x.c.join('/')).join(', ')})`);
+  const same = [0, 1, 2].map(k => { const a = {}; for (let n = 0; n < 30; n++) { const st = P.placementStep(a); if (st.done) return st.result.level; for (const it of st.next) a[it.id] = k; } return null; });
+  ok(same.every(l => l === 'A1'), `always picking the same option position places a learner at A1 (first, middle, last: ${same.join(', ')})`);
   const v1 = new Set(getAssessment().map(q => q.id));
   ok(P.SKILLS.join() === 'Listening,Reading,Grammar,Vocabulary' && P.START_LEVEL === 'A2' && P.MAX_ITEMS === 6 && P.MAX_TURNS === 2, 'skills, start level A2, at most 6 items, stop after 2 changes of direction');
   const first = P.placementStep({});
