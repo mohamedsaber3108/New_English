@@ -33,7 +33,10 @@ export function normalise(s) {
   for (let i = 0; i < s.length;) {
     const cp = s.codePointAt(i), w = cp > 0xFFFF ? 2 : 1, ch = String.fromCodePoint(cp);
     if (CF.test(ch)) { i += w; continue; }
-    const out = ND.test(ch) ? String(digitValue(cp)) : ch;
+    // decimal digits of any script -> ASCII; other non-ASCII characters are NFKC-folded, so the fullwidth at-sign
+    // ＠ and small ﹫ become @, fullwidth letters become ASCII, and circled or superscript digits (category No,
+    // such as ① ² ⑩) become ASCII digits
+    const out = cp < 0x80 ? ch : ND.test(ch) ? String(digitValue(cp)) : ch.normalize('NFKC');
     for (let k = 0; k < out.length; k++) { text += out[k]; from.push(i); to.push(i + w); }
     i += w;
   }
@@ -46,7 +49,9 @@ export const latinDigits = s => normalise(s).text;
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,10}[A-Za-z]{2,24}(?![A-Za-z0-9-])/g;
 // Separators between digit groups, any number of them: any whitespace (also NBSP, thin and narrow no-break spaces,
 // newlines), any dash (hyphen, non-breaking hyphen, en and em dash, minus ...), and . / _ , ٫ ٬ ( ).
-const SEP = '[\\s\\p{Pd}\\u2212._/,\\u066B\\u066C()]';
+// Also + * = (and × ÷), so a line such as 3*3=9, 7*7=49, 11*11=121 is masked as [NUMBER] by the masker itself; the
+// final check stays a backstop only.
+const SEP = '[\\s\\p{Pd}\\u2212._/,\\u066B\\u066C()+*=\\u00D7\\u00F7]';
 const DIGIT_RUN = new RegExp(`\\+?\\(?\\d(?:${SEP}*\\d)*`, 'gu');
 const LONG_RUN = 9; // digits: an unclassified run this long is masked anyway ([NUMBER]); shorter runs are prices, years, times
 
@@ -97,7 +102,9 @@ export function maskText(text) {
 const LEAK_EMAIL = /[\p{L}\p{N}._%+-]@[\p{L}\p{N}-]+\.[\p{L}]{2}/u;
 const LEAK_RUN = /\d(?:[^\p{L}\p{N}:]*\d)*/gu;
 export function looksUnmasked(t) {
-  const n = normalise(t).text;
+  // any number character NFKC did not fold to a digit (other \p{No}, \p{Nl} such as Roman numerals) counts as a digit
+  // here, and the at-sign look-alikes count as @, so the backstop is wider than the masker
+  const n = normalise(t).text.replace(/[\p{No}\p{Nl}]/gu, '0').replace(/[\uFF20\uFE6B]/g, '@');
   if (LEAK_EMAIL.test(n)) return true;
   for (const m of n.matchAll(LEAK_RUN)) if (m[0].replace(/\D/g, '').length >= LONG_RUN) return true;
   return false;
