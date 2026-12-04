@@ -6,6 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {freePort, stopServer} from './helpers.mjs';
 import * as S from '../server/sessionreport.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -36,6 +38,29 @@ console.log('-- report from a stored session');
     && empty.text.lines.score === S.TEXT.unscored && empty.text.lines.newWords === S.TEXT.noNewWords && empty.text.lines.repeatedErrors === S.TEXT.noRepeated, 'an empty session: no words, no errors, no targets, unscored, with the "none" lines');
 }
 
+console.log('-- lows (row 51b)');
+{
+  ok(S.TEXT.newWordsScope.en === 'New means the word did not appear in your earlier sessions (we compare up to your last 500).' && S.TEXT.newWordsScope.ar === 'الكلمة الجديدة هي التي لم تظهر في جلساتك السابقة (نقارن بآخر 500 جلسة).', 'the new-words note wording (English and Arabic)');
+  ok(S.TEXT.repeated.en === 'Mistakes to keep working on' && S.TEXT.repeated.ar === 'أخطاء نواصل العمل عليها', 'the heading is "Mistakes to keep working on" / «أخطاء نواصل العمل عليها»');
+  const ar = S.buildSessionReport({activity: {id: 'x', kind: 'story', ref: 'story', words: ['اهلا', 'مدرسة', 'مستشفى', 'Café'], metrics: {}}, earlier: [{id: 'e', words: ['أَهْلًا', 'مدرسـة', 'مستشفي', 'café']}]});
+  ok(ar.newWords.length === 0 && S.cleanWord('إِسْتِقْبَال') === 'استقبال', `Arabic words compare without tashkeel, tatweel, alef or ya forms (new: ${ar.newWords.join(', ') || 'none'})`);
+  const both = S.buildSessionReport({activity: {id: 'p', kind: 'pronunciation', ref: 'pronunciation', words: ['three'], metrics: {score: 0.5, pronunciationTargets: ['weather']}}});
+  const marked = S.buildSessionReport({activity: {id: 'p', kind: 'pronunciation', ref: 'pronunciation', words: ['three'], metrics: {score: 0.9, pronunciationTargets: ['weather']}}});
+  ok(both.text.lines.pronunciationReasons.length === 2 && both.text.lines.pronunciationReasons[1] === S.TEXT.pronunciationLow && marked.text.lines.pronunciationReasons.length === 1 && marked.text.lines.pronunciationReasons[0] === S.TEXT.pronunciationMarked && !('pronunciationReasons' in S.buildSessionReport({activity: {id: 'q', kind: 'coach', ref: 'coach', words: [], metrics: {}}}).text.lines), 'pronunciation targets come with a reason line (marked in the session, or a score under 70%)');
+  // same-timestamp ties: (created_at, id), not created_at alone
+  const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
+  try {
+    await db.tx(q => repo.users.create(q, {id: 'u-tie', email: 'tie@example.com', name: 'Tie', password: 'x'}));
+    const at = '2026-12-07T08:00:00.000Z';
+    const mk = (id, words) => db.tx(q => repo.learning.insertActivity(q, {id, userId: 'u-tie', clientId: null, ref: 'story', kind: 'story', title: 'T', skill: 'Reading', words, summary: '', metrics: {}, xp: 0, day: '2026-12-07', createdAt: at}));
+    await mk('00000000-0000-4000-8000-00000000000a', ['gate']);
+    await mk('00000000-0000-4000-8000-00000000000b', ['gate', 'ticket']);
+    const a = await repo.learning.activityById(db, 'u-tie', '00000000-0000-4000-8000-00000000000a'), b = await repo.learning.activityById(db, 'u-tie', '00000000-0000-4000-8000-00000000000b');
+    const beforeA = await repo.learning.activitiesBefore(db, 'u-tie', a.createdAt, a.id, 500), beforeB = await repo.learning.activitiesBefore(db, 'u-tie', b.createdAt, b.id, 500);
+    ok(beforeA.length === 0 && beforeB.length === 1 && beforeB[0].id === a.id && S.buildSessionReport({activity: b, earlier: beforeB}).newWords.join() === 'ticket', 'two sessions with the same time: the one with the smaller id counts as earlier, so the later report knows its words');
+  } finally { await db.close(); }
+}
+
 console.log('-- English and Arabic text');
 {
   const all = [];
@@ -57,7 +82,7 @@ console.log('-- API');
   const dir = await mkdtemp(join(tmpdir(), 'usam-report-'));
   const procs = [];
   const baseEnv = {...process.env, NODE_ENV: 'test', REDIS_URL: '', RATE_LIMIT_PREFIX: 'rep' + Date.now(), AUTH_IP_LIMIT: '1000', AUTH_EMAIL_LIMIT: '1000', LEADS_FILE: join(dir, 'l.jsonl'), CUSTOMER_DB_FILE: join(dir, 'db.json'), DATABASE_URL: '', ACCESS_ENFORCEMENT: 'open'};
-  delete baseEnv.SESSION_REPORT;
+  delete baseEnv.SESSION_REPORT; delete baseEnv.SESSION_REPORT_RATE_LIMIT;
   const start = async env => {
     const port = await freePort();
     const child = spawn(process.execPath, ['server/index.js'], {env: {...baseEnv, ...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
@@ -72,6 +97,8 @@ console.log('-- API');
   const report = (o, cookie, id) => call(o, `/api/customer/learning/sessions/${id}/report`, {cookie});
   try {
     const off = await start({});
+    const offRes = await fetch(off.o + '/api/customer/learning/sessions/00000000-0000-4000-8000-000000000000/report');
+    ok(offRes.status === 404 && offRes.headers.get('cache-control') === 'no-store', 'flag off: the 404 is no-store');
     const c0 = await register(off.o);
     const a0 = await act(off.o, c0, {ref: 'story', title: 'The last train', words: ['gate']});
     ok((await report(off.o, c0, a0.id)).status === 404 && (await report(off.o, null, a0.id)).status === 404, 'flag off: the report route is 404, signed in or not');
@@ -107,7 +134,21 @@ console.log('-- API');
     const ids = ['not-a-real-id!', 'aaaaaaaa', 'deadbeef-dead', `${s2.id}x`, s2.id.replace(/-/g, ''), '00000000-0000-0000-0000-000000000000'];
     const idr = await Promise.all(ids.map(i => report(on.o, A, encodeURIComponent(i))));
     ok(idr.every(x => x.status === 404), `a non-UUID or unknown id is 404, never 500 (${idr.map(x => x.status).join(',')})`);
+    const nf = await fetch(on.o + '/api/customer/learning/sessions/00000000-0000-4000-8000-000000000000/report', {headers: {Cookie: A}});
+    ok(nf.status === 404 && nf.headers.get('cache-control') === 'no-store', 'flag on: an unknown session 404 is no-store');
     await stopServer(on.child);
+
+    // rate limit: its own prefix, per learner
+    const lim = await start({SESSION_REPORT: 'true', SESSION_REPORT_RATE_LIMIT: '3'});
+    const L1 = await register(lim.o);
+    const ls = await act(lim.o, L1, {ref: 'story', title: 'Limit', words: ['gate']});
+    const tries = [];
+    for (let i = 0; i < 4; i++) tries.push(await fetch(lim.o + `/api/customer/learning/sessions/${ls.id}/report`, {headers: {Cookie: L1}}));
+    ok(tries.slice(0, 3).every(r => r.status === 200) && tries[3].status === 429 && Number(tries[3].headers.get('retry-after')) > 0 && tries[3].headers.get('cache-control') === 'no-store', `rate limit: the 4th report in the window gets 429 with Retry-After (limit 3 for the test; ${tries.map(r => r.status).join(',')})`);
+    ok((await call(lim.o, '/api/customer/me', {cookie: L1})).status === 200 && (await call(lim.o, '/api/customer/learning/history', {cookie: L1})).status === 200, 'rate limit: other routes are not limited by it (own key prefix)');
+    const L2 = await register(lim.o), ls2 = await act(lim.o, L2, {ref: 'story', title: 'Limit 2', words: ['gate']});
+    ok((await report(lim.o, L2, ls2.id)).status === 200, 'rate limit: another learner has their own count');
+    await stopServer(lim.child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}
     await sleep(300);
