@@ -27,6 +27,55 @@ ok(m(`رقمي ${fa('01098765432')}`) === `رقمي ${TOKENS.phone}`, 'a phone i
 ok(m('٠١٠1234٥٦٧٨') === TOKENS.phone, 'a phone with mixed Latin and Arabic-Indic digits is masked');
 ok(m('01012345678 01112345678') === TOKENS.number, 'two phones run together are still masked (as one long number)');
 
+console.log('-- any separators and digit scripts (Reviewer cases)');
+const fw = s => s.replace(/\d/g, d => String.fromCharCode(0xFF10 + Number(d))); // fullwidth digits
+const sepCases = [
+  ['NBSP', '010\u00A01234\u00A05678'], ['narrow no-break space U+202F', '010\u202F1234\u202F5678'], ['thin space U+2009', '010\u20091234\u20095678'],
+  ['en dash', '010\u20131234\u20135678'], ['em dash', '010\u20141234\u20145678'], ['minus sign', '010\u22121234\u22125678'], ['non-breaking hyphen', '010\u20111234\u20115678'],
+  ['RLM between digits', '010\u200F1234\u200F5678'], ['LRM between digits', '0\u200E1\u200E0\u200E12345678'], ['ALM U+061C', '010\u061C1234\u061C5678'], ['zero-width joiner', '0101\u200D2345678'],
+  ['fullwidth digits', fw('01012345678')], ['fullwidth with spaces', fw('010 1234 5678')],
+  ['slash', '010/1234/5678'], ['underscore', '010_1234_5678'], ['comma', '010,1234,5678'], ['Arabic decimal separator ٫', '010\u066B1234\u066B5678'], ['Arabic thousands separator ٬', '010\u066C1234\u066C5678'],
+  ['three or more spaces', '010   1234     5678'], ['a newline between groups', '010\n1234\n5678'], ['a CRLF and a tab', '010\r\n1234\t5678'], ['mixed separators', '(010) \u2013 1234 / 5678'],
+];
+for (const [what, p] of sepCases) ok(m(`call ${p} now`) === `call ${TOKENS.phone} now`, `phone with ${what} is masked`);
+ok(m(`رقمي \u200F${ar('010')}\u00A0${ar('1234')}\u2013${ar('5678')}\u200F شكرًا`) === `رقمي \u200F${TOKENS.phone}\u200F شكرًا`, 'Arabic-Indic phone with RLM, NBSP and an en dash: masked (the direction marks outside it stay)');
+ok(m(`card ${fw('4111')}\u00A0${fw('1111')}\u20131111/1111`) === `card ${TOKENS.card}`, 'a card in fullwidth digits with mixed separators is masked');
+ok(m('ID 2990101\u200F1234567') === `ID ${TOKENS.nationalId}`, 'a national ID split by an RLM is masked');
+ok(m('\u0967\u0968\u0969\u096A\u096B\u096C\u096D\u096E\u096F\u0966') === TOKENS.number, 'any decimal digit script (Devanagari here) is read as digits');
+ok(latinDigits('\uFF10\uFF19 \u0660\u0669 \u06F0\u06F9 \u0966\u096F 1\u200F2') === '09 09 09 09 12', 'normalise: every \\p{Nd} digit becomes ASCII and \\p{Cf} marks are removed');
+ok(m('1, 2, 3, 4, 5, 6, 7, 8, 9') === TOKENS.number, 'a list of 9 or more short numbers joined by separators is masked as [NUMBER] (documented)');
+ok(m('Pages 12 and 15, then 20.') === 'Pages 12 and 15, then 20.', 'short numbers with words between them stay');
+ok(m('on 04/12/2024 10 people') === 'on [NUMBER] people', 'a date followed by more numbers joins into one run: [NUMBER] (documented)');
+// the doc's "not covered" list, checked so it stays true
+ok(m('2345 6789') === '2345 6789' && m('010:1234:5678') === '010:1234:5678' && m('010 then 1234 then 5678') === '010 then 1234 then 5678', 'not covered, as the doc says: a landline without its area code, groups split by a colon or by words');
+ok(maskOrDrop('mail ahmed@مثال.مصر').ok === false, 'not masked but dropped, as the doc says: an email with non-Latin letters');
+
+console.log('-- the final check is broader than the masker');
+const leakVia = text => maskOrDrop('x', {mask: () => ({text, found: {}})}).ok === false;
+ok(leakVia('call 010*1234*5678') && leakVia('call 010#1234#5678') && leakVia('call 010+1234+5678') && leakVia('call 010;1234;5678') && leakVia('call 010"1234"5678'), 'separators the masker does not know (* # + ; ") still count as a leak: dropped');
+ok(leakVia(`call ${fw('010')}\u3000${fw('1234')}\u3000${fw('5678')}`), 'fullwidth digits with ideographic spaces: dropped');
+ok(leakVia('mail ahmed@مثال.مصر') && leakVia('mail user@exämple.de'), 'an email with non-Latin letters is caught by the final check');
+ok(!leakVia('The train leaves at 10:30, the next at 11:45 and 12:15.') && !leakVia('Lesson 12, exercise 3b, score 87%.'), 'clock times and short numbers are not counted as a leak');
+
+console.log('-- bounded time');
+const timed = fn => { const t0 = process.hrtime.bigint(); fn(); return Number(process.hrtime.bigint() - t0) / 1e6; };
+const budgetMs = 200;
+const letters = 'a'.repeat(MAX_LENGTH);
+const t1 = timed(() => maskOrDrop(letters));
+ok(t1 < budgetMs, `20,000 letters: ${t1.toFixed(1)} ms (< ${budgetMs} ms)`);
+const ats = 'a@'.repeat(MAX_LENGTH / 2);
+const t2 = timed(() => maskOrDrop(ats));
+ok(t2 < budgetMs, `10,000 @ signs: ${t2.toFixed(1)} ms (< ${budgetMs} ms)`);
+const dotted = 'x@' + 'a.'.repeat((MAX_LENGTH - 10) / 2) + 'com';
+const t3 = timed(() => maskOrDrop(dotted));
+ok(t3 < budgetMs, `a long dotted domain (${dotted.length} chars): ${t3.toFixed(1)} ms (< ${budgetMs} ms)`);
+const digitsSep = ('1' + ' '.repeat(5)).repeat(MAX_LENGTH / 6);
+const t4 = timed(() => maskOrDrop(digitsSep));
+ok(t4 < budgetMs, `digits with long separator runs: ${t4.toFixed(1)} ms (< ${budgetMs} ms)`);
+const local = 'b'.repeat(70) + '@example.com';
+const lr = maskOrDrop(local);
+ok(lr.ok === false || !lr.text.includes('@'), 'a local part over 64 letters is still masked or dropped, never passed through');
+
 console.log('-- national IDs and cards');
 ok(m('ID 29901011234567') === 'ID [NATIONAL_ID]', 'a national ID (14 digits, century, valid date) is masked');
 ok(m(`الرقم القومي ${ar('30512251234567')}`) === 'الرقم القومي [NATIONAL_ID]', 'a national ID in Arabic-Indic digits is masked');
@@ -59,6 +108,10 @@ ok(looksUnmasked('a@b.co') && looksUnmasked('١٢٣٤٥٦٧٨٩') && !looksUnmas
 console.log('-- for AI messages and log lines');
 const msgs = maskMessages([{role: 'system', content: 'You are a tutor.'}, {role: 'user', content: 'my number is ٠١٠١٢٣٤٥٦٧٨'}]);
 ok(msgs[0].content === 'You are a tutor.' && msgs[1].content === 'my number is [PHONE]' && msgs[1].role === 'user', 'maskMessages masks every content and keeps the roles');
+const named = maskMessages([{role: 'user', name: 'sara@example.com', content: 'hello'}, {role: 'user', content: 'no name'}]);
+ok(named[0].name === '[EMAIL]' && named[0].content === 'hello' && !('name' in named[1]), "a message's name field is masked too (and not added when absent)");
+let nameErr = null; try { maskMessages([{role: 'user', name: 42, content: 'hi'}]); } catch (e) { nameErr = e; }
+ok(nameErr instanceof MaskError, 'a name that cannot be masked: the call throws (no send)');
 let threw = null; try { maskMessages([{role: 'user', content: 'hi'}, {role: 'user', content: null}]); } catch (e) { threw = e; }
 ok(threw instanceof MaskError && threw.kind === 'mask_failed', 'one message that cannot be masked: the whole call throws (no mask, no send)');
 threw = null; try { maskMessages('hi'); } catch (e) { threw = e; }
