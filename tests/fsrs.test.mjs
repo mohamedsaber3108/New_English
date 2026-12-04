@@ -165,7 +165,7 @@ const dbChecks = async (db, tag) => {
       if (sched === 'fsrs') okT(Number.isFinite(final.stability) && passed.some(r => r.value.card.stability === final.stability), 'fsrs: the stored FSRS state is the one the second review computed');
     }
     const learningSrc = await readFile(new URL('../server/learning.js', import.meta.url), 'utf8'), repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
-    okT(/const card = await db\.tx\(async t => \{\s*const current = await L\.cardForUpdate\(t, user\.id, word\);[^]*?scheduleReview\(current[^]*?await L\.upsertCard\(t,/.test(learningSrc) && /SELECT \* FROM review_cards WHERE user_id = \$1 AND word = \$2 FOR UPDATE/.test(repoSrc), 'gradeReview reads the card FOR UPDATE, computes and writes it in one transaction');
+    okT(/const card = await db\.tx\(async t => \{\s*(?:\/\/[^\n]*\n\s*)?(?:if \(pointsLedgerEnabled\(\)\) await L\.lockUser\(t, user\.id\);\s*)?const current = await L\.cardForUpdate\(t, user\.id, word\);[^]*?scheduleReview\(current[^]*?await L\.upsertCard\(t,/.test(learningSrc) && /SELECT \* FROM review_cards WHERE user_id = \$1 AND word = \$2 FOR UPDATE/.test(repoSrc), 'gradeReview reads the card FOR UPDATE, computes and writes it in one transaction');
   } finally {
     if (saved === undefined) delete process.env.SCHEDULER; else process.env.SCHEDULER = saved;
     await db.tx(async q => { for (const id of ids) await q.query('DELETE FROM users WHERE id = $1', [id]); }); // cards go with them (cascade)

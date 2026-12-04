@@ -16,6 +16,7 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
+import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
 import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor, overrideReasonFrom} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
@@ -33,7 +34,7 @@ const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGR
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
   'users.read': 'View learner accounts, subscriptions and activity summaries',
-  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified, override a placement level (reason and audit)',
+  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified, override a placement level or change learning points (reason, step-up and audit)',
   'orders.read': 'View orders and payment status',
   'orders.write': 'Activate manual payments, record refunds, grant/revoke entitlements',
   'support.read': 'View support tickets',
@@ -725,6 +726,18 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     await repo.learning.insertAssessment(q, row);
     await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, ...(note ? {note} : {}), assessmentId: row.id, basedOn: latest.id}});
     return {placement: {level: result.level ?? null, skillLevels: result.skillLevels ?? null, assessmentId: row.id}};
+  }, {sensitive: true}));
+
+  // FEA-11: a manual change to a learner's learning points (not money). Reason from a fixed list, a short note only
+  // with 'other', a fresh step-up, and an audit row (who, learner, delta, balance before and after, reason).
+  router.post('/admin/users/:id/points', ...userAction('users.write', async (q, u, req) => {
+    if (!pointsLedgerEnabled()) throw httpError(409, 'The points ledger is off (POINTS_LEDGER).');
+    const m = manualPointsFrom(req.body);
+    if (m.error) throw Object.assign(httpError(400, m.error), {needReason: /reason|note/i.test(m.error)});
+    const r = await adjustPoints(q, {userId: u.id, delta: m.delta, reason: m.reason, actor: req.admin.legacy ? 'legacy-token' : req.admin.id, day: learnerDay()});
+    if (r.error) throw httpError(409, r.error);
+    await audit(q, {event: 'points_adjusted', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {delta: m.delta, before: r.before, after: r.after, reason: m.reason, ...(m.note ? {note: m.note} : {}), rowId: r.id}});
+    return {points: {balance: r.after, delta: m.delta}};
   }, {sensitive: true}));
 
   // ---------------- Orders ----------------

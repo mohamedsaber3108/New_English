@@ -55,6 +55,7 @@ const TABLE = {
   'PATCH /admin/users/:id/status': 'users.write',
   'POST /admin/users/:id/revoke-sessions': 'users.write',
   'POST /admin/users/:id/placement-level': 'users.write',
+  'POST /admin/users/:id/points': 'users.write',
   'POST /admin/users/:id/verify-email': 'users.write',
   'POST /admin/users/:id/entitlements': 'orders.write',
   'DELETE /admin/users/:id/entitlements/English': 'orders.write',
