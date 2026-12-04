@@ -184,7 +184,8 @@ export const RETAKE_DAYS = 7;
 export const RATE_LIMIT = {prefix: 'placement-v2', limit: 30, anonLimit: 120, windowMs: 10 * 60 * 1000};
 // A limit from the environment counts only when it is a positive whole number; anything else (empty, text, 0, a
 // negative or a fraction) uses the default, so a bad value can never switch the limit off.
-export const limitFrom = (raw, fallback) => /^\s*[1-9]\d*\s*$/.test(String(raw ?? '')) ? Number(raw) : fallback;
+// A very large value (past Number.MAX_SAFE_INTEGER, which could round to Infinity) also uses the default.
+export const limitFrom = (raw, fallback) => /^\s*[1-9]\d*\s*$/.test(String(raw ?? '')) && Number.isSafeInteger(Number(raw)) ? Number(raw) : fallback;
 
 // Why an admin overrides a level: a fixed list; a short note (up to 200 characters) only with 'other'.
 export const OVERRIDE_REASONS = ['teacher-interview', 'retest-in-class', 'data-error', 'other'];
@@ -192,7 +193,8 @@ export const OVERRIDE_NOTE_MAX = 200;
 export function overrideReasonFrom(body = {}) {
   const code = String(body?.reason ?? '').trim();
   if (!OVERRIDE_REASONS.includes(code)) return {error: `Choose a reason: ${OVERRIDE_REASONS.join(', ')}.`};
-  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f]/g, ' ').trim();
+  // control and bidi-control characters become spaces, so the note shows as plain text in the audit list
+  const note = body?.note == null ? '' : String(body.note).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
   if (code !== 'other' && note) return {error: 'A note is only for the reason "other".'};
   if (code === 'other' && (note.length < 3 || note.length > OVERRIDE_NOTE_MAX)) return {error: `With "other", add a note of 3 to ${OVERRIDE_NOTE_MAX} characters.`};
   return {reason: code, ...(code === 'other' ? {note} : {})};

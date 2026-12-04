@@ -108,7 +108,10 @@ data export), so it never holds the admin or the reason: those are only in the a
   skill and the reason.
 - A learner with no placement result gets 409. An override does not reset the retake rule.
 
-Tested: role checks (also in `tests/route-permissions.test.mjs`), the reason is required, the audit row is written.
+Tested: role checks (also in `tests/route-permissions.test.mjs`), the fixed reason list (free text refused, a note only
+with `other`, 3 to 200 characters), a fresh step-up (and an expired one refused), and the audit row. The audit list
+in the admin console shows the reason and the note as plain text: the note loses control and bidi-control
+characters on input, and the list escapes it (`client/src/auditText.js`).
 
 ## Key probing (known limit)
 
