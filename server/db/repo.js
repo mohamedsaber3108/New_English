@@ -142,6 +142,11 @@ export const aiUsage = {
       .map(r => ({userId: r.user_id, calls: Number(r.calls), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out), costMicroUsd: Number(r.cost)}));
     return {days, topLearners: top};
   },
+  // SHC-6: one learner's calls and estimated cost for one Cairo day, all routes (the adapter's budget check).
+  async dayTotal(q, {userId, day}) {
+    const r = (await q.query(`SELECT coalesce(sum(calls), 0)::bigint AS calls, coalesce(sum(est_cost_micro_usd), 0)::bigint AS cost FROM ai_usage WHERE user_id = $1 AND day = $2`, [userId, day])).rows[0];
+    return {calls: Number(r?.calls || 0), costMicroUsd: Number(r?.cost || 0)};
+  },
   // ADM-13: calls and cost per learner per Cairo day (ids only), with the learner's current English plan (null = none).
   async perLearnerDay(q, {sinceDay, now = Date.now(), limit = 200}) {
     return (await q.query(`SELECT a.user_id, a.day, sum(a.calls)::bigint AS calls, sum(a.est_cost_micro_usd)::bigint AS cost,
