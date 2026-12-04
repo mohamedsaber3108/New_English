@@ -81,6 +81,11 @@ console.log('-- ai_usage table');
   await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-27', route: 'coach', tokensIn: 50, tokensOut: 10, costMicro: 2}));
   const rows = (await db.query('SELECT * FROM ai_usage')).rows;
   ok(rows.length === 1 && Number(rows[0].calls) === 2 && Number(rows[0].tokens_in) === 150 && Number(rows[0].est_cost_micro_usd) === 7, 'one row per learner, day and route; calls, tokens and cost add up');
+  // SHC-6: the adapter's budget read sums every route for that learner and day only
+  await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-27', route: 'simulation', costMicro: 4}));
+  await db.tx(q => repo.aiUsage.add(q, {userId: 'u-usage', day: '2026-11-28', route: 'coach', costMicro: 9}));
+  const t = await repo.aiUsage.dayTotal(db, {userId: 'u-usage', day: '2026-11-27'}), none = await repo.aiUsage.dayTotal(db, {userId: 'u-nobody', day: '2026-11-27'});
+  ok(t.calls === 3 && t.costMicroUsd === 11 && none.calls === 0 && none.costMicroUsd === 0, `dayTotal: calls and cost of one learner on one day, all routes (${t.calls} calls, ${t.costMicroUsd}); nobody -> 0`);
   await db.tx(q => repo.users.remove(q, 'u-usage'));
   ok((await db.query('SELECT 1 FROM ai_usage')).rows.length === 0, 'deleting the learner deletes their usage rows');
   await db.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/004_ai_usage.down.sql', import.meta.url), 'utf8')));
