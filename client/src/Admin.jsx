@@ -40,7 +40,8 @@ const qs = obj => new URLSearchParams(Object.entries(obj).filter(([, v]) => v !=
 const fmtDate = v => v ? new Date(v).toLocaleString('ar-EG', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
 const fmtDay = v => v ? new Date(v).toLocaleDateString('ar-EG') : '—';
 
-const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط'};
+const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط',
+  support_agent: 'موظف دعم', finance_viewer: 'مالية (عرض فقط)', security_auditor: 'مدقق أمني', ai_workflow_manager: 'مدير الذكاء الاصطناعي'};
 const ORDER_STATUS = {pending_contact: 'بانتظار تأكيد الدفع', pending_payment: 'بانتظار الدفع', paid: 'مدفوع', failed: 'فشل الدفع', checkout_error: 'خطأ في بدء الدفع', refunded: 'مسترد'};
 const TICKET_STATUS = {open: 'مفتوحة', in_progress: 'قيد المتابعة', resolved: 'محلولة', closed: 'مغلقة'};
 const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualified: 'مؤهل', converted: 'تحول لعميل', closed: 'مغلق'};
@@ -229,6 +230,7 @@ function KpiPanel({onAuthLost}) {
   const head = <div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المؤشرات اليومية</h2><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث المؤشرات"><RefreshCw size={16}/></button></div>;
   if (err) return <div className="x-card">{head}<Notice kind="error">{err}</Notice></div>;
   if (!d) return <div className="x-card">{head}<p>جاري التحميل…</p></div>;
+  if (!d.kpis.length) return null; // ADM-9: the role may read none of the KPIs
   return <div className="x-card ad-kpis">{head}
     <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
     <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
@@ -253,13 +255,14 @@ function Overview({onAuthLost}) {
   useEffect(() => { load(); loadEngines(); adminApi('backup-status').then(setBs).catch(e => { if (e.status === 401) onAuthLost(); else setBs({configured: false, problem: 'unreadable'}); }); }, []);
   if (err) return <Notice kind="error">{err}</Notice>;
   if (!d) return <div className="ad-empty">جاري التحميل…</div>;
-  const cards = [['المتعلمون', d.users], ['اشتراكات نشطة', d.activeEntitlements], ['بريد مؤكد', d.verified], ['حسابات موقوفة', d.suspended], ['طلبات مدفوعة', d.paidOrders], ['طلبات معلقة', d.pendingOrders], ['طلبات مستردة', d.refundedOrders], ['إيراد مسجل (جنيه)', d.revenuePaidEGP.toLocaleString('en-US')], ['تذاكر مفتوحة', d.openTickets], ['طلبات تواصل جديدة', d.newLeads]];
+  // ADM-9: the server leaves out figures the role may not read; their cards are hidden, never shown as 0.
+  const cards = [['المتعلمون', d.users], ['اشتراكات نشطة', d.activeEntitlements], ['بريد مؤكد', d.verified], ['حسابات موقوفة', d.suspended], ['طلبات مدفوعة', d.paidOrders], ['طلبات معلقة', d.pendingOrders], ['طلبات مستردة', d.refundedOrders], ['إيراد مسجل (جنيه)', d.revenuePaidEGP?.toLocaleString('en-US')], ['تذاكر مفتوحة', d.openTickets], ['طلبات تواصل جديدة', d.newLeads]].filter(([, v]) => v !== undefined);
   const tone = v => v === 'configured' || v === 'enforced' || v === true || v === 'postgres' || v === 'redis' ? 'good' : v === 'awaiting credentials' || v === false || v === 'open' ? 'warn' : 'neutral';
   const INTEGRATION = {storage: 'التخزين', payments: 'الدفع (Paymob)', email: 'البريد (Resend)', ai: 'الذكاء الاصطناعي (OpenAI)', rateLimit: 'تحديد معدل الطلبات', rooms: 'الغرف الجماعية', auditKeyed: 'توقيع سجل التدقيق', accessEnforcement: 'فرض الاشتراك'};
   const VALUE = {configured: 'مفعّل', 'awaiting credentials': 'بانتظار بيانات الاعتماد', enforced: 'مفروض', open: 'مفتوح', true: 'مفعّل', false: 'غير مفعّل', json: 'ملف JSON (خادم واحد)', postgres: 'PostgreSQL', memory: 'ذاكرة (خادم واحد)', redis: 'Redis (مشترك)'};
   return <div className="ad-stack">
     {d.configWarnings?.length > 0 && <div className="x-card ad-config"><h2>تنبيهات إعداد الخادم ({d.configWarnings.length})</h2><p>إعدادات بيئة التشغيل التي تحتاج مراجعة قبل الإطلاق. لا تُعرض أي قيم سرية.</p><ul>{d.configWarnings.map(w => <li key={w.key}><code lang="en" dir="ltr">{w.key}</code> <span lang="en" dir="ltr">{w.message}</span></li>)}</ul></div>}
-    <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>
+    {cards.length > 0 && <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>}
     <KpiPanel onAuthLost={onAuthLost}/>
     <BackupCard status={bs}/>
     <EnginesCard data={eng} onRefresh={loadEngines}/>
@@ -296,9 +299,9 @@ function UsersScreen({perms, onAuthLost}) {
       {!sel ? <p>اختر متعلمًا لعرض التفاصيل والإجراءات.</p> : !detail ? <p>جاري التحميل…</p> : <>
         <h2>{u.name}</h2>
         <p lang="en" dir="ltr" className="ad-ltr">{u.email} · {u.phone}</p>
-        <div className="ad-kv"><span>الحالة</span>{u.status === 'suspended' ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">نشط</Badge>}<span>البريد</span>{u.emailVerified ? <Badge tone="good">مؤكد</Badge> : <Badge tone="warn">غير مؤكد</Badge>}<span>الاشتراك</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'بلاس' : 'أساسي'} · {u.subscription.active ? 'نشط' : 'منتهي'} · {fmtDay(u.subscription.expiresAt)} · {u.subscription.source === 'manual' ? 'منحة يدوية' : 'دفع'}</Badge> : <Badge>لا يوجد</Badge>}<span>جلسات مفتوحة</span><b>{detail.activeSessions}</b><span>المستوى</span><b>{detail.learning.level || '—'}</b><span>نقاط التعلم</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>جلسات التعلم</span><b>{detail.learning.sessions}</b><span>آخر نشاط</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>كلمات للمراجعة</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} مستحقة الآن)</b></div>
+        <div className="ad-kv"><span>الحالة</span>{u.status === 'suspended' ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">نشط</Badge>}<span>البريد</span>{u.emailVerified ? <Badge tone="good">مؤكد</Badge> : <Badge tone="warn">غير مؤكد</Badge>}<span>الاشتراك</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'بلاس' : 'أساسي'} · {u.subscription.active ? 'نشط' : 'منتهي'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? 'منحة يدوية' : 'دفع'}</>}</Badge> : <Badge>لا يوجد</Badge>}<span>جلسات مفتوحة</span><b>{detail.activeSessions}</b><span>المستوى</span><b>{detail.learning.level || '—'}</b><span>نقاط التعلم</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>جلسات التعلم</span><b>{detail.learning.sessions}</b><span>آخر نشاط</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>كلمات للمراجعة</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} مستحقة الآن)</b></div>
         <h3>النشاط الأخير</h3>{detail.recentActivity?.length ? detail.recentActivity.map((a, i) => <div className="ad-line" key={i}><span>{a.title}</span><span>{fmtDate(a.date)}</span><Badge tone={a.xp > 0 ? 'good' : 'neutral'}><bdi>+{a.xp} XP</bdi></Badge></div>) : <p>لا يوجد نشاط مسجل بعد.</p>}
-        <h3>الطلبات</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'بلاس' : 'أساسي'} · {o.term === 'yearly' ? 'سنوي' : 'شهري'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>لا توجد طلبات.</p>}
+        {detail.orders && <><h3>الطلبات</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'بلاس' : 'أساسي'} · {o.term === 'yearly' ? 'سنوي' : 'شهري'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>لا توجد طلبات.</p>}</>}
         <h3>تذاكر الدعم</h3>{detail.tickets.length ? detail.tickets.map(t => <div className="ad-line" key={t.reference}><span lang="en" dir="ltr">{t.reference}</span><span>{t.subject}</span><Badge>{TICKET_STATUS[t.status] || t.status}</Badge></div>) : <p>لا توجد تذاكر.</p>}
         <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
         {(perms.includes('users.write') || perms.includes('orders.write')) && <div className="ad-actions">
@@ -518,17 +521,19 @@ function AiUsageScreen({perms, onAuthLost}) {
       <p>أساسي: <b>{d.caps.essential}</b> طلب مباشر في اليوم · بلس: <b>{d.caps.plus}</b> طلب مباشر في اليوم. يتجدد عند منتصف الليل بتوقيت القاهرة. «قريب من الحد» = {d.nearLimitPercent}% أو أكثر من الحد اليوم (نحسب الطلبات الناجحة فقط).</p>
       {!d.priceConfigured && <Notice kind="info">لم يُضبط سعر المزود (<bdi lang="en" dir="ltr">AI_PRICE_IN_PER_1K_MICRO</bdi> / <bdi lang="en" dir="ltr">AI_PRICE_OUT_PER_1K_MICRO</bdi>)، لذلك تظهر التكلفة «—» وليس صفرًا.</Notice>}
     </div>
-    <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
+    {/* ADM-9: rows per learner come only to roles with users.read or ai.write; others see the totals line below. */}
+    {!d.perLearnerDay && <div className="x-card"><p>المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)}. الصفوف لكل متعلم تحتاج صلاحية <bdi lang="en" dir="ltr">users.read</bdi> أو <bdi lang="en" dir="ltr">ai.write</bdi>.</p></div>}
+    {d.nearLimit && <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
       {d.nearLimit.length ? <Table rowKey={r => r.userId} rows={d.nearLimit} columns={[
         {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
         {key: 'calls', label: 'طلبات اليوم', render: r => `${r.calls} / ${r.cap}`}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا أحد قريب من الحد اليوم.</p>}
-    </div>
-    <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
+    </div>}
+    {d.perLearnerDay && <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
       {d.perLearnerDay.length ? <Table rowKey={r => r.userId + r.day} rows={d.perLearnerDay} columns={[
         {key: 'day', label: 'اليوم', ltr: true}, {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
         {key: 'calls', label: 'الطلبات', render: r => r.calls}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا يوجد استخدام في هذه الفترة.</p>}
       <p><small>يعرض الجدول أعلى 200 صف فقط (الأحدث أولًا، ثم الأعلى تكلفة). المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)} · المتعلمون بالمعرّف فقط، بدون نص الرسائل.</small></p>
-    </div>
+    </div>}
   </div>;
 }
 
