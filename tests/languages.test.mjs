@@ -27,6 +27,14 @@ for (const [bad, re, why] of [
   [[{code: 'it', name: {en: 'Italian', ar: 'الإيطالية'}, dir: 'ltr', script: 'Latn', status: 'beta', pack: null}], /unknown status/, 'an unknown status'],
 ]) { const r = validateRegistry(bad); ok(!r.ok && has(r, re), `the registry check refuses ${why}`); }
 
+// deep-frozen: a write throws in strict mode (ES modules are always strict)
+const throwsOnWrite = fn => { try { fn(); return false; } catch (e) { return e instanceof TypeError; } };
+ok(Object.isFrozen(LANGUAGES) && LANGUAGES.every(l => Object.isFrozen(l) && Object.isFrozen(l.name)), 'the registry array, every entry and every name object are frozen');
+ok(throwsOnWrite(() => { LANGUAGES.push({code: 'it'}); }) && throwsOnWrite(() => { LANGUAGES[1].status = 'active'; }) && throwsOnWrite(() => { LANGUAGES[0].name.ar = 'x'; }) && throwsOnWrite(() => { delete LANGUAGES[4].pack; }), 'adding a language, activating one, renaming one or deleting a field throws a TypeError');
+ok(LANGUAGES.length === 5 && LANGUAGES[1].status === 'planned' && learnerLanguages().length === 1, 'and the registry is unchanged afterwards');
+const withNull = validateRegistry([null, ...LANGUAGES]);
+ok(!withNull.ok && withNull.errors.length >= 1, `a null entry is reported, not thrown (${withNull.errors[0]})`);
+
 console.log('-- English, the first pack, passes on the content where it is');
 const en = await validatePack(englishPack);
 ok(en.ok, `the English pack is valid (${en.errors.join('; ') || 'no errors'})`);
