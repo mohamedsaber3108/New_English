@@ -13,7 +13,7 @@ const RUN = 'adm' + Date.now() + Math.random().toString(36).slice(2, 6);
 const PW = 'correct-horse-battery-staple';
 const procs = [];
 const dir = await mkdtemp(join(tmpdir(), 'usam-admin-'));
-const baseEnv = extra => ({...process.env, NODE_ENV: 'test', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: 'test-audit-key-0123456789', LEADS_FILE: join(dir, 'none.jsonl'), BACKUP_STATUS_FILE: join(dir, 'backup-status.json'), ...extra});
+const baseEnv = extra => ({...process.env, NODE_ENV: 'test', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '100000', AUDIT_HMAC_KEY: 'test-audit-key-0123456789', LEADS_FILE: join(dir, 'none.jsonl'), BACKUP_STATUS_FILE: join(dir, 'backup-status.json'), ...extra});
 
 function runCli(script, args, env, input) {
   return new Promise(resolve => {
@@ -23,9 +23,18 @@ function runCli(script, args, env, input) {
     p.on('exit', code => resolve({code, out}));
   });
 }
+// Every server this suite starts gets its OWN rate-limit key prefix. With REDIS_URL set (the Postgres + Redis CI lane) the
+// per-IP limit (API_RATE_LIMIT_PER_MIN, 120 a minute by default) is counted in Redis under RATE_LIMIT_PREFIX, so servers that
+// share a prefix share one counter. The main-flow server sends exactly 120 requests (measured), the whole allowance, so when the
+// later "tamper / legacy token" servers started on the same prefix their calls (and even /api/health) answered 429. That showed
+// up as the legacy token not reading, the idle-timeout check not seeing 401, and "server did not start". Without Redis the counter
+// is per process, so the same code passed locally. The fix is twofold: a separate prefix per start (below), and a high
+// API_RATE_LIMIT_PER_MIN in baseEnv, so adding one more request to this suite can never hit the limit. The limiter itself is
+// tested in tests/ratelimit.test.mjs and tests/abuse-limits.mjs; this suite tests the admin API.
+let startSeq = 0;
 async function start(env) {
   const port = await freePort();
-  const child = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
+  const child = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port), RATE_LIMIT_PREFIX: `${RUN}-s${++startSeq}`}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
   procs.push(child);
   const origin = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 300; i++) { try { if ((await fetch(origin + '/api/health')).ok) return {origin, child}; } catch {} await sleep(100); }

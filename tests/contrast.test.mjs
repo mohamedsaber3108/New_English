@@ -10,9 +10,13 @@ const css = await readFile(new URL('../client/src/styles.css', import.meta.url),
 const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const full = h => h.length === 4 ? '#' + [...h.slice(1)].map(c => c + c).join('') : h;
-const block = start => css.slice(css.indexOf(start), css.indexOf('}', css.indexOf(start)));
-const vars = b => Object.fromEntries([...b.matchAll(/--([\w-]+):(#[0-9a-fA-F]{3,6});/g)].map(m => [m[1], full(m[2])]));
-const dark = vars(block(':root{')), light = {...dark, ...vars(block('[data-theme=light]{'))};
+// Some styles.css colours point at design tokens (var(--usam-...)) in client/src/styles/tokens.css; those are resolved.
+const tokens = await readFile(new URL('../client/src/styles/tokens.css', import.meta.url), 'utf8');
+const block = (src, start) => src.slice(src.indexOf(start), src.indexOf('}', src.indexOf(start)));
+const vars = b => Object.fromEntries([...b.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,6}|var\(--[\w-]+\));/g)].map(m => [m[1], m[2]]));
+const resolve = v => Object.fromEntries(Object.entries(v).map(([k, x]) => { while (x.startsWith('var(')) x = v[x.slice(6, -1)]; return [k, full(x)]; }));
+const darkRaw = {...vars(block(tokens, ':root {')), ...vars(block(css, ':root{'))};
+const dark = resolve(darkRaw), light = resolve({...darkRaw, ...vars(block(tokens, ':root[data-theme=light] {')), ...vars(block(css, '[data-theme=light]{'))});
 
 ok(/\.journey-step small,\.next-step small\{color:var\(--teal-text\)/.test(css), 'the labels use --teal-text');
 for (const [name, v] of [['dark', dark], ['light', light]]) {

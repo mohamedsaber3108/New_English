@@ -41,7 +41,8 @@ await readFile(new URL('../client/public/brand/usam-wordmark.png', import.meta.u
 // Dark theme: a light chip, no colour filter on the logo anywhere.
 const css = ['styles.css', 'marketing.css', 'landing.css'].map(f => all[f]).join('\n');
 ok(/:root:not\(\[data-theme=light\]\) \.usam-logo,\.sidebar \.usam-logo\{background:#fff/.test(all['styles.css']), 'dark theme, and the workspace sidebar on both themes: the logo sits on a white chip');
-ok(/\.brand\{min-height:51px/.test(all['styles.css']), 'the sidebar brand row grows with the logo chip (min-height, no fixed height that could overflow)');
+// 58px = the 47px light chip (39px logo + 4px padding top and bottom) + the 10px bottom padding, with 1px to spare
+ok(/\.brand\{min-height:58px/.test(all['styles.css']), 'the sidebar brand row grows with the logo chip (min-height, no fixed height that could overflow)');
 ok(/alt="USAM" lang="en"/.test(await read('Logo.jsx')), 'the logo image has lang="en" (its alt text is the Latin word USAM)');
 ok(!/(brand|land-logo|onboard-logo|usam-logo)[^{}]*img\{[^}]*filter:/.test(css), 'no colour filter is applied to the logo image');
 

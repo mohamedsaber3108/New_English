@@ -2,7 +2,7 @@
 
 This guide takes a fresh Linux server (Ubuntu 22.04/24.04 on EC2 or any VM) to a running USAM Language instance. It supersedes `docs/EC2.md`, which described the old single-JSON-file edition.
 
-Everything in the repository has been built and tested locally (see `docs/PROJECT_LEDGER.md`). Nothing has been deployed to a real server yet. The steps below have not been executed end to end on a production host. Treat the first deployment as a staging rehearsal.
+Everything in the repository has been built and tested locally (see `docs/PROJECT_LEDGER.md`). A live server (English_Website) now runs the app. The owner deploys it from the deploy sheets, not by running this page top to bottom. The steps below are the general procedure and were written before that server existed, so when a deploy sheet and this page differ, follow the deploy sheet and fix this page. Treat any new server (for example a staging copy) as a rehearsal first.
 
 ## 1. Architecture
 
@@ -23,7 +23,7 @@ Internet ── Nginx (TLS, :443) ── Node app (127.0.0.1:4100, systemd) ─�
 | Server (e.g. EC2 t3.small or larger) with SSH | Running the app | Ports 80/443 open, 22 restricted to your IP |
 | PostgreSQL 16 (RDS recommended) | All data | Automated snapshots on; private subnet |
 | Redis 7 (ElastiCache or local) | Only with 2+ app instances | |
-| Paymob account: secret key, public key, integration IDs, HMAC secret | Online checkout | Without them, checkout is disabled and manual activation (`npm run admin:activate`) is the only path |
+| Paymob account: secret key, public key, integration IDs, HMAC secret | Online checkout | Without them, checkout is disabled and manual activation is the only path: the admin console (section 9, "Manual payments") first, `npm run admin:activate` as the command-line fallback |
 | Resend API key and a verified sending domain | Email verification, password recovery | Required when `REQUIRE_VERIFIED_EMAIL=true` |
 | OpenAI API key (optional) | Live AI coach / simulation | Without it the app uses its built-in rule-based feedback |
 | Legal copy review (terms, privacy, refunds) | Launch | Content is in the client; review is a business task |
@@ -150,6 +150,13 @@ In the Paymob dashboard set:
 - Transaction response callback: `https://your-domain/#payment-result`
 
 The app sends both URLs with every payment intention as well. Webhooks are verified with `PAYMOB_HMAC_SECRET`; unsigned or mismatched callbacks are rejected. Run one real low-value payment and one refund in Paymob test mode before going live. This flow has only been tested against simulated signed webhooks, never against Paymob itself.
+
+### Manual payments (bank transfer, cash, or while checkout is off)
+
+Staff first reconcile the amount in the bank or merchant records; a screenshot or a message is never enough. Then:
+
+- **Main path: the admin console.** Orders section, the order awaiting payment, "activate after verifying payment". It calls `POST /admin/orders/:reference/activate` and needs the `orders.write` permission, a recent step-up (the password again), a written reason and the verified payment reference (at least 6 characters; a reference can be used once). Only an order waiting for manual payment can be activated. The activation is written to the audit log. See `docs/ADMIN_OPERATIONS.md`, section 4.
+- **Fallback: the command line.** `npm run admin:activate -- USL-XXXXXXXXXXXX VERIFIED_PAYMENT_REFERENCE "reason"`, run on the server for the same kind of order when the console cannot be used. It writes an audit row too (actor type `cli`), but it has no step-up and no named administrator, so use the console when you can. With PGlite instead of PostgreSQL, stop the server first (see the header of `scripts/activate-manual.mjs`). Back up the database first.
 
 ## 10. Backups
 

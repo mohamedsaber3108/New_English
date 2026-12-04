@@ -1,0 +1,17 @@
+/* FEA-13 pronunciation lab */
+.pron-lab{display:grid;gap:14px;max-width:720px}
+.pron-lab [lang="ar"]{font-family:inherit}
+.pron-lab-steps{margin:0;padding-inline-start:20px;display:grid;gap:4px}
+.pron-lab-lesson{display:grid;gap:10px;padding:16px;border-radius:14px;border:1px solid rgba(143,214,194,.35)}
+.pron-lab-target{font-size:1.35rem;font-weight:600;margin:0}
+.pron-lab-tip,.pron-lab-privacy,.pron-lab-note{font-size:.92rem;opacity:.85;margin:0}
+.pron-lab-actions{display:flex;flex-wrap:wrap;gap:8px}
+.pron-lab button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+.pron-lab button:disabled,.pron-lab button[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.pron-lab button:focus-visible{outline:2px solid #8de5b9;outline-offset:2px}
+.pron-lab-mic{padding:10px 12px;border-radius:10px;border:1px dashed currentColor}
+.pron-lab-wave{margin:0;display:grid;gap:4px}
+.pron-lab-wave canvas{width:100%;max-width:480px;height:72px;color:#8fd6c2}
+.pron-lab-result ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}
+.pron-lab-result li{padding:2px 8px;border-radius:8px;border:1px solid currentColor}
+@media (prefers-reduced-motion:reduce){.pron-lab *{transition:none!important;animation:none!important}}

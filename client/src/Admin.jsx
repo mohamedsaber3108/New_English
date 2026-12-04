@@ -6,7 +6,16 @@ import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutD
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {auditMetaText} from './auditText.js';
+import {envBadge, groupTabs, isStale} from './adminShell.js';
+import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {ADMIN_TABS} from './adminTabs.js';
+import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
+import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
+import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
+import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -38,18 +47,9 @@ const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualifie
 const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'التعلم', technical: 'تقني', other: 'أخرى'};
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
-const TABS = [
-  {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
-  {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
-  {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
-  {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
-  {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
-  {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
-  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
-  {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
-  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
-  {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
-];
+// id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
+const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
 
@@ -70,19 +70,21 @@ function Select({label, value, onChange, options}) {
 // Paged, searchable list bound to an admin endpoint. Search is debounced; filters reset to page 1.
 function useList(path, filters, onAuthLost) {
   const [q, setQ] = useState(''), [page, setPage] = useState(1), [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState(0), [loadedAt, setLoadedAt] = useState(0);
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const t = setTimeout(() => { setDebounced(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
   const key = JSON.stringify(filters);
   useEffect(() => { setPage(1); }, [key]);
   const load = useCallback(async () => {
-    setLoading(true); setError('');
-    try { setData(await adminApi(path + '?' + qs({q: debounced, page, pageSize: 20, ...filters}))); }
-    catch (e) { if (e.status === 401) onAuthLost(); else setError(e.message); }
+    setLoading(true); setError(''); setErrorStatus(0);
+    try { setData(await adminApi(path + '?' + qs({q: debounced, page, pageSize: 20, ...filters}))); setLoadedAt(Date.now()); }
+    // errorStatus 403 only for a plain "role not allowed": a 403 asking for step-up or MFA enrolment is shown as an error.
+    catch (e) { if (e.status === 401) onAuthLost(); else { setError(e.message); setErrorStatus(e.status === 403 && (e.data?.stepUp || e.data?.mfaEnrollmentRequired) ? 0 : e.status || 0); } }
     finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, debounced, page, key]);
   useEffect(() => { load(); }, [load]);
-  return {q, setQ, page, setPage, data, loading, error, reload: load};
+  return {q, setQ, page, setPage, data, loading, error, errorStatus, loadedAt, reload: load};
 }
 
 // Runs an action, reports success/failure, and refreshes. 401 sends the admin back to sign-in.
@@ -110,11 +112,20 @@ function ReasonAction({label, tone = '', fields = [], onSubmit, busy, confirmTex
   </form>;
 }
 
+// ltr columns (emails, URLs, references, codes) are isolated with <bdi> so they never reorder the Arabic around them.
 function Table({columns, rows, onRow, selected, empty = 'لا توجد نتائج.', rowKey}) {
-  if (!rows?.length) return <div className="ad-empty">{empty}</div>;
-  return <div className="ad-table-wrap"><table className="ad-table"><thead><tr>{columns.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map(r => <tr key={rowKey(r)} className={selected === rowKey(r) ? 'selected' : ''} onClick={onRow ? () => onRow(r) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? e => { if (e.key === 'Enter') onRow(r); } : undefined}>{columns.map(c => <td key={c.key} lang={c.ltr ? 'en' : undefined} dir={c.ltr ? 'ltr' : undefined}>{c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}</tr>)}</tbody></table></div>;
+  if (!rows?.length) return <EmptyState text={empty}/>;
+  return <div className="ad-table-wrap"><table className="ad-table"><thead><tr>{columns.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead><tbody>{rows.map(r => <tr key={rowKey(r)} className={selected === rowKey(r) ? 'selected' : ''} onClick={onRow ? () => onRow(r) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? e => { if (e.key === 'Enter') onRow(r); } : undefined}>{columns.map(c => <td key={c.key} lang={c.ltr ? 'en' : undefined} dir={c.ltr ? 'ltr' : undefined}>{c.ltr ? <bdi>{c.render ? c.render(r) : r[c.key] ?? '—'}</bdi> : c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}</tr>)}</tbody></table></div>;
 }
-const ListState = ({list}) => list.loading && !list.data ? <div className="ad-empty">جاري التحميل…</div> : list.error ? <Notice kind="error">{list.error}</Notice> : null;
+// Shared list states (ADM-5): loading, no permission (403), error with retry, and stale data (loaded > 5 min ago).
+function ListState({list}) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 60000); return () => clearInterval(t); }, []);
+  if (list.loading && !list.data) return <LoadingState/>;
+  if (list.error) return list.errorStatus === 403 ? <NoPermission/> : <ErrorState message={list.error} onRetry={list.reload}/>;
+  if (!list.loading && isStale(list.loadedAt)) return <StaleState loadedAt={list.loadedAt} onRefresh={list.reload}/>;
+  return null;
+}
 
 // ---------------------------------------------------------------- sign-in
 function SignIn({onSignedIn, expired}) {
@@ -202,6 +213,39 @@ function EnginesCard({data, onRefresh}) {
   </div>;
 }
 
+// ADM-10: daily KPIs (GET /api/admin/kpis). Each card says what is counted, the period, the last update and the source,
+// and shows the series twice: a small bar chart (decorative) and a table beside it with the same numbers.
+const KPI_SURVIVING = 'تُحسب الحسابات الموجودة فقط: حذف حساب يزيل أرقامه، فقد تنخفض أرقام أيام سابقة.';
+const KPI_AR = {
+  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم. ' + KPI_SURVIVING},
+  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة). ' + KPI_SURVIVING},
+  paidOrders: {label: 'طلبات مدفوعة', def: 'طلبات سُجلت مدفوعة في ذلك اليوم وما زالت مدفوعة (المستردة لا تُحسب). ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
+  revenueEGP: {label: 'الإيراد المسجل (جنيه)', def: 'مبلغ تلك الطلبات المدفوعة كما سُجل. أي مبلغ يُرد خارج النظام لا يظهر هنا. ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
+};
+function KpiPanel({onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('kpis?days=14')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const head = <div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المؤشرات اليومية</h2><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث المؤشرات"><RefreshCw size={16}/></button></div>;
+  if (err) return <div className="x-card">{head}<Notice kind="error">{err}</Notice></div>;
+  if (!d) return <div className="x-card">{head}<p>جاري التحميل…</p></div>;
+  return <div className="x-card ad-kpis">{head}
+    <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
+    <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
+      <h3 id={'kpi-' + k.id}>{ar.label}: <b>{k.total.toLocaleString('en-US')}</b></h3>
+      <p className="ad-kpi-def">{ar.def}</p>
+      <p className="ad-kpi-src"><small>المصدر: <bdi lang="en" dir="ltr">{k.source}</bdi></small></p>
+      <div className="ad-kpi-body">
+        <div className="ad-kpi-chart" aria-hidden="true">{k.series.map(p => <i key={p.day} style={{height: Math.round(p.value / max * 100) + '%'}} title={`${p.day}: ${p.value}`}/>)}</div>
+        <div className="ad-kpi-scroll" role="region" aria-label={`جدول ${ar.label} لكل يوم`} tabIndex={0}>
+          <table className="ad-kpi-table"><caption className="ad-sr">{ar.label} لكل يوم</caption><thead><tr><th scope="col">اليوم</th><th scope="col">القيمة</th></tr></thead>
+            <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td>{p.value.toLocaleString('en-US')}</td></tr>)}</tbody></table>
+        </div>
+      </div>
+    </section>; })}</div>
+  </div>;
+}
+
 function Overview({onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState(''), [bs, setBs] = useState(null), [eng, setEng] = useState(null);
   const load = async () => { setErr(''); try { setD(await adminApi('overview')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } };
@@ -216,6 +260,7 @@ function Overview({onAuthLost}) {
   return <div className="ad-stack">
     {d.configWarnings?.length > 0 && <div className="x-card ad-config"><h2>تنبيهات إعداد الخادم ({d.configWarnings.length})</h2><p>إعدادات بيئة التشغيل التي تحتاج مراجعة قبل الإطلاق. لا تُعرض أي قيم سرية.</p><ul>{d.configWarnings.map(w => <li key={w.key}><code lang="en" dir="ltr">{w.key}</code> <span lang="en" dir="ltr">{w.message}</span></li>)}</ul></div>}
     <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>
+    <KpiPanel onAuthLost={onAuthLost}/>
     <BackupCard status={bs}/>
     <EnginesCard data={eng} onRefresh={loadEngines}/>
     <div className="x-card"><h2><Activity size={20} aria-hidden="true"/> حالة التكاملات</h2><p>تُعرض حالة الإعداد فقط؛ لا تُعرض أي مفاتيح سرية.</p>
@@ -392,7 +437,7 @@ function AuditScreen({onAuthLost}) {
     {list.data && <><Table rowKey={r => r.id} rows={list.data.items} columns={[
       {key: 'seq', label: '#', render: r => r.seq || '—'}, {key: 'at', label: 'الوقت', render: r => fmtDate(r.at)}, {key: 'event', label: 'الحدث', ltr: true},
       {key: 'actor', label: 'المنفّذ', ltr: true, render: r => r.actorLabel}, {key: 'target', label: 'الهدف', ltr: true, render: r => r.target ? `${r.target.type}:${String(r.target.id).slice(0, 14)}` : '—'},
-      {key: 'meta', label: 'التفاصيل', render: r => <span className="ad-meta" lang="en" dir="ltr">{r.meta?.reason ? `reason: ${r.meta.reason}` : Object.entries(r.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') || '—'}</span>},
+      {key: 'meta', label: 'التفاصيل', render: r => <bdi className="ad-meta" lang="en" dir="ltr">{auditMetaText(r.meta)}</bdi>},
       {key: 'chained', label: 'مرتبط', render: r => r.chained ? <Badge tone="good">نعم</Badge> : <Badge>قديم</Badge>}]}/><Pager data={list.data} onPage={list.setPage}/></>}
   </div>;
 }
@@ -692,9 +737,10 @@ export default function AdminConsole() {
   const overlay = suReq && <StepUpDialog request={suReq.req} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
   const idleBanner = idleWarn && <div className="ad-notice info ad-idle" role="alert"><span>ستنتهي جلستك قريبًا بسبب عدم النشاط (أقل من دقيقتين).</span> <button type="button" className="ad-btn primary" onClick={extend}>تمديد الجلسة</button></div>;
   if (session === undefined) return <section className="x-page"><div className="x-card">جاري التحقق من الجلسة…</div></section>;
-  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions)); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
+  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions) && (!Array.isArray(d.modules) || d.modules.includes(t.id))); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
   const perms = session.permissions || [];
-  const tabs = TABS.filter(t => allowed(t, perms));
+  // ADM-8: only sections the server reports as working for this role (session.modules); permission check kept as well.
+  const tabs = TABS.filter(t => allowed(t, perms) && (!Array.isArray(session.modules) || session.modules.includes(t.id)));
   const current = tabs.find(t => t.id === tab) ? tab : tabs[0]?.id;
   const logout = async () => { try { await adminApi('auth/logout', {method: 'POST'}); } catch {} clearSwCaches(); setSession(null); setExpired(false); };
   const refresh = () => adminApi('auth/me').then(setSession).catch(onAuthLost);
@@ -707,7 +753,12 @@ export default function AdminConsole() {
     {security}
     {overlay}
   </section>;
+  const env = envBadge(session.deployment?.environment);
   return <section className="x-page ad-page">
+    <div className={'ad-envbar' + (env.production ? ' prod' : '')} role="note" aria-label="المنتج والبيئة">
+      <b>USAM Language</b><span>لوحة التشغيل</span><Badge tone={env.tone}>{env.label}</Badge>
+      {session.deployment?.origin && <bdi lang="en" dir="ltr" className="ad-envbar-origin">{session.deployment.origin}</bdi>}
+    </div>
     <header className="ad-head">
       <div><span className="ad-kicker">USAM Language Operations</span><h1>لوحة التشغيل</h1></div>
       <div className="ad-who"><span><b>{session.admin.name}</b><small>{ROLE_LABEL[session.admin.role] || session.admin.role}{session.legacy ? ' · رمز قديم (قراءة فقط)' : ''}</small></span>
@@ -716,19 +767,30 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
-    <nav className="x-tabs ad-tabs" aria-label="أقسام لوحة التشغيل">{tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}</nav>
-    {!tabs.length ? <Notice kind="info">لا توجد أقسام متاحة لدورك.</Notice>
+    <CommandPalette tabs={tabs} perms={perms} onGo={setTab}/>
+    <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
+      <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
+      {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
+    </div>)}</nav>
+    {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
+      : current === 'landing' ? <LandingScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
+      : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
     {overlay}
   </section>;
 }
+
+// Shared console pieces for screens kept in their own files (AdminInbox.jsx), so this file needs no more edits.
+export {adminApi, useAction, Table, Notice, Badge, fmtDate};

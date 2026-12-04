@@ -15,6 +15,12 @@ const MFA_KEY = randomBytes(32).toString('hex'); // generated per run, never a l
 ok(checkConfig({NODE_ENV: 'production', SITE_ORIGIN: 'https://x.com', ADMIN_MFA_KEY: MFA_KEY}).find(f => f.key === 'ADMIN_REQUIRE_MFA')?.level === 'fatal', 'production without ADMIN_REQUIRE_MFA=true is a fatal finding');
 ok(checkConfig({NODE_ENV: 'production', SITE_ORIGIN: 'https://x.com', ADMIN_REQUIRE_MFA: 'true'}).find(f => f.key === 'ADMIN_MFA_KEY')?.level === 'fatal', 'production without a 32+ character ADMIN_MFA_KEY is a fatal finding');
 ok(!checkConfig({NODE_ENV: 'test'}).some(f => f.level === 'fatal'), 'the test and development environments have no fatal findings');
+// FEA-8: SCHEDULER=fsrs while the fsrs-6 registry row says "not used" warns, so the MIT credit is not forgotten
+{
+  const sched = checkConfig({NODE_ENV: 'test', SCHEDULER: 'fsrs'}).find(f => f.key === 'SCHEDULER');
+  ok(sched?.level === 'warn' && /not used/.test(sched.message), 'SCHEDULER=fsrs with the fsrs-6 row "not used" (as shipped) is a warning');
+  ok(!checkConfig({NODE_ENV: 'test'}).some(f => f.key === 'SCHEDULER') && !checkConfig({NODE_ENV: 'test', SCHEDULER: 'fsrs'}, [{id: 'fsrs-6', status: 'in use'}]).some(f => f.key === 'SCHEDULER'), 'no SCHEDULER warning with the flag off, or with the fsrs-6 row "in use"');
+}
 const good = {NODE_ENV: 'production', SITE_ORIGIN: 'https://language.example.com', DATABASE_URL: 'postgres://x', AUDIT_HMAC_KEY: K, ADMIN_MFA_KEY: K, ADMIN_REQUIRE_MFA: 'true', REQUIRE_VERIFIED_EMAIL: 'true', RESEND_API_KEY: 're_x', EMAIL_FROM: 'a@b.c'};
 ok(checkConfig(good).length === 0, 'a complete production configuration has no findings');
 ok(checkConfig({NODE_ENV: 'production', SITE_ORIGIN: 'http://x.com'}).find(f => f.key === 'SITE_ORIGIN')?.level === 'fatal', 'non-HTTPS SITE_ORIGIN in production is fatal');

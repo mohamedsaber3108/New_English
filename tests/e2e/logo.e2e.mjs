@@ -30,7 +30,7 @@ try {
   const newPage = async theme => {
     const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
     await ctx.addInitScript(t => { try {
-      localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false}));
+      localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false}));
       localStorage.setItem('usam.language.profile', JSON.stringify({name: 'Logo Tester', level: 'A2', assessmentDone: true}));
       localStorage.setItem('usam.language.theme', t);
       sessionStorage.setItem('usam.language.intro', 'seen');
