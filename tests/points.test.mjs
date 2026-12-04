@@ -79,6 +79,7 @@ console.log('-- ledger (embedded database)');
     try {
       await plain.tx(async q => q.exec(await readFile(new URL('../server/db/migrations-down/014_points_ledger.down.sql', import.meta.url), 'utf8')));
       ok((await plain.query("SELECT 1 FROM information_schema.tables WHERE table_name = 'points_ledger'")).rows.length === 0 && (await plain.query("SELECT 1 FROM schema_migrations WHERE name = '014_points_ledger.sql'")).rows.length === 0, 'the down file removes the table and the migration record');
+      ok(JSON.stringify(await Pt.exportRows(plain, 'anyone')) === '{"total":0,"rows":[]}', 'after the down file, the export still works: no points ({total: 0, rows: []})');
     } finally { await plain.close(); }
   } finally { await db.close(); }
 }
@@ -184,6 +185,12 @@ async function parallelSuite(label, extraEnv) {
     const ta = await total(A), tb = await total(B);
     ok(distinct.every(r => r.activity) && won(distinct) === 3 && ta.today.practice.count === 3 && ta.balance === 30, `${label}: 6 parallel activities with distinct refs give at most the cap (3) awards (${won(distinct)}, balance ${ta.balance})`);
     ok(same.every(r => r.activity) && won(same) === 1 && tb.today.practice.count === 1 && tb.balance === 10, `${label}: 6 parallel activities with the same ref give exactly one award (${won(same)})`);
+    // one card graded "remembered" 6 times at once: exactly one retrieval award
+    const C = await reg();
+    await post(C, {ref: 'story', title: 'Cards', words: ['gate']});
+    const grades = await Promise.all([...Array(6)].map(() => fetch(o + '/api/customer/learning/reviews', {method: 'POST', headers: {'Content-Type': 'application/json', Cookie: C}, body: JSON.stringify({word: 'gate', good: true})}).then(r => r.json())));
+    const tc = await total(C);
+    ok(grades.every(g => g.card) && grades.reduce((n, g) => n + (g.points || []).length, 0) === 1 && tc.today.retrieval.count === 1, `${label}: one card graded 6 times at once gives exactly one retrieval award (${tc.today.retrieval.count})`);
     await stopServer(child);
   } finally {
     for (const p of procs) try { p.kill(); } catch {}

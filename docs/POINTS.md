@@ -29,7 +29,8 @@ JSON numbers. A rule with any bad or oversized value keeps its default as a whol
   graded twice in a day, earns nothing more (tested: "repeat farming gives no points").
 - **Daily caps** per rule and learner.
 - **One transaction.** Points are written in the same transaction as the activity or the review, with the learner row
-  locked first, so parallel requests cannot pass a cap together.
+  locked first, so parallel requests cannot pass a cap together (tested: 6 parallel activities with distinct refs
+  give at most the cap, 6 with the same ref give one, and one card graded 6 times at once gives one retrieval award).
 
 ## Manual change (admins)
 
@@ -43,13 +44,15 @@ JSON numbers. A rule with any bad or oversized value keeps its default as a whol
 
 ## Data export
 
-`/api/customer/export` has `points`: the total and every row (rule, points, source, day, time). The admin id and the
+`/api/customer/export` has `points`: the total and every row (`rule`, `delta`, `source`, `day`, `createdAt`). It is
+there with the flag off too, as long as the table exists; after the 014 down file it is `{total: 0, rows: []}`
+(tested). The admin id and the
 reason of a manual change stay in the audit log; the export shows the row as `manual`. Tested.
 
 ## The learner's own points
 
 `GET /api/customer/learning/points` (flag first: 404 for everyone when off; then sign-in, 401): the balance, today's
-count per rule with its cap, and the 20 latest rows (rule, points, day, time). No admin id and no reason are shown.
+count per rule with its cap, and the 20 latest rows (`rule`, `delta`, `day`, `createdAt`). No admin id and no reason are shown.
 Read-only; `no-store`.
 
 ## Not done here

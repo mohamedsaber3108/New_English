@@ -110,8 +110,12 @@ export function manualFrom(body = {}) {
 
 // For the learner's data export: every points row (rule, points, source, day, time) and the total. The admin id and
 // the reason of a manual row are not the learner's data and stay in the audit log, as for the placement override.
+// With the table missing (the 014 down file has run) the export still works: no points, {total: 0, rows: []}.
 export async function exportRows(q, userId) {
-  const rows = (await q.query('SELECT rule, delta, source, day, created_at FROM points_ledger WHERE user_id = $1 ORDER BY created_at, id', [userId])).rows
+  let raw;
+  try { raw = (await q.query('SELECT rule, delta, source, day, created_at FROM points_ledger WHERE user_id = $1 ORDER BY created_at, id', [userId])).rows; }
+  catch (e) { if (e?.code === '42P01' || /points_ledger.*does not exist|does not exist.*points_ledger/i.test(e?.message || '')) return {total: 0, rows: []}; throw e; }
+  const rows = raw
     .map(r => ({rule: r.rule, delta: Number(r.delta), source: r.rule === 'manual' ? 'manual' : r.source, day: r.day, createdAt: new Date(r.created_at).toISOString()}));
   return {total: rows.reduce((n, r) => n + r.delta, 0), rows};
 }
