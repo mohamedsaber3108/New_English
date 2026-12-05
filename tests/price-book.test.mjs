@@ -175,9 +175,21 @@ console.log('-- client');
 {
   const custSrc = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8'), mainSrc = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8');
   ok(/Promise\.all\(\[customerApi\('me'\),customerApi\('orders'\)\]\)/.test(custSrc) && !/Promise\.all\([^)]*catalog/.test(custSrc), 'the account page fetches the catalog on its own (a price-book problem cannot sign the learner out)');
-  ok(/catch\(\(\)=>setCatalog\(c=>\(\{\.\.\.c,accessEnforced:true\}\)\)\)/.test(mainSrc), 'main.jsx: a catalog error keeps access enforcement on (fail closed)');
+  ok(/catch\(\(\)=>setCatalog\(c=>\(\{\.\.\.c,accessEnforced:true,pricesAvailable:false\}\)\)\)/.test(mainSrc), 'main.jsx: a catalog error keeps access enforcement on (fail closed)');
   ok(/expectedAmount/.test(custSrc) && /تأكيد بمبلغ/.test(custSrc) && /err\.status===409\)loadCatalog\(\)/.test(custSrc), 'the confirm step shows the amount from the server, sends it as expectedAmount, and reloads the price on 409');
   ok(/disabled=\{!!busy\|\|p\[term\]==null\}/.test(custSrc) && /PRICE_UNAVAILABLE/.test(custSrc) && /href="#contact">تواصل معنا/.test(custSrc), 'no price: "السعر غير متاح الآن" with a contact link, and the pay button is disabled');
+  {
+    // loading vs unavailable: "unavailable" only when the server says so (or a row is missing); never while loading
+    const {priceView, PREVIEW_NOTE, PRICE_LOADING} = await import('../client/src/pricing.js');
+    const book = {prices: {essential: {monthly: 300}}, pricesAvailable: true};
+    ok(priceView({checkoutAvailable: false}, undefined) === 'loading' && priceView({}, undefined) === 'loading', 'before the catalog arrives: loading, not "unavailable"');
+    ok(priceView({prices: null, pricesAvailable: false}, undefined) === 'unavailable' && priceView(book, undefined) === 'unavailable' && priceView(book, 300) === 'price', 'pricesAvailable false, or a missing row in a read book: unavailable; a price: shown');
+    ok(priceView({}, undefined, true) === 'preview' && priceView(book, 300, true) === 'preview' && PREVIEW_NOTE.en && /[\u0600-\u06FF]/.test(PREVIEW_NOTE.ar) && PRICE_LOADING, 'static preview: a preview note (English and Arabic) in place of the price');
+    const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
+    ok(/priceView\(\{prices,pricesAvailable\},price\(plan\.id,term\),preview\)/.test(mk) && /pricesAvailable=\{pricesAvailable\} preview=\{preview\}/.test(mk) && /pricesAvailable=\{catalog\.pricesAvailable\}/.test(mainSrc) && /pricesAvailable:false\}\)/.test(mainSrc), 'the pricing page uses priceView with pricesAvailable and the preview flag; a failed catalog sets pricesAvailable false');
+    ok(/priceView\(\{prices,pricesAvailable\},p\[term\]\)/.test(custSrc) && /pricesAvailable=\{catalog\.pricesAvailable\}/.test(custSrc) && /setCatalog\(c=>\(\{\.\.\.c,pricesAvailable:false\}\)\)/.test(custSrc), 'the account plans use priceView too; a failed catalog there is "unavailable", not loading forever');
+    ok(/aria-label="تأكيد الطلب"><p role="status">/.test(custSrc), 'the confirm text is a status, so a changed amount is announced');
+  }
 }
 const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8'), mkt = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
 {

@@ -26,3 +26,14 @@ export function toggleSaving(prices) {
 }
 
 export const PRICE_UNAVAILABLE = 'السعر غير متاح الآن';
+export const PRICE_LOADING = 'جاري تحميل الأسعار…';
+export const PREVIEW_NOTE = {en: 'Preview: prices are shown on the live site.', ar: 'معاينة: تظهر الأسعار على الموقع الفعلي.'};
+
+// What a price spot shows: 'price' when the book has it; 'preview' in the static preview (no catalog there);
+// 'unavailable' only when the server said pricesAvailable === false, or the book is read but has no row for this
+// plan and term; otherwise 'loading' (the catalog has not arrived yet).
+export function priceView(catalog, value, preview = false) {
+  if (preview) return 'preview';
+  if (value != null) return 'price';
+  return catalog?.pricesAvailable === false || catalog?.prices ? 'unavailable' : 'loading';
+}
