@@ -67,7 +67,7 @@ try {
   const print = await ctx.newPage();
   await print.goto(o + printUrl);
   const pt = await print.locator('body').innerText();
-  ok(await print.locator('svg[aria-label="QR"] path').count() === 1 && pt.includes('Sara Ahmed') && pt.includes(T.title.ar) && pt.includes(number) && await print.locator('button').count() === 1 && !/cefr[\s-]*certified/i.test(pt), 'the print page: the QR code, the shared name, English and Arabic, a print button, never "CEFR certified"');
+  ok(await print.locator(`svg[aria-label^="QR code: "][aria-label$="/verify/${number}"] path`).count() === 1 && pt.includes('Sara Ahmed') && pt.includes(T.title.ar) && pt.includes(number) && await print.locator('button').count() === 1 && !/cefr[\s-]*certified/i.test(pt), 'the print page: the QR code, the shared name, English and Arabic, a print button, never "CEFR certified"');
   const check = await ctx.newPage();
   await check.goto(`${o}/verify/${number}`);
   const ct = await check.locator('body').innerText();
