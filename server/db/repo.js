@@ -494,7 +494,8 @@ export async function alertCounts(q, {olderThan, approvalsSince}) {
 
 // ---------------------------------------------------------------- analytics + meta + aggregates
 export const analytics = {
-  async add(q, e) { await q.query('INSERT INTO analytics_events (id, name, user_id, path, meta, at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [e.id, e.name, e.userId, e.path, J(e.meta || {}), e.at]); },
+  // traffic: 'live', 'test' or 'demo' (migration 007); metrics count live rows only.
+  async add(q, e) { await q.query('INSERT INTO analytics_events (id, name, user_id, path, meta, at, traffic) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)', [e.id, e.name, e.userId, e.path, J(e.meta || {}), e.at, e.traffic || 'live']); },
   // user_id has no foreign key (anonymous visits have none), so account deletion removes these rows itself.
   async removeForUser(q, userId) { await q.query('DELETE FROM analytics_events WHERE user_id = $1', [userId]); },
   async purgeBefore(q, beforeIso) { return (await q.query('DELETE FROM analytics_events WHERE at < $1', [beforeIso])).rowCount; },

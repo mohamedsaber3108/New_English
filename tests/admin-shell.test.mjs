@@ -39,7 +39,7 @@ ok(/\{c\.ltr \? <bdi>/.test(jsx), 'ltr table cells (emails, URLs, references, co
 ok(/className=\{'ad-envbar'/.test(jsx) && /<bdi lang="en" dir="ltr" className="ad-envbar-origin">/.test(jsx) && /envBadge\(session\.deployment\?\.environment\)/.test(jsx), 'the product + environment bar shows the product, the environment and the site origin (in <bdi>)');
 ok(/groupTabs\(tabs\)\.map/.test(jsx) && /role="group" aria-labelledby=\{'nav-' \+ g\.id\}/.test(jsx) && /className="x-tabs ad-tabs ad-nav-groups"/.test(jsx), 'navigation is grouped, each group labelled for screen readers (section buttons keep the .ad-tabs class)');
 const admin = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
-ok(/deployment: \{environment: String\(process\.env\.APP_ENV \|\| process\.env\.NODE_ENV \|\| 'development'\)/.test(admin), 'the session tells the console its environment (APP_ENV, else NODE_ENV) and site origin; no secret');
+ok(/deployment: \{environment: environmentName\(process\.env\)/.test(admin), 'the session tells the console its environment (shared rule: APP_ENV, else NODE_ENV) and site origin; no secret');
 ok(/new URL\(process\.env\.SITE_ORIGIN\)\.origin/.test(admin) && /catch \{ return null; \}/.test(admin.slice(admin.indexOf('const siteOrigin'))), 'SITE_ORIGIN goes through new URL(x).origin (no path, query or credentials); an invalid value gives null');
 ok(new URL('https://user:pw@language.example.com/path?x=1').origin === 'https://language.example.com', 'URL.origin drops credentials, path and query');
 

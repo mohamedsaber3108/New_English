@@ -42,6 +42,19 @@ Not removed by deletion:
 
 When `ANALYTICS_RETENTION_DAYS`, `BACKUP_RETENTION_DAYS` or `AUDIT_RETENTION_DAYS` changes, edit the privacy page text (`client/src/Customer.jsx`, `policies.privacy`) in the same change, because the page states the numbers.
 
+## Usage events: catalog and metrics (ADM-11)
+
+`POST /api/events` stores only the events listed in `server/events.js` (`EVENT_CATALOG`). `GET /api/events/catalog` returns the same list and the metric dictionary (`METRIC_DICTIONARY`), with no data.
+
+| Rule | How |
+|---|---|
+| no password, message, token or other typed text | only the meta keys the catalog lists are kept, each one value of a fixed list (`cta.id` from `CTA_IDS`, `activity` from `ACTIVITY_IDS`: the scenario ids plus coach, pronunciation, writing, story and review; plan, term, category, choice) or a whole number 0-100000. No free string fits, so anything else is dropped |
+| no tokens in the path | only a known page name is kept (`PAGES`, the app's hash routes), stored as `/#<page>`; the query string and anything after the first hash segment are dropped (`/#reset-password/abc?x` is stored as `/#reset-password`). Any other path is stored as null |
+| consent respected | the SHC-4 server rule below: every event, the `consent` event too, needs `X-Consent-Analytics: 1`, else 403 and nothing is written. The browser sends events only through `sendOptional` (`client/src/send.js`). A stored `consent` event has no user id. No screen sends the `consent` event today, so `analytics_opt_in_share` has no data |
+| test and demo traffic apart | each row has `traffic`: `test` when the environment (`APP_ENV` when set, else `NODE_ENV`) is `development`, `test`, `staging` or `local`, the same rule as the console's environment bar (`client/src/environment.js`), so `APP_ENV=prod` or `live` counts as production; `demo` in production when the request has header `X-Usam-Traffic: demo` (or `traffic: 'demo'`); otherwise `live`. Every metric counts `live` rows only |
+
+The `traffic` column comes from migration `007_event_traffic.sql` (rows that exist become `live`). The rollback is `server/db/migrations-down/007_event_traffic.down.sql`: roll the app back to a release before 007 first, because the code from 007 on writes the column.
+
 ## Consent purposes (SHC-4)
 
 One list, `PURPOSES` in `client/src/consent.js`, feeds the consent banner and the "your choices" part of the privacy page.

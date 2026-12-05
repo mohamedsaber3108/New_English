@@ -23,6 +23,7 @@ import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode}
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
+import {environmentName} from '../client/src/environment.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
 import {DATASETS, isDataset, buildExport} from './exports.js';
@@ -182,7 +183,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // modules (ADM-8): the console sections that work in this router (all their routes registered) and that the role may open.
   const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: isRole(admin.role) ? ROLES[admin.role].permissions : [], mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
     modules: workingModules(routerRoutes(router), p => can(admin.role, p)),
-    deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: siteOrigin()}});
+    deployment: {environment: environmentName(process.env).slice(0, 20), origin: siteOrigin()}});
   // Only scheme, host and port of SITE_ORIGIN (never a path, query or credentials); null when it is not a valid URL.
   const siteOrigin = () => { try { return process.env.SITE_ORIGIN ? new URL(process.env.SITE_ORIGIN).origin : null; } catch { return null; } };
   function setCookie(req, res, token, maxAgeMs) {

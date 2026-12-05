@@ -1,5 +1,6 @@
 // ADM-5 admin shell: navigation groups, the environment bar, and the "stale data" rule. Pure, so
 // tests/admin-shell.test.mjs can run it in Node. The screens themselves live in Admin.jsx.
+import {isProduction} from './environment.js';
 
 // Sections by job. A section id that is not listed (a screen added later) goes to the last group, so it is never lost.
 export const NAV_GROUPS = [
@@ -21,10 +22,9 @@ export function groupTabs(tabs) {
 // The environment bar. environment comes from the server (APP_ENV, else NODE_ENV). Only the known test copies are
 // plain; every other name (production, prod, live, eu-1 ...) is highlighted, because it may hold real data.
 const ENV_AR = {production: 'الإنتاج', staging: 'نسخة تجريبية', development: 'بيئة التطوير', test: 'بيئة الاختبار', local: 'نسخة محلية'};
-const TEST_COPIES = new Set(['development', 'test', 'staging', 'local']);
 export function envBadge(environment) {
   const e = String(environment || 'development').toLowerCase();
-  const production = !TEST_COPIES.has(e);
+  const production = isProduction(e); // the shared rule (client/src/environment.js), also used for event traffic
   return {label: ENV_AR[e] || e, tone: production ? 'warn' : 'neutral', production};
 }
 

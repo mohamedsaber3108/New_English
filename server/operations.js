@@ -2,6 +2,7 @@
 // first-party analytics. Admin APIs live in server/admin.js.
 import express from 'express';
 import {randomBytes, randomUUID} from 'node:crypto';
+import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from './events.js';
 import {LANDING_KEY, publicView} from './landing.js';
 import {log} from './observability.js';
 
@@ -148,15 +149,23 @@ export function operationsRouter(customer) {
     // SHC-4 consent check: also mounted in server/index.js before the JSON parser, so even a malformed body without
     // consent gets 403 first. Kept here too in case the router is mounted elsewhere.
     if (!hasAnalyticsConsent(req)) return refuseAnalytics(res);
-    const name = customer.clean(req.body?.name, 60), allowed = ['page_view', 'cta', 'lesson_start', 'lesson_complete', 'checkout_start', 'support_open', 'consent'];
-    if (!allowed.includes(name)) return res.status(400).json({error: 'Invalid event'});
+    // ADM-11: only catalog events, only catalog meta keys in fixed shapes (server/events.js). The consent event records
+    // the choice without a user id. Rows are marked live / test / demo.
+    const name = customer.clean(req.body?.name, 60);
+    if (!Object.hasOwn(EVENT_CATALOG, name)) return res.status(400).json({error: 'Invalid event'});
+    const isConsent = name === 'consent';
     try {
-      const found = await customer.sessionFromRequest(req);
-      const meta = req.body?.meta && typeof req.body.meta === 'object' && !Array.isArray(req.body.meta) && JSON.stringify(req.body.meta).length <= 2000 ? req.body.meta : {};
-      await repo.analytics.add(await customer.db(), {id: randomUUID(), name, userId: found?.user?.id || null, path: customer.clean(req.body?.path, 120), meta, at: nowIso()});
+      const found = isConsent ? null : await customer.sessionFromRequest(req);
+      await repo.analytics.add(await customer.db(), {id: randomUUID(), name, userId: found?.user?.id || null, path: cleanPath(req.body?.path), meta: cleanMeta(name, req.body?.meta), at: nowIso(), traffic: trafficOf(req)});
     } catch {}
     res.status(202).json({ok: true});
   });
+
+  // The catalog and the metric dictionary, public (no data): what may be sent and how it is counted.
+  router.get('/events/catalog', (_req, res) => res.json({
+    events: Object.fromEntries(Object.entries(EVENT_CATALOG).map(([n, e]) => [n, {description: e.description, meta: Object.keys(e.meta)}])),
+    metrics: METRIC_DICTIONARY, consent: 'required for every event (header X-Consent-Analytics: 1), else 403', traffic: ['live', 'test', 'demo'],
+  }));
 
   return router;
 }
