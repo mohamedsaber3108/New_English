@@ -14,7 +14,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer} from './helpers.mjs';
-import {adminRouter, ROLES, PERMISSIONS, DENIED_MESSAGE as DENIED, can} from '../server/admin.js';
+import {adminRouter, ROLES, PERMISSIONS, DENIED_MESSAGE as DENIED, can, OVERVIEW_NEEDS, KPI_NEEDS} from '../server/admin.js';
 import {ROUTE_TABLE} from './route-table.mjs';
 
 let failures = 0;
@@ -108,6 +108,54 @@ try {
       }
     }
   }
+  // ADM-9 starter roles are part of the role x route loop above. content_editor is held back until the content module.
+  ok(['support_agent', 'finance_viewer', 'security_auditor', 'ai_workflow_manager'].every(r => sessions[r]) && !('content_editor' in ROLES), 'the four starter roles are signed in and checked on every route; content_editor is not shipped');
+
+  // ADM-9 fields: dashboard.read opens these routes, but each field also needs its own permission. Forbidden fields
+  // are absent (not 0), for every role.
+  const learner = await call(o, 'POST', '/customer/register', null, {name: 'Field Tester', email: `field-${RUN}@example.com`, phone: '01000000000', password: PW});
+  ok(!!learner.data?.user?.id, 'a learner exists for the detail check');
+  // seed a paid order and its entitlement (manual activation by the owner, as tests/admin.test.mjs does)
+  const ref = (await call(o, 'POST', '/customer/orders', learner.cookie, {plan: 'plus', term: 'monthly', language: 'English'})).data.reference;
+  await call(o, 'POST', '/admin/auth/step-up', sessions.owner, {password: PW});
+  const paidRef = 'PAY' + RUN.toUpperCase();
+  const act = await call(o, 'POST', `/admin/orders/${ref}/activate`, sessions.owner, {paymentReference: paidRef, reason: 'field test payment'});
+  const full = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions.owner)).data;
+  ok(!!ref && act.status === 200 && full.orders?.[0]?.status === 'paid' && full.orders[0].amount > 0 && full.user.subscription?.active === true && !!full.user.subscription.source, 'the learner has a paid order and an active entitlement (owner sees orders, amount and source)');
+  let fieldFails = 0;
+  const expect = (cond, msg) => { if (!cond) { fieldFails++; ok(false, msg); } };
+  for (const role of Object.keys(ROLES).filter(r => can(r, 'dashboard.read'))) {
+    const ov = (await call(o, 'GET', '/admin/overview', sessions[role])).data;
+    for (const [k, perm] of Object.entries(OVERVIEW_NEEDS)) expect((k in ov) === can(role, perm), `${role}: overview.${k} ${can(role, perm) ? 'present' : 'absent'} (needs ${perm})`);
+    const kp = (await call(o, 'GET', '/admin/kpis', sessions[role])).data;
+    const want = Object.keys(KPI_NEEDS).filter(id => can(role, KPI_NEEDS[id]));
+    expect(JSON.stringify(kp.kpis?.map(k => k.id)) === JSON.stringify(want), `${role}: kpis are exactly [${want}] (got [${kp.kpis?.map(k => k.id)}])`);
+    const ai = (await call(o, 'GET', '/admin/ai-usage', sessions[role])).data;
+    const rows = can(role, 'users.read') || can(role, 'ai.write');
+    expect(['perLearnerDay', 'nearLimit', 'topLearners'].every(k => (k in ai) === rows) && 'caps' in ai && 'total' in ai && 'live' in ai, `${role}: ai-usage per-learner rows ${rows ? 'present' : 'absent'}; caps, total and live always present`);
+    if (can(role, 'users.read')) {
+      const det = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions[role])).data;
+      expect(!!det.user && ('orders' in det) === can(role, 'orders.read'), `${role}: user detail orders ${can(role, 'orders.read') ? 'present' : 'absent'} (needs orders.read)`);
+    }
+  }
+  ok(fieldFails === 0, `overview, kpis, ai-usage and user detail fields match the permissions for every dashboard.read role`);
+  const fv = (await call(o, 'GET', '/admin/kpis', sessions.finance_viewer)).data.kpis.map(k => k.id), sa = (await call(o, 'GET', '/admin/kpis', sessions.security_auditor)).data.kpis;
+  ok(JSON.stringify(fv) === '["paidOrders","revenueEGP"]' && sa.length === 0, 'finance viewer gets only the order KPIs; security auditor gets none (the card hides)');
+  const agent = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions.support_agent)).data, agentText = JSON.stringify(agent);
+  ok(agent.user?.id === learner.data.user.id && agent.user.subscription?.plan === 'plus' && agent.user.subscription.active === true, 'support agent: the learner page shows the plan and that it is active');
+  ok(!('orders' in agent) && !/"amount"|"paidAt"|"orderReference"|"source"/.test(agentText) && !agentText.includes(ref) && !agentText.includes(paidRef), 'support agent: no orders, amount, paidAt, order reference, orderReference or payment source on the learner page');
+  const agentList = JSON.stringify((await call(o, 'GET', '/admin/users', sessions.support_agent)).data);
+  ok(agentList.includes(learner.data.user.id) && !/"source"|"orderReference"/.test(agentList) && !agentList.includes(ref), 'support agent: the learner list has no payment source or order reference either');
+
+  // explicit cases, written out (not derived from OVERVIEW_NEEDS)
+  const ovOf = async role => (await call(o, 'GET', '/admin/overview', sessions[role])).data;
+  const has = (obj, keys) => keys.every(k => k in obj), lacks = (obj, keys) => keys.every(k => !(k in obj));
+  const ovSa = await ovOf('support_agent'), ovFv = await ovOf('finance_viewer'), ovSec = await ovOf('security_auditor'), ovAi = await ovOf('ai_workflow_manager'), ovOwner = await ovOf('owner');
+  ok(has(ovSa, ['users', 'suspended', 'verified', 'activeEntitlements', 'openTickets']) && lacks(ovSa, ['revenuePaidEGP', 'paidOrders', 'pendingOrders', 'refundedOrders', 'newLeads']), 'support agent overview: learners and open tickets; no revenue, orders or leads');
+  ok(has(ovFv, ['paidOrders', 'pendingOrders', 'refundedOrders', 'revenuePaidEGP']) && lacks(ovFv, ['users', 'suspended', 'verified', 'activeEntitlements', 'openTickets', 'newLeads']) && ovFv.revenuePaidEGP > 0, 'finance viewer overview: orders and revenue only');
+  const all10 = ['users', 'suspended', 'verified', 'activeEntitlements', 'paidOrders', 'pendingOrders', 'refundedOrders', 'revenuePaidEGP', 'openTickets', 'newLeads'];
+  ok(lacks(ovSec, all10) && lacks(ovAi, all10) && Array.isArray(ovSec.configWarnings) && !!ovAi.integrations, 'security auditor and AI workflow manager overview: none of the 10 figures, still integrations and warnings');
+  ok(has(ovOwner, all10), 'owner overview: all 10 figures');
   const expectedChecks = Object.values(TABLE).filter(v => v !== 'public').length * Object.keys(ROLES).length;
   ok(checks === expectedChecks, `${checks} route x role checks ran (expected ${expectedChecks} = non-public routes x ${Object.keys(ROLES).length} roles; failures are listed above)`);
 } finally {
