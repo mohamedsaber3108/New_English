@@ -44,4 +44,6 @@ Owner order of 2026-12-04: final deploy phase, no new development. "Not built" r
 | Previous audit file (O19-14.1, OD-35) | owner decision | P3 | S | Owner sends the english audit file. |
 | Unverified facts F-1 to F-10 in QUESTIONS.md (live data size, secrets in history, real MFA authenticator, GitHub branch rules) | owner decision | P2 | M | Server access and one manual MFA test. |
 
-Counts: 38 items.
+| Merge closeout docs (`closeout/2026-12-05`, `closeout/2026-12-05-pass2`) | not merged | P3 | S | Docs only. Open a PR when the Lead wants these files on main. |
+
+Counts: 39 items.

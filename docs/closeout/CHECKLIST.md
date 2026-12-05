@@ -4,7 +4,7 @@
 |---|---|
 | Project | english (New_English, product name USAM Language, server English_Website) |
 | Live sha | `c378982ea92cae2482d3551ba426d7b988d919ed` (PR 98 merge) |
-| Live evidence | Owner ran `scripts/deploy.sh` on 2026-12-04 21:41 UTC. Server printed "Deployed c378982e". `/api/ready` returned `{"ready":true,"revision":"c378982..."}`. Reported by chat-3. |
+| Live evidence | Owner ran `scripts/deploy.sh` on 2026-12-04 21:41 UTC. Server printed "Deployed c378982e". `/api/ready` returned `{"ready":true,"revision":"c378982..."}`. Reported by chat-3. Owner server output 2026-12-04 21:41: `/api/ready` revision c378982, migrations 001-005 and 009-015 applied, local checks passed. |
 | Main sha | `54d6665` (merge of PR 41), checked with `git log origin/main` on 2026-12-05 |
 | Live vs main | Live is an ancestor of main (exit 0). Main is not an ancestor of live (exit 1). Main is 6 PR merges ahead: 36, 30, 51, 47, 45, 41. |
 | Public domain | ❓ not known to chat-3. Owner question Q-D1 in REMAINING.md. |
@@ -92,6 +92,7 @@ Verified live ✅ only for what chat-3 or the owner ran on 2026-12-04: `/` and `
 | Branch | Last commit | State | Notes |
 |---|---|---|---|
 | `origin/english/feat-cefr-certificate` | 7e6e763, 2026-12-04 16:08, FEA-15 CEFR-style level certificate with a public check page | unfinished | Row 56. Stopped. Not reviewed, no PR. Migration 016. |
+| `origin/closeout/2026-12-05` | d51b2e6, docs: english closeout checklist, remaining work, verify commands (pass 1) | complete, docs only | Added in pass 2. Pass 1 branch, one commit on main 54d6665, not merged. Pass 2 branch `closeout/2026-12-05-pass2` builds on it. |
 | `origin/english/feat-event-catalog` | 19949cf, 2026-12-03 17:23, ADM-11 review: one environment rule for the bar and traffic; consent event for both choices | complete (open PR 46) | Reviewer APPROVE. Migration 007. Base may be old; main must be merged in. |
 | `origin/english/feat-i18n-helper` | 1a830cc, 2026-12-04 00:14, SHC-3: i18n helper (t, Arabic plurals, Latin-digit formatting, Cairo time) and Ltr component | complete, no PR | 1488 tests passed at build time. Main not merged in. |
 | `origin/english/feat-learning-quality` | e556ae2, 2026-12-03 19:06, ADM-12 nits: review words grouped by lower(word); texts state the real 15-day drop-off rule | complete (open PR 50) | Reviewer APPROVE. |
@@ -102,6 +103,28 @@ Verified live ✅ only for what chat-3 or the owner ran on 2026-12-04: `/` and `
 | `origin/english/fix-service-worker-safety` | 14082e0, 2026-11-27 02:49, fix: keep offline files on sign-out, strict sw build stamp... (U-5 review r1) | superseded | PR 4 closed; replaced by PR 8 (branch `fix-service-worker-safety-r2`, merged c021c42). |
 | `origin/english/test-ci-red-proof` | da22c12, 2026-11-27 01:37, test: deliberately failing assertion (CI red proof, do not merge) | duplicate / do not merge | PR 2 closed. Proof only. |
 
-Unmerged remote branches: 10.
+Unmerged remote branches: 11 (10 product branches plus the pass 1 closeout docs branch).
 
 Row counts (67 rows): 6 deployed and verified live ✅, 37 deployed but not verified live ❓, 24 not deployed or not built ❌.
+
+## Pass 2 (2026-12-05): 67 feature rows and 11 branches checked, 5 fixed
+
+Checked from scratch against origin/main `54d6665` (unchanged since pass 1) and live `c378982`.
+
+- Every merge sha cited in the table is on the first-parent history of live `c378982`, except the six PRs marked not deployed. Spot checks: 759e44c (PR 35) is an ancestor of live (exit 0), 5d90e42 (PR 36) is not (exit 1), live is an ancestor of main (exit 0). The six rows marked not deployed (36, 30, 51, 47, 45, 41) are exactly the six merges in `c378982..origin/main`.
+- Migrations 006, 007, 008 are not on main (`server/db/migrations` has 001-005 and 009-015). PRs 42 and 43 are still not on main. PRs 46, 49, 50 are open and not merged.
+- The 6 verified-live rows each cite a check by chat-3 or the owner. Kept.
+- Row counts re-counted: 6 + 37 + 24 = 67. Correct.
+- The 10 product branch last commits match `git branch -r --no-merged origin/main -v`.
+
+Fixes:
+1. Branches: added `origin/closeout/2026-12-05` (pass 1 docs branch). Count changed from 10 to 11.
+2. Header: live evidence now names the owner's 21:41 output (ready revision, migrations 001-005 and 009-015, local checks).
+3. VERIFY_COMMANDS section 1: expected branch list now includes the closeout branches.
+4. VERIFY_COMMANDS section 3: added the `/verify/USL-0000-0000-0000-0000` 404 check from DEPLOY_NOW_c378982.md section 4.
+5. REMAINING: added an item to merge the closeout docs. Count 38 to 39.
+
+Spot-checked VERIFY_COMMANDS against DEPLOY_NOW_c378982.md: backup.sh path, node -v gate, flags-off grep, MFA env grep, deploy.sh with DEPLOY_REF, rollback form, REVISION file. All match.
+
+Missing-item check: PRS.md in the status folder is a stale 2-line file, so REQUIREMENTS_MATRIX-4.md (58 queue rows) was used. No unmapped row found.
+Not checked: the public URL (unknown), the live server, PR state on GitHub (no network).
