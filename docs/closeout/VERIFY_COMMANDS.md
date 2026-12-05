@@ -13,7 +13,7 @@ Expect: `54d6665...` (or a newer sha if PRs merged since 2026-12-05).
 ```
 git branch -r --no-merged origin/main
 ```
-Expect these 10 (fewer once PRs 42, 43, 46, 49, 50 merge):
+Expect these 10 product branches, plus `closeout/2026-12-05` (and `closeout/2026-12-05-pass2` once published). Fewer once PRs 42, 43, 46, 49, 50 merge:
 `english/feat-cefr-certificate`, `english/feat-event-catalog`, `english/feat-i18n-helper`, `english/feat-learning-quality`, `english/feat-price-book`, `english/fix-kpi-followups`, `english/fix-kpi-overview-small-counts`, `english/fix-learner-home-contrast`, `english/fix-service-worker-safety`, `english/test-ci-red-proof`.
 
 ```
@@ -66,8 +66,9 @@ curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/api/customer/learning/plan
 curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/api/assessment/v2
 curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/api/customer/learning/points
 curl -s -o /dev/null -w '%{http_code}\n' -X POST PUBLIC_URL/api/events
+curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/verify/USL-0000-0000-0000-0000
 ```
-Expect, in order: `200`, `200`, `{"ready":true,"revision":"c378982..."}`, `404`, `404`, `404`, `403` (no consent). The three 404s mean the flags are off, as intended.
+Expect, in order: `200`, `200`, `{"ready":true,"revision":"c378982..."}`, `404`, `404`, `404`, `403` (no consent), `404` (certificate page, flag off; from DEPLOY_NOW_c378982.md section 4). The 404s mean the flags are off, as intended.
 
 Not checked yet (do these by hand): admin sign-in with MFA (14 sections), a learner review grade, CSV export asks for step-up, win-back sends nothing.
 
