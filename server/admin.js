@@ -25,6 +25,7 @@ import {createEngineRegistry, enginesHandler} from './engines/index.js';
 import {routerRoutes, workingModules} from './modules.js';
 import {environmentName} from '../client/src/environment.js';
 import {kpiReport} from './kpis.js';
+import {qualityReport} from './quality.js';
 import {settingsView} from './settings.js';
 import {DATASETS, isDataset, buildExport} from './exports.js';
 import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
@@ -412,6 +413,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const r = await kpiReport({db, repo, days: req.query.days});
       res.json({...r, kpis: r.kpis.filter(k => can(req.admin.role, KPI_NEEDS[k.id]))});
     } catch (e) { fail(res, e); }
+  });
+
+  // ADM-12: learning-quality report, aggregates only, small counts hidden (server/quality.js).
+  router.get('/admin/learning-quality', requireAdmin('users.read'), async (req, res) => {
+    try { res.json(await qualityReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
   });
 
   // ADM-20 CSV export (server/exports.js): data.export plus the dataset's own read permission, a recent step-up and
