@@ -29,7 +29,7 @@ try {
   browser = await chromium.launch({executablePath: exe, headless: true});
   const newPage = async (opts = {}) => {
     const ctx = await browser.newContext({viewport: {width: 1280, height: 800}, ...opts});
-    await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({necessary: true, analytics: false})); } catch {} });
+    await ctx.addInitScript(() => { try { localStorage.setItem('usam.language.consent', JSON.stringify({v: 1, policy: '2026-12-04', necessary: true, analytics: false})); } catch {} });
     return ctx.newPage();
   };
   const intro = page => page.locator('.m-intro');
@@ -69,14 +69,21 @@ try {
   await intro(p3).waitFor({state: 'detached', timeout: 9000});
   const took = Date.now() - t0;
   ok(took >= 4500 && took < 9000, `without input the intro ends by itself after about 5 s (${took} ms)`);
-  // UX review: when the timer ends and focus is no longer on Skip, focus stays where the visitor put it.
+  // FE-10b (UX review): focus cannot reach the page under the overlay while the intro shows.
   const p3b = await newPage();
   await p3b.goto(o + '/');
   await intro(p3b).waitFor({state: 'visible', timeout: 10000});
-  await p3b.evaluate(() => { const a = document.querySelector('main a[href]'); a?.focus(); window.__keep = a; });
+  await p3b.waitForFunction(() => document.activeElement?.classList.contains('m-intro-skip'), null, {timeout: 3000}).catch(() => {});
+  ok(await p3b.evaluate(() => { const i = document.querySelector('.m-intro'); return [...i.parentElement.children].filter(s => s !== i).every(s => s.inert); }), 'while the intro shows, every sibling of it (header, main, footer) is inert');
+  const onSkip = () => p3b.evaluate(() => document.activeElement?.classList.contains('m-intro-skip'));
+  let stays = true;
+  for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Tab']) { await p3b.keyboard.press(key); if (!await onSkip()) stays = false; }
+  ok(stays, 'Tab and Shift+Tab keep focus on Skip while the intro shows');
+  ok(await p3b.evaluate(() => { document.querySelector('main a[href]')?.focus(); return document.activeElement?.classList.contains('m-intro-skip'); }), 'a script focus into the page under it does not move focus off Skip');
   await intro(p3b).waitFor({state: 'detached', timeout: 9000});
   await sleep(300);
-  ok(await p3b.evaluate(() => !!window.__keep && document.activeElement === window.__keep), 'timer end does not pull focus away when it is not on Skip');
+  ok(await p3b.evaluate(() => ![...document.querySelector('.marketing').children].some(s => s.inert)), 'when the intro ends, inert is removed from the page');
+  ok(await p3b.evaluate(() => document.activeElement?.matches('main h1')), 'after the timer ends, focus is on the page h1');
 
   // ---- reduced motion: never ----
   const p4 = await newPage({reducedMotion: 'reduce'});

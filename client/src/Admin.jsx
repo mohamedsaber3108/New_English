@@ -6,9 +6,16 @@ import {Activity, BadgeCheck, ClipboardList, FileClock, Inbox, KeyRound, LayoutD
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
+import {auditMetaText} from './auditText.js';
 import {envBadge, groupTabs, isStale} from './adminShell.js';
 import {EmptyState, ErrorState, LoadingState, NoPermission, StaleState} from './AdminStates.jsx';
 import {encodeQr, qrSvgPath} from './qr.js';
+import {ADMIN_TABS} from './adminTabs.js';
+import {InboxScreen, InboxIcon} from './AdminInbox.jsx';
+import {ExportScreen, ExportIcon} from './AdminExport.jsx';
+import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
+import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
+import {CommandPalette} from './AdminPalette.jsx';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -33,25 +40,17 @@ const qs = obj => new URLSearchParams(Object.entries(obj).filter(([, v]) => v !=
 const fmtDate = v => v ? new Date(v).toLocaleString('ar-EG', {dateStyle: 'medium', timeStyle: 'short'}) : '—';
 const fmtDay = v => v ? new Date(v).toLocaleDateString('ar-EG') : '—';
 
-const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط'};
+const ROLE_LABEL = {owner: 'مالك', admin: 'مسؤول', finance: 'مالية', support: 'دعم', viewer: 'مشاهدة فقط',
+  support_agent: 'موظف دعم', finance_viewer: 'مالية (عرض فقط)', security_auditor: 'مدقق أمني', ai_workflow_manager: 'مدير الذكاء الاصطناعي'};
 const ORDER_STATUS = {pending_contact: 'بانتظار تأكيد الدفع', pending_payment: 'بانتظار الدفع', paid: 'مدفوع', failed: 'فشل الدفع', checkout_error: 'خطأ في بدء الدفع', refunded: 'مسترد'};
 const TICKET_STATUS = {open: 'مفتوحة', in_progress: 'قيد المتابعة', resolved: 'محلولة', closed: 'مغلقة'};
 const LEAD_STATUS = {new: 'جديد', contacted: 'تم التواصل', qualified: 'مؤهل', converted: 'تحول لعميل', closed: 'مغلق'};
 const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'التعلم', technical: 'تقني', other: 'أخرى'};
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
-const TABS = [
-  {id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, perm: 'dashboard.read'},
-  {id: 'users', label: 'المتعلمون', icon: Users, perm: 'users.read'},
-  {id: 'orders', label: 'الطلبات والاشتراكات', icon: ShoppingCart, perm: 'orders.read'},
-  {id: 'support', label: 'الدعم', icon: LifeBuoy, perm: 'support.read'},
-  {id: 'leads', label: 'طلبات التواصل', icon: Inbox, perm: 'leads.read'},
-  {id: 'audit', label: 'سجل التدقيق', icon: FileClock, perm: 'audit.read'},
-  {id: 'ai', label: 'استخدام الذكاء الاصطناعي', icon: Activity, perm: 'dashboard.read'},
-  {id: 'admins', label: 'المشرفون والأدوار', icon: UserCog, perm: 'admins.read'},
-  {id: 'settings', label: 'الإعدادات والمفاتيح', icon: ClipboardList, perm: 'admins.read'},
-  {id: 'approvals', label: 'طلبات الموافقة', icon: BadgeCheck, perm: ['orders.write', 'admins.write']},
-];
+// id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
+const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
 
@@ -234,6 +233,7 @@ function KpiPanel({onAuthLost}) {
   const head = <div className="ad-row"><h2><Activity size={20} aria-hidden="true"/> المؤشرات اليومية</h2><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث المؤشرات"><RefreshCw size={16}/></button></div>;
   if (err) return <div className="x-card">{head}<Notice kind="error">{err}</Notice></div>;
   if (!d) return <div className="x-card">{head}<p>جاري التحميل…</p></div>;
+  if (!d.kpis.length) return null; // ADM-9: the role may read none of the KPIs
   return <div className="x-card ad-kpis">{head}
     <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
     <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value || 0)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
@@ -258,13 +258,14 @@ function Overview({onAuthLost}) {
   useEffect(() => { load(); loadEngines(); adminApi('backup-status').then(setBs).catch(e => { if (e.status === 401) onAuthLost(); else setBs({configured: false, problem: 'unreadable'}); }); }, []);
   if (err) return <Notice kind="error">{err}</Notice>;
   if (!d) return <div className="ad-empty">جاري التحميل…</div>;
-  const cards = [['المتعلمون', d.users], ['اشتراكات نشطة', d.activeEntitlements], ['بريد مؤكد', d.verified], ['حسابات موقوفة', d.suspended], ['طلبات مدفوعة', d.paidOrders], ['طلبات معلقة', d.pendingOrders], ['طلبات مستردة', d.refundedOrders], ['إيراد مسجل (جنيه)', d.revenuePaidEGP.toLocaleString('en-US')], ['تذاكر مفتوحة', d.openTickets], ['طلبات تواصل جديدة', d.newLeads]];
+  // ADM-9: the server leaves out figures the role may not read; their cards are hidden, never shown as 0.
+  const cards = [['المتعلمون', d.users], ['اشتراكات نشطة', d.activeEntitlements], ['بريد مؤكد', d.verified], ['حسابات موقوفة', d.suspended], ['طلبات مدفوعة', d.paidOrders], ['طلبات معلقة', d.pendingOrders], ['طلبات مستردة', d.refundedOrders], ['إيراد مسجل (جنيه)', d.revenuePaidEGP?.toLocaleString('en-US')], ['تذاكر مفتوحة', d.openTickets], ['طلبات تواصل جديدة', d.newLeads]].filter(([, v]) => v !== undefined);
   const tone = v => v === 'configured' || v === 'enforced' || v === true || v === 'postgres' || v === 'redis' ? 'good' : v === 'awaiting credentials' || v === false || v === 'open' ? 'warn' : 'neutral';
   const INTEGRATION = {storage: 'التخزين', payments: 'الدفع (Paymob)', email: 'البريد (Resend)', ai: 'الذكاء الاصطناعي (OpenAI)', rateLimit: 'تحديد معدل الطلبات', rooms: 'الغرف الجماعية', auditKeyed: 'توقيع سجل التدقيق', accessEnforcement: 'فرض الاشتراك'};
   const VALUE = {configured: 'مفعّل', 'awaiting credentials': 'بانتظار بيانات الاعتماد', enforced: 'مفروض', open: 'مفتوح', true: 'مفعّل', false: 'غير مفعّل', json: 'ملف JSON (خادم واحد)', postgres: 'PostgreSQL', memory: 'ذاكرة (خادم واحد)', redis: 'Redis (مشترك)'};
   return <div className="ad-stack">
     {d.configWarnings?.length > 0 && <div className="x-card ad-config"><h2>تنبيهات إعداد الخادم ({d.configWarnings.length})</h2><p>إعدادات بيئة التشغيل التي تحتاج مراجعة قبل الإطلاق. لا تُعرض أي قيم سرية.</p><ul>{d.configWarnings.map(w => <li key={w.key}><code lang="en" dir="ltr">{w.key}</code> <span lang="en" dir="ltr">{w.message}</span></li>)}</ul></div>}
-    <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>
+    {cards.length > 0 && <div className="ad-metrics">{cards.map(([l, v]) => <div className="ad-metric" key={l}><small>{l}</small><strong>{v}</strong></div>)}</div>}
     <KpiPanel onAuthLost={onAuthLost}/>
     <BackupCard status={bs}/>
     <EnginesCard data={eng} onRefresh={loadEngines}/>
@@ -301,9 +302,9 @@ function UsersScreen({perms, onAuthLost}) {
       {!sel ? <p>اختر متعلمًا لعرض التفاصيل والإجراءات.</p> : !detail ? <p>جاري التحميل…</p> : <>
         <h2>{u.name}</h2>
         <p lang="en" dir="ltr" className="ad-ltr">{u.email} · {u.phone}</p>
-        <div className="ad-kv"><span>الحالة</span>{u.status === 'suspended' ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">نشط</Badge>}<span>البريد</span>{u.emailVerified ? <Badge tone="good">مؤكد</Badge> : <Badge tone="warn">غير مؤكد</Badge>}<span>الاشتراك</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'بلاس' : 'أساسي'} · {u.subscription.active ? 'نشط' : 'منتهي'} · {fmtDay(u.subscription.expiresAt)} · {u.subscription.source === 'manual' ? 'منحة يدوية' : 'دفع'}</Badge> : <Badge>لا يوجد</Badge>}<span>جلسات مفتوحة</span><b>{detail.activeSessions}</b><span>المستوى</span><b>{detail.learning.level || '—'}</b><span>نقاط التعلم</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>جلسات التعلم</span><b>{detail.learning.sessions}</b><span>آخر نشاط</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>كلمات للمراجعة</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} مستحقة الآن)</b></div>
+        <div className="ad-kv"><span>الحالة</span>{u.status === 'suspended' ? <Badge tone="bad">موقوف</Badge> : <Badge tone="good">نشط</Badge>}<span>البريد</span>{u.emailVerified ? <Badge tone="good">مؤكد</Badge> : <Badge tone="warn">غير مؤكد</Badge>}<span>الاشتراك</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'بلاس' : 'أساسي'} · {u.subscription.active ? 'نشط' : 'منتهي'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? 'منحة يدوية' : 'دفع'}</>}</Badge> : <Badge>لا يوجد</Badge>}<span>جلسات مفتوحة</span><b>{detail.activeSessions}</b><span>المستوى</span><b>{detail.learning.level || '—'}</b><span>نقاط التعلم</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>جلسات التعلم</span><b>{detail.learning.sessions}</b><span>آخر نشاط</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>كلمات للمراجعة</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} مستحقة الآن)</b></div>
         <h3>النشاط الأخير</h3>{detail.recentActivity?.length ? detail.recentActivity.map((a, i) => <div className="ad-line" key={i}><span>{a.title}</span><span>{fmtDate(a.date)}</span><Badge tone={a.xp > 0 ? 'good' : 'neutral'}><bdi>+{a.xp} XP</bdi></Badge></div>) : <p>لا يوجد نشاط مسجل بعد.</p>}
-        <h3>الطلبات</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'بلاس' : 'أساسي'} · {o.term === 'yearly' ? 'سنوي' : 'شهري'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>لا توجد طلبات.</p>}
+        {detail.orders && <><h3>الطلبات</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'بلاس' : 'أساسي'} · {o.term === 'yearly' ? 'سنوي' : 'شهري'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>لا توجد طلبات.</p>}</>}
         <h3>تذاكر الدعم</h3>{detail.tickets.length ? detail.tickets.map(t => <div className="ad-line" key={t.reference}><span lang="en" dir="ltr">{t.reference}</span><span>{t.subject}</span><Badge>{TICKET_STATUS[t.status] || t.status}</Badge></div>) : <p>لا توجد تذاكر.</p>}
         <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
         {(perms.includes('users.write') || perms.includes('orders.write')) && <div className="ad-actions">
@@ -442,7 +443,7 @@ function AuditScreen({onAuthLost}) {
     {list.data && <><Table rowKey={r => r.id} rows={list.data.items} columns={[
       {key: 'seq', label: '#', render: r => r.seq || '—'}, {key: 'at', label: 'الوقت', render: r => fmtDate(r.at)}, {key: 'event', label: 'الحدث', ltr: true},
       {key: 'actor', label: 'المنفّذ', ltr: true, render: r => r.actorLabel}, {key: 'target', label: 'الهدف', ltr: true, render: r => r.target ? `${r.target.type}:${String(r.target.id).slice(0, 14)}` : '—'},
-      {key: 'meta', label: 'التفاصيل', render: r => <span className="ad-meta" lang="en" dir="ltr">{r.meta?.reason ? `reason: ${r.meta.reason}` : Object.entries(r.meta || {}).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') || '—'}</span>},
+      {key: 'meta', label: 'التفاصيل', render: r => <bdi className="ad-meta" lang="en" dir="ltr">{auditMetaText(r.meta)}</bdi>},
       {key: 'chained', label: 'مرتبط', render: r => r.chained ? <Badge tone="good">نعم</Badge> : <Badge>قديم</Badge>}]}/><Pager data={list.data} onPage={list.setPage}/></>}
   </div>;
 }
@@ -523,17 +524,19 @@ function AiUsageScreen({perms, onAuthLost}) {
       <p>أساسي: <b>{d.caps.essential}</b> طلب مباشر في اليوم · بلس: <b>{d.caps.plus}</b> طلب مباشر في اليوم. يتجدد عند منتصف الليل بتوقيت القاهرة. «قريب من الحد» = {d.nearLimitPercent}% أو أكثر من الحد اليوم (نحسب الطلبات الناجحة فقط).</p>
       {!d.priceConfigured && <Notice kind="info">لم يُضبط سعر المزود (<bdi lang="en" dir="ltr">AI_PRICE_IN_PER_1K_MICRO</bdi> / <bdi lang="en" dir="ltr">AI_PRICE_OUT_PER_1K_MICRO</bdi>)، لذلك تظهر التكلفة «—» وليس صفرًا.</Notice>}
     </div>
-    <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
+    {/* ADM-9: rows per learner come only to roles with users.read or ai.write; others see the totals line below. */}
+    {!d.perLearnerDay && <div className="x-card"><p>المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)}. الصفوف لكل متعلم تحتاج صلاحية <bdi lang="en" dir="ltr">users.read</bdi> أو <bdi lang="en" dir="ltr">ai.write</bdi>.</p></div>}
+    {d.nearLimit && <div className="x-card"><h2>قريبون من الحد اليوم ({d.nearLimit.length})</h2>
       {d.nearLimit.length ? <Table rowKey={r => r.userId} rows={d.nearLimit} columns={[
         {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
         {key: 'calls', label: 'طلبات اليوم', render: r => `${r.calls} / ${r.cap}`}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا أحد قريب من الحد اليوم.</p>}
-    </div>
-    <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
+    </div>}
+    {d.perLearnerDay && <div className="x-card"><h2>التكلفة لكل متعلم لكل يوم</h2>
       {d.perLearnerDay.length ? <Table rowKey={r => r.userId + r.day} rows={d.perLearnerDay} columns={[
         {key: 'day', label: 'اليوم', ltr: true}, {key: 'userId', label: 'المتعلم', ltr: true, render: r => <span title={r.userId}>{r.userId.slice(0, 12)}</span>}, {key: 'plan', label: 'الباقة', render: r => PLAN_LABEL[r.plan] || 'بدون باقة'},
         {key: 'calls', label: 'الطلبات', render: r => r.calls}, {key: 'cost', label: 'التكلفة', ltr: true, render: r => usd(r.costMicroUsd, d.priceConfigured)}]}/> : <p>لا يوجد استخدام في هذه الفترة.</p>}
       <p><small>يعرض الجدول أعلى 200 صف فقط (الأحدث أولًا، ثم الأعلى تكلفة). المجموع: {d.total.calls} طلب · {usd(d.total.costMicroUsd, d.priceConfigured)} · المتعلمون بالمعرّف فقط، بدون نص الرسائل.</small></p>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -742,9 +745,10 @@ export default function AdminConsole() {
   const overlay = suReq && <StepUpDialog request={suReq.req} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
   const idleBanner = idleWarn && <div className="ad-notice info ad-idle" role="alert"><span>ستنتهي جلستك قريبًا بسبب عدم النشاط (أقل من دقيقتين).</span> <button type="button" className="ad-btn primary" onClick={extend}>تمديد الجلسة</button></div>;
   if (session === undefined) return <section className="x-page"><div className="x-card">جاري التحقق من الجلسة…</div></section>;
-  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions)); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
+  if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions) && (!Array.isArray(d.modules) || d.modules.includes(t.id))); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;
   const perms = session.permissions || [];
-  const tabs = TABS.filter(t => allowed(t, perms));
+  // ADM-8: only sections the server reports as working for this role (session.modules); permission check kept as well.
+  const tabs = TABS.filter(t => allowed(t, perms) && (!Array.isArray(session.modules) || session.modules.includes(t.id)));
   const current = tabs.find(t => t.id === tab) ? tab : tabs[0]?.id;
   const logout = async () => { try { await adminApi('auth/logout', {method: 'POST'}); } catch {} clearSwCaches(); setSession(null); setExpired(false); };
   const refresh = () => adminApi('auth/me').then(setSession).catch(onAuthLost);
@@ -771,6 +775,7 @@ export default function AdminConsole() {
     </header>
     {session.legacy && <Notice kind="info">أنت تستخدم رمز الإدارة القديم المشترك (قراءة فقط). أنشئ حسابات مشرفين شخصية ثم عطّل ADMIN_LEGACY_TOKEN.</Notice>}
     {pw && <div className="ad-security">{security}</div>}
+    <CommandPalette tabs={tabs} perms={perms} onGo={setTab}/>
     <nav className="x-tabs ad-tabs ad-nav-groups" aria-label="أقسام لوحة التشغيل">{groupTabs(tabs).map(g => <div key={g.id} className="ad-nav-group" role="group" aria-labelledby={'nav-' + g.id}>
       <span id={'nav-' + g.id} className="ad-nav-label">{g.label}</span>
       {g.tabs.map(t => <button type="button" key={t.id} className={current === t.id ? 'active' : ''} aria-current={current === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}><t.icon size={16} aria-hidden="true"/> {t.label}</button>)}
@@ -778,15 +783,22 @@ export default function AdminConsole() {
     {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>
       : current === 'settings' ? <SettingsScreen {...props} openTab={setTab}/>
+      : current === 'exports' ? <ExportScreen {...props}/>
+      : current === 'landing' ? <LandingScreen {...props}/>
       : current === 'ai' ? <AiUsageScreen {...props}/>
+      : current === 'inbox' ? <InboxScreen {...props} openTab={setTab}/>
       : current === 'approvals' ? <ApprovalsScreen {...props}/>
       : <AdminsScreen {...props}/>}
     {idleBanner}
     {overlay}
   </section>;
 }
+
+// Shared console pieces for screens kept in their own files (AdminInbox.jsx), so this file needs no more edits.
+export {adminApi, useAction, Table, Notice, Badge, fmtDate};

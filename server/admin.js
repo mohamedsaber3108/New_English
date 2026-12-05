@@ -16,17 +16,25 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
+import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
+import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor, overrideReasonFrom} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
 import {createEngineRegistry, enginesHandler} from './engines/index.js';
+import {routerRoutes, workingModules} from './modules.js';
 import {kpiReport} from './kpis.js';
 import {settingsView} from './settings.js';
+import {DATASETS, isDataset, buildExport} from './exports.js';
+import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
+import {LANDING_KEY, parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, contentHash, adminView as landingAdminView} from './landing.js';
+import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
+const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
   'users.read': 'View learner accounts, subscriptions and activity summaries',
-  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified',
+  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified, override a placement level or change learning points (reason, step-up and audit)',
   'orders.read': 'View orders and payment status',
   'orders.write': 'Activate manual payments, record refunds, grant/revoke entitlements',
   'support.read': 'View support tickets',
@@ -37,6 +45,8 @@ export const PERMISSIONS = {
   'admins.read': 'View administrator accounts and the role matrix',
   'admins.write': 'Create administrators, change roles, disable administrators',
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
+  'content.write': 'Edit landing page text as a draft and publish it (reason and audit; publishing needs a step-up)',
+  'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
@@ -45,9 +55,25 @@ export const ROLES = {
   finance: {label: 'Finance', description: 'Orders, payments, refunds and entitlements', permissions: ['dashboard.read', 'users.read', 'orders.read', 'orders.write', 'audit.read']},
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
+  // ADM-9 starter roles: narrower jobs mapped onto the same permissions (no new permission, no new ladder).
+  // Default taken, owner may change: content_editor waits for the content module (A-4); it would have nothing to open.
+  support_agent: {label: 'Support Agent', description: "Support tickets and learner lookup (plan and expiry, not orders); no leads or payments", permissions: ['dashboard.read', 'users.read', 'support.read', 'support.write']},
+  finance_viewer: {label: 'Finance Viewer', description: 'Orders, payments and the audit log, read-only; cannot activate, refund or grant', permissions: ['dashboard.read', 'orders.read', 'audit.read']},
+  security_auditor: {label: 'Security Auditor', description: 'Audit log, administrators, roles and settings, read-only', permissions: ['dashboard.read', 'audit.read', 'admins.read']},
+  ai_workflow_manager: {label: 'AI Workflow Manager', description: 'AI usage and the live-AI switch; opaque learner ids only, no learner or payment data', permissions: ['dashboard.read', 'ai.write']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
-export const can = (role, perm) => !!ROLES[role]?.permissions.includes(perm);
+export const NO_ROLE_MESSAGE = 'This administrator account has no valid role. Ask an owner to set one.';
+// A role is a known role only as an own key of ROLES ('constructor' or 'toString' is not a role).
+export const isRole = role => typeof role === 'string' && Object.hasOwn(ROLES, role);
+export const can = (role, perm) => isRole(role) && ROLES[role].permissions.includes(perm);
+
+// ADM-9: the permission each overview figure and each KPI needs on top of dashboard.read.
+export const OVERVIEW_NEEDS = {users: 'users.read', suspended: 'users.read', verified: 'users.read', activeEntitlements: 'users.read',
+  paidOrders: 'orders.read', pendingOrders: 'orders.read', refundedOrders: 'orders.read', revenuePaidEGP: 'orders.read', openTickets: 'support.read', newLeads: 'leads.read'};
+export const KPI_NEEDS = {signups: 'users.read', activeLearners: 'users.read', paidOrders: 'orders.read', revenueEGP: 'orders.read'};
+// Keeps only the fields the role may read. A field with no entry in needs is dropped too (closed by default).
+const allowedFields = (role, obj, needs) => Object.fromEntries(Object.entries(obj).filter(([k]) => needs[k] && can(role, needs[k])));
 
 const COOKIE = 'usam_admin';
 const sessionMs = () => Number(process.env.ADMIN_SESSION_MS || 8 * 3600 * 1000);
@@ -95,7 +121,7 @@ export async function buildAdmin({email, name, role, password, createdBy = null}
   email = clean(email, 120).toLowerCase(); name = clean(name, 80);
   if (!EMAIL_RE.test(email)) throw Object.assign(Error('A valid email is required.'), {status: 400});
   if (name.length < 2) throw Object.assign(Error('Name must be at least 2 characters.'), {status: 400});
-  if (!ROLES[role]) throw Object.assign(Error('Unknown role.'), {status: 400});
+  if (!isRole(role)) throw Object.assign(Error('Unknown role.'), {status: 400});
   if (!validPassword(password)) throw Object.assign(Error('Password must be 12-128 characters.'), {status: 400});
   return {id: randomUUID(), email, name, role, status: 'active', password: await passwordHash(password), createdAt: nowIso(), createdBy};
 }
@@ -110,8 +136,10 @@ const httpError = (status, error) => Object.assign(Error(error), {status});
 // Refunds and administrator role/status changes also need a second administrator to approve the stored request.
 const stepUpMs = () => Number(process.env.ADMIN_STEP_UP_MS || 5 * 60 * 1000); // env only so tests can make it expire fast
 const STEP_UP_ATTEMPTS = 5, APPROVAL_TTL_MS = 24 * 3600 * 1000;
+const exportLimit = () => Number(process.env.EXPORT_LIMIT_PER_HOUR) > 0 ? Number(process.env.EXPORT_LIMIT_PER_HOUR) : 10; // env only so tests can use a small number
 export const STEP_UP_MESSAGE = 'Please re-enter your password to continue with this sensitive action.';
-const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
+// The permission that decides each approval kind; the approvals screen and the inbox approvals count both use it.
+export const APPROVAL_PERM = {refund: 'orders.write', admin_update: 'admins.write'};
 const stepUp = (req, res, next) => {
   if (req.adminSession?.stepUpAt > Date.now() - stepUpMs()) return next();
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
@@ -123,7 +151,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   const db = () => customer.db();
   const audit = (q, input) => repo.audit.append(q, input);
   const actorOf = req => req.admin.legacy ? {type: 'legacy-token'} : {type: 'admin', id: req.admin.id, role: req.admin.role};
-  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true})});
+  const fail = (res, e) => res.status(e.status || 500).json({error: e.status ? e.message : 'Unexpected server error.', ...(e.needReason && {needReason: true}), ...(e.stepUp && {stepUp: true})});
 
   function readCookie(req) {
     const raw = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
@@ -140,6 +168,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }
   // Creates a full session under a fresh token. Runs inside the caller's transaction.
   async function issueFullSession(q, req, admin, now) {
+    // fail closed: a stored role that is not a role (an old or a bad value) never gets a session (login and MFA)
+    if (!isRole(admin.role)) throw httpError(403, NO_ROLE_MESSAGE);
     const token = randomBytes(32).toString('hex');
     await repo.adminSessions.purge(q, now, idleMs());
     await repo.adminSessions.create(q, {id: randomUUID(), hash: sha(token), adminId: admin.id, stage: 'full', createdAt: now, lastSeen: now, expires: now + sessionMs(), device: clean(req.get('user-agent') || 'Browser', 120)});
@@ -147,7 +177,9 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     return token;
   }
   // deployment: for the console's environment bar (ADM-5). APP_ENV names the copy (e.g. staging); else NODE_ENV.
-  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+  // modules (ADM-8): the console sections that work in this router (all their routes registered) and that the role may open.
+  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: isRole(admin.role) ? ROLES[admin.role].permissions : [], mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+    modules: workingModules(routerRoutes(router), p => can(admin.role, p)),
     deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: siteOrigin()}});
   // Only scheme, host and port of SITE_ORIGIN (never a path, query or credentials); null when it is not a valid URL.
   const siteOrigin = () => { try { return process.env.SITE_ORIGIN ? new URL(process.env.SITE_ORIGIN).origin : null; } catch { return null; } };
@@ -173,6 +205,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const d = await db();
       const found = await currentAdmin(req, d);
       if (!found) return res.status(401).json({error: 'Administrator sign-in required.'});
+      // fail closed: a session whose administrator has a stored role that is not a role can do nothing
+      if (!isRole(found.admin.role)) return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       if (mfaRequired() && !found.admin.mfa?.enabled && !allowUnenrolled) return res.status(403).json({error: 'Two-factor authentication must be enabled before using the console.', mfaEnrollmentRequired: true});
       if (perm && !can(found.admin.role, perm)) {
         await d.tx(q => audit(q, {event: 'admin_permission_denied', actor: {type: 'admin', id: found.admin.id, role: found.admin.role}, meta: {permission: perm, method: req.method, path: req.path}}));
@@ -194,6 +228,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (!admin || !valid || admin.status !== 'active') {
         await d.tx(q => audit(q, {event: 'admin_login_failed', actor: admin ? {type: 'admin', id: admin.id} : null, meta: {emailHash: sha(email).slice(0, 16), reason: !admin ? 'unknown' : !valid ? 'password' : 'disabled'}}));
         return res.status(401).json({error: 'Incorrect email or password.'});
+      }
+      // the password was right, but the stored role is not a role: no MFA challenge and no session (fail closed)
+      if (!isRole(admin.role)) {
+        await d.tx(q => audit(q, {event: 'admin_login_failed', actor: {type: 'admin', id: admin.id}, meta: {emailHash: sha(email).slice(0, 16), reason: 'unknown_role'}}));
+        return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       }
       const now = Date.now();
       if (admin.mfa?.enabled) {
@@ -359,13 +398,158 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   });
 
   // ---------------- Overview ----------------
-  router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
-    try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  // ADM-9: dashboard.read opens the overview, but each figure also needs the permission of its own data. A figure the
+  // role may not read is left out (not sent as 0), and the screen hides that card.
+  router.get('/admin/overview', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({...allowedFields(req.admin.role, await repo.overview(await db()), OVERVIEW_NEEDS), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
 
-  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js). ADM-9: only the KPIs the
+  // role may read are returned (KPI_NEEDS).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
-    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+    try {
+      const r = await kpiReport({db, repo, days: req.query.days});
+      res.json({...r, kpis: r.kpis.filter(k => can(req.admin.role, KPI_NEEDS[k.id]))});
+    } catch (e) { fail(res, e); }
+  });
+
+  // ADM-20 CSV export (server/exports.js): data.export plus the dataset's own read permission, a recent step-up and
+  // a reason. The audit row is written in the same transaction as the read, so no file leaves without its record.
+  // The CSV comes back inside JSON so the console's password and reason dialog works as for every other action.
+  router.post('/admin/export/:dataset', requireAdmin('data.export'), stepUp, async (req, res) => {
+    try {
+      const id = String(req.params.dataset || '');
+      if (!isDataset(id)) throw httpError(404, 'Unknown export.');
+      if (!can(req.admin.role, DATASETS[id].perm)) throw httpError(403, DENIED_MESSAGE);
+      const reason = reasonOf(req);
+      // A real administrator session is needed to use up a step-up. The legacy read-only token has none (and requireAdmin
+      // already answered 403 for it before this point); this keeps that true if the order of checks ever changes.
+      if (!req.adminSession?.id || req.admin.legacy) throw httpError(403, DENIED_MESSAGE);
+      const out = await (await db()).tx(async q => {
+        // FIRST statement: one lock per administrator (as INBOX_LOCK for the inbox), so the count, the export and the audit
+        // row of one administrator are serialised even when they use two sessions, each with its own step-up. The lock
+        // is released when the transaction ends.
+        await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['export:' + req.admin.id]);
+        // One download per password re-entry: the step-up is used up here, in the same transaction as the read and the
+        // audit row (an error below rolls it back, so a refused try does not cost the step-up). Two requests sharing one
+        // step-up take turns on the session row; the second finds it cleared and gets the step-up error.
+        if (!await repo.adminSessions.consumeStepUp(q, req.adminSession.id, Date.now() - stepUpMs())) throw Object.assign(httpError(403, STEP_UP_MESSAGE), {stepUp: true});
+        // at most EXPORT_LIMIT downloads per administrator per hour (counted from the audit log), then 429
+        if (await repo.exportsSince(q, req.admin.id, new Date(Date.now() - 3600000).toISOString()) >= exportLimit()) throw httpError(429, `Export limit reached: at most ${exportLimit()} downloads per hour. Try again later.`);
+        const file = await buildExport(q, id);
+        await audit(q, {event: 'data_exported', actor: actorOf(req), target: {type: 'export', id}, meta: {reason, rows: file.rows, truncated: file.truncated, sha256: file.sha256, filename: file.filename}});
+        return file;
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(out);
+    } catch (e) { fail(res, e); }
+  });
+
+  // ADM-19 win-back list and draft (server/winback.js). Sending is OFF and there is no send route. Viewing needs
+  // users.read; saving the draft needs users.write and a reason; approving needs users.write, a step-up, a reason,
+  // the version that was read, and must be a different administrator from the one who last edited it.
+  // Every read of the list writes one audit row (who, role, how many were eligible, how many rows were shown, whether
+  // the list was cut): no learner id or other personal data. The eligible count is the one the viewer saw, so a hidden
+  // small count ("<5") stays hidden in the audit log too (eligible null, eligibleHidden true). The audit row is
+  // written before the answer is sent, so a failed audit means no list.
+  router.get('/admin/winback', requireAdmin('users.read'), async (req, res) => {
+    try {
+      const report = await winbackReport({db, repo}), eligible = report.counts.eligible;
+      await (await db()).tx(q => audit(q, {event: 'winback_list_viewed', actor: actorOf(req), target: {type: 'setting', id: 'winback'},
+        meta: {eligible: eligible.suppressed ? null : eligible.value, eligibleHidden: !!eligible.suppressed, listLength: report.items.length, truncated: !!report.listTruncated}}));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(report);
+    } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/winback/draft', requireAdmin('users.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), text = parseDraft(req.body);
+      const draft = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, WINBACK_DRAFT_KEY); // row lock: concurrent saves get versions 1 and 2, never two 1s
+        const next = {text, version: (before?.version || 0) + 1, editedBy: req.admin.id, editedByName: req.admin.name, editedAt: nowIso(), approvedBy: null, approvedByName: null, approvedAt: null};
+        await repo.meta.set(q, WINBACK_DRAFT_KEY, next);
+        await audit(q, {event: 'winback_draft_saved', actor: actorOf(req), target: {type: 'setting', id: WINBACK_DRAFT_KEY}, meta: {reason, version: next.version, length: text.length, hash: draftHash(text), approvalCleared: !!before?.approvedAt}});
+        return next;
+      });
+      res.json({draft: {...draft, approved: false}});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/winback/draft/approve', requireAdmin('users.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const draft = await (await db()).tx(async q => {
+        const cur = await repo.lockMeta(q, WINBACK_DRAFT_KEY); // row lock: no save can slip in between this check and the approval
+        if (!cur) throw httpError(404, 'There is no draft to approve.');
+        // the approver confirms exactly the text they read: version AND the hash of the text, compared under the lock
+        if (Number(req.body?.version) !== cur.version || String(req.body?.hash || '') !== draftHash(cur.text)) throw httpError(409, 'The draft changed since you read it. Read it again before approving.');
+        if (cur.editedBy === req.admin.id) throw httpError(403, 'A second administrator must approve the draft (not the one who last edited it).');
+        const next = {...cur, approvedBy: req.admin.id, approvedByName: req.admin.name, approvedAt: nowIso()};
+        await repo.meta.set(q, WINBACK_DRAFT_KEY, next);
+        await audit(q, {event: 'winback_draft_approved', actor: actorOf(req), target: {type: 'setting', id: WINBACK_DRAFT_KEY}, meta: {reason, version: cur.version, hash: draftHash(cur.text), editedBy: cur.editedBy}});
+        return next;
+      });
+      res.json({draft: {...draft, approved: true}, sendingEnabled: false});
+    } catch (e) { fail(res, e); }
+  });
+
+  // ADM-23 landing page text (server/landing.js): content.write, a reason, an audit row in the same transaction.
+  // Publishing also needs a recent step-up and the version that was read. Visitors read GET /api/landing-content.
+  router.get('/admin/landing', requireAdmin('content.write'), async (_req, res) => {
+    try { res.json(landingAdminView(await repo.meta.get(await db(), LANDING_KEY))); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/landing/draft', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), content = parseContent(req.body?.content);
+      const view = await (await db()).tx(async q => {
+        const next = saveDraft(await repo.lockMeta(q, LANDING_KEY), content, req.admin, nowIso()); // row lock: two saves get two version numbers
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_draft_saved', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.draft.version, hash: contentHash(content), blocks: Object.keys(content)}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/landing/publish', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY); // row lock: no save can slip in between the version check and the publish
+        const next = publishDraft(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_published', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.published.version, hash: contentHash(next.published.content), blocks: Object.keys(next.published.content), replaced: landingAdminView(before).published?.version ?? null}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+
+  // Way back (server/landing.js): bring the previous published text back, or go back to the built-in text. Both need a step-up,
+  // a reason and the version the administrator saw, and both write an audit row in the same transaction.
+  router.post('/admin/landing/restore', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY);
+        const next = restorePrevious(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_restored', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, version: next.published.version, restoredFrom: next.published.restoredFrom, hash: contentHash(next.published.content), replaced: landingAdminView(before).published?.version ?? null}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/landing/builtin', requireAdmin('content.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req);
+      const view = await (await db()).tx(async q => {
+        const before = await repo.lockMeta(q, LANDING_KEY);
+        const next = clearPublished(before, req.body?.version, req.admin, nowIso());
+        await repo.meta.set(q, LANDING_KEY, next);
+        await audit(q, {event: 'landing_reverted_to_builtin', actor: actorOf(req), target: {type: 'setting', id: LANDING_KEY}, meta: {reason, replaced: next.previous.version, hash: contentHash(next.previous.content)}});
+        return landingAdminView(next);
+      });
+      res.json(view);
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-7: settings and feature flags, read-only (server/settings.js). Values only, never a secret.
@@ -394,8 +578,10 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
       const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
       if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
-      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners,
-        today, caps, nearLimitPercent: 80, perLearnerDay, nearLimit, live: {configured: aiConfigured(), ...live}});
+      // ADM-9: rows per learner (opaque ids) need users.read or ai.write; other roles get caps, totals and live state.
+      const perLearner = can(req.admin.role, 'users.read') || can(req.admin.role, 'ai.write') ? {topLearners: data.topLearners, perLearnerDay, nearLimit} : {};
+      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days,
+        today, caps, nearLimitPercent: 80, ...perLearner, live: {configured: aiConfigured(), ...live}});
     } catch (e) { fail(res, e); }
   });
 
@@ -416,15 +602,75 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     } catch (e) { fail(res, e); }
   });
 
+  // ---------------- Inbox (ADM-16, server/alerts.js) ----------------
+  // In-app only. Opening the inbox checks every rule, raises or resolves its notification, and lists the ones this
+  // role may act on (the permission of the linked section). Acknowledge and snooze need a reason and are audited.
+  const visibleRules = role => ALERT_RULES.filter(r => canSeeRule(r, p => can(role, p)));
+  const stateOf = (n, now) => n.resolvedAt ? 'resolved' : n.snoozedUntil && Date.parse(n.snoozedUntil) > now ? 'snoozed' : n.ackedAt ? 'acknowledged' : 'open';
+  router.get('/admin/notifications', requireAdmin('dashboard.read'), async (req, res) => {
+    try {
+      const now = Date.now(), at = new Date(now).toISOString(), role = req.admin.role;
+      // The backup file and config findings are read BEFORE the lock (file reads must not hold it). Then one
+      // transaction, serialized by an advisory lock with a lock timeout, so two consoles opening the inbox at once
+      // (one or several instances) never interleave a raise with a resolve, and a stuck holder cannot hang the inbox.
+      const backup = await readBackupStatus(), findings = configFindings();
+      const {counts, rows} = await (await db()).tx(async q => {
+        await q.query("SET LOCAL lock_timeout = '5s'");
+        await q.query('SELECT pg_advisory_xact_lock($1)', [INBOX_LOCK]);
+        const c = await evaluateRules({q, repo, readBackupStatus: async () => backup, configFindings: () => findings, aiSwitch, now});
+        for (const r of ALERT_RULES) {
+          if (c[r.id] > 0) await repo.notifications.raise(q, {id: randomUUID(), rule: r.id, severity: r.severity, count: c[r.id], at});
+          else await repo.notifications.resolve(q, r.id, at);
+        }
+        return {counts: c, rows: await repo.notifications.list(q, {rules: visibleRules(role).map(r => r.id)})};
+      });
+      const rules = visibleRules(role), byId = Object.fromEntries(rules.map(r => [r.id, r]));
+      // approvals: only the kinds this role can decide are counted (as the approvals screen shows them). The stored
+      // count is the global one, so it is never sent: an open row gets this role's count, a resolved row count null.
+      const myApprovals = Object.entries(counts.approvalsByKind || {}).filter(([k]) => Object.hasOwn(APPROVAL_PERM, k) && can(role, APPROVAL_PERM[k])).reduce((a, [, n]) => a + n, 0);
+      const items = rows.map(n => ({...n, ...(n.rule === 'approvals' && {count: n.resolvedAt ? null : myApprovals}), state: stateOf(n, now), title: byId[n.rule].title, impact: byId[n.rule].impact, link: byId[n.rule].link, canAct: canActOnRule(byId[n.rule], p => can(role, p))}))
+        .filter(n => !(n.rule === 'approvals' && !n.resolvedAt && n.count === 0));
+      res.json({items, open: items.filter(n => n.state === 'open').length, rules, snoozeHours: SNOOZE_HOURS});
+    } catch (e) { fail(res, e); }
+  });
+  const inboxAction = (event, apply) => [requireAdmin('dashboard.read'), async (req, res) => {
+    try {
+      const out = await (await db()).tx(async q => {
+        const n = await repo.notifications.byId(q, String(req.params.id).slice(0, 64), {lock: true});
+        const rule = n && ALERT_RULES.find(r => r.id === n.rule);
+        if (!rule) throw httpError(404, 'Notification not found.');
+        // acting needs the write permission of what the alert is about (actPerm), not only seeing it
+        if (!canSeeRule(rule, p => can(req.admin.role, p)) || !canActOnRule(rule, p => can(req.admin.role, p))) throw httpError(403, DENIED_MESSAGE);
+        const reason = reasonOf(req), meta = await apply(q, n, req, reason);
+        await audit(q, {event, actor: actorOf(req), target: {type: 'notification', id: n.id}, meta: {rule: n.rule, reason, ...meta}});
+        return repo.notifications.byId(q, n.id);
+      });
+      res.json({item: {...out, state: stateOf(out, Date.now())}});
+    } catch (e) { fail(res, e); }
+  }];
+  router.post('/admin/notifications/:id/ack', ...inboxAction('notification_acknowledged', async (q, n, req, reason) => {
+    await repo.notifications.ack(q, n.id, {by: req.admin.id, reason, at: new Date().toISOString()});
+    return {};
+  }));
+  router.post('/admin/notifications/:id/snooze', ...inboxAction('notification_snoozed', async (q, n, req, reason) => {
+    const hours = Number(req.body?.hours);
+    if (!SNOOZE_HOURS.includes(hours)) throw httpError(400, `Snooze for ${SNOOZE_HOURS.join(', ')} hours.`);
+    const until = new Date(Date.now() + hours * 3600000).toISOString();
+    await repo.notifications.snooze(q, n.id, {by: req.admin.id, reason, until});
+    return {hours, until};
+  }));
+
   // ---------------- Users ----------------
   const userRow = (u, now = Date.now()) => {
     const e = u.entitlements?.English;
     return {id: u.id, name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt, emailVerified: !!u.emailVerified, status: u.status || 'active', subscription: e ? {plan: e.plan, expiresAt: e.expiresAt, active: e.expiresAt > now, source: e.source || 'payment'} : null, hasProfile: !!u.profile};
   };
+  // ADM-9: how a subscription was paid (payment, manual_payment, manual) is payment detail: it needs orders.read.
+  const userRowFor = (u, role) => { const r = userRow(u); if (r.subscription && !can(role, 'orders.read')) delete r.subscription.source; return r; };
   router.get('/admin/users', requireAdmin('users.read'), async (req, res) => {
     try {
       const r = await repo.users.list(await db(), {needle: needle(req), status: clean(req.query.status, 20), verified: clean(req.query.verified, 5), subscription: clean(req.query.subscription, 20), ...paging(req)});
-      res.json({...r, items: r.items.map(u => userRow(u))});
+      res.json({...r, items: r.items.map(u => userRowFor(u, req.admin.role))});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/users/:id', requireAdmin('users.read'), async (req, res) => {
@@ -434,11 +680,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const p = {...(u.profile || {}), ...await customer.learning.progress(d, u)}; // server-computed progress
       const due = (p.reviews || []).filter(c => c.due <= Date.now()).length;
       res.json({
-        user: userRow(u),
+        user: userRowFor(u, req.admin.role),
         learning: {level: p.level || null, xp: p.xp || 0, streak: p.streak || 0, sessions: (await repo.learning.history(d, u.id, {pageSize: 1})).total, reviews: (p.reviews || []).length, reviewsDue: due, lastActive: p.lastActive || null, assessedAt: p.assessedAt || null},
         recentActivity: (p.sessions || []).slice(0, 10).map(({id, title, date, xp}) => ({ref: id, title, date, xp})),
         activeSessions: await repo.sessions.countForUser(d, u.id),
-        orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt})),
+        // ADM-9: the order list needs orders.read (a support agent sees the plan and expiry above, not the orders).
+        ...can(req.admin.role, 'orders.read') && {orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}))},
         tickets: (await repo.tickets.listForUser(d, u.id)).map(({reference, subject, status, category, createdAt}) => ({reference, subject, status, category, createdAt})),
       });
     } catch (e) { fail(res, e); }
@@ -484,6 +731,47 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const reason = reasonOf(req), had = await repo.entitlements.remove(q, u.id, 'English');
     await audit(q, {event: 'entitlement_revoked', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {language: 'English', existed: had, reason}});
     return {revoked: had};
+  }, {sensitive: true}));
+
+  // FEA-5: override a learner's placement level (overall, or one skill of a v2 result). No earlier admin path set a
+  // level. The learner's latest result is copied with the new level into a new assessments row of kind
+  // 'placement-override' (no migration); the profile level and the learner model read the latest row, so they follow.
+  // A reason is required; the audit row holds who, the learner, the old and new level and the reason. The learner can
+  // read their own assessments row (history, data export), so it holds only from, to, skill, at and basedOn: never
+  // the admin or the reason.
+  router.post('/admin/users/:id/placement-level', ...userAction('users.write', async (q, u, req) => {
+    // the reason comes from a fixed list (overrideReasonFrom), with a short note only for "other"; a fresh step-up
+    // (re-entered password, as for the other sensitive actions) is required
+    const why = overrideReasonFrom(req.body);
+    if (why.error) throw Object.assign(httpError(400, why.error), {needReason: true});
+    const {reason, note = null} = why, level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
+    if (!PLACEMENT_LEVELS.includes(level)) throw httpError(400, 'Choose a level: A1, A2, B1, B2, C1 or C2.');
+    if (skill !== null && !PLACEMENT_SKILLS.includes(skill)) throw httpError(400, 'Skill must be Listening, Reading, Grammar or Vocabulary.');
+    const latest = await repo.learning.latestAssessment(q, u.id);
+    if (!latest) throw httpError(409, 'This learner has no placement result to override.');
+    if (skill && latest.result?.version !== 2) throw httpError(409, 'Per-skill levels exist only on placement v2 results.');
+    const from = skill ? latest.result.skillLevels?.[skill] ?? null : latest.result?.level ?? null;
+    // detail is emptied so the learner model does not count the same answers twice (it reads every row's detail)
+    const result = {...structuredClone(latest.result || {}), detail: []};
+    if (skill) { result.skillLevels = {...result.skillLevels, [skill]: level}; result.skills = {...result.skills, [skill]: scoreFor(level)}; } else result.level = level;
+    const at = nowIso();
+    result.override = {skill, from, to: level, at, basedOn: latest.id};
+    const row = {id: randomUUID(), userId: u.id, kind: 'placement-override', answers: {}, result, createdAt: at};
+    await repo.learning.insertAssessment(q, row);
+    await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, ...(note ? {note} : {}), assessmentId: row.id, basedOn: latest.id}});
+    return {placement: {level: result.level ?? null, skillLevels: result.skillLevels ?? null, assessmentId: row.id}};
+  }, {sensitive: true}));
+
+  // FEA-11: a manual change to a learner's learning points (not money). Reason from a fixed list, a short note only
+  // with 'other', a fresh step-up, and an audit row (who, learner, delta, balance before and after, reason).
+  router.post('/admin/users/:id/points', ...userAction('users.write', async (q, u, req) => {
+    if (!pointsLedgerEnabled()) throw httpError(409, 'The points ledger is off (POINTS_LEDGER).');
+    const m = manualPointsFrom(req.body);
+    if (m.error) throw Object.assign(httpError(400, m.error), {needReason: /reason|note/i.test(m.error)});
+    const r = await adjustPoints(q, {userId: u.id, delta: m.delta, reason: m.reason, actor: req.admin.legacy ? 'legacy-token' : req.admin.id, day: learnerDay()});
+    if (r.error) throw httpError(409, r.error);
+    await audit(q, {event: 'points_adjusted', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {delta: m.delta, before: r.before, after: r.after, reason: m.reason, ...(m.note ? {note: m.note} : {}), rowId: r.id}});
+    return {points: {balance: r.after, delta: m.delta}};
   }, {sensitive: true}));
 
   // ---------------- Orders ----------------
@@ -736,7 +1024,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const role = req.body?.role === undefined ? undefined : clean(req.body.role, 20);
       const status = req.body?.status === undefined ? undefined : clean(req.body.status, 20);
       if (req.params.id === req.admin.id) return res.status(409).json({error: 'You cannot change your own role or status.'});
-      if (role !== undefined && !ROLES[role]) return res.status(400).json({error: 'Unknown role.'});
+      if (role !== undefined && !isRole(role)) return res.status(400).json({error: 'Unknown role.'});
       if (status !== undefined && !['active', 'disabled'].includes(status)) return res.status(400).json({error: 'Status must be active or disabled.'});
       if (role === 'owner' && req.admin.role !== 'owner') return res.status(403).json({error: 'Only an owner can grant the owner role.'});
       if (role === undefined && status === undefined) return res.status(400).json({error: 'Choose a role or a status to change.'});
