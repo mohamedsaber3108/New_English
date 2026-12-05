@@ -526,8 +526,13 @@ export async function lockMeta(q, key) {
 const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;
 export async function kpiDaily(q, {sinceDay}) {
   const rows = async sql => (await q.query(sql, [sinceDay])).rows;
-  const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE ${CAIRO_DAY('created_at')} >= $1 GROUP BY 1`);
-  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at IS NOT NULL AND ${CAIRO_DAY('paid_at')} >= $1 GROUP BY 1`);
+  // The filter compares the raw column with one instant (00:00 Cairo on sinceDay), so an index on the column can be used;
+  // only the grouping converts to the Cairo day. Indexes: users.created_at -> users_created_at_idx (001);
+  // orders.paid_at -> orders_paid_at_idx (006). learning_activities.day is a text day column; its index starts with
+  // user_id (002), so this scan by day alone has no index yet.
+  const START = `($1::date::timestamp AT TIME ZONE 'Africa/Cairo')`;
+  const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE created_at >= ${START} GROUP BY 1`);
+  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at >= ${START} GROUP BY 1`);
   const active = await rows(`SELECT day, count(DISTINCT user_id)::bigint AS n FROM learning_activities WHERE kind <> 'legacy' AND day >= $1 GROUP BY day`);
   const map = (list, f = r => Number(r.n)) => Object.fromEntries(list.map(r => [r.day, f(r)]));
   return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), activeLearners: map(active)};
