@@ -33,6 +33,15 @@ try {
   await user('s1', '2026-07-15T21:30:00Z'); // summer, UTC+3: Cairo 00:30 Jul 16
   const ss = (await repo.kpiDaily(db, {sinceDay: '2026-07-15'})).signups;
   ok(ss['2026-07-16'] === 1 && !ss['2026-07-15'], 'summer case in SQL: a 21:30Z signup counts on the next Cairo day (UTC+3)');
+  // the range filter's start instant on the two DST nights (Egypt: summer from the last Friday of April, back on the
+  // last Thursday of October): the first instant of 24 April is 2026-04-23T22:00Z (still UTC+2); of 25 April 21:00Z (UTC+3);
+  // of 29 October 2026-10-28T21:00Z (UTC+3); of 30 October 2026-10-29T22:00Z (UTC+2 again)
+  await user('apr23-late', '2026-04-23T21:59:00Z'); await user('apr24-first', '2026-04-23T22:00:00Z');
+  await user('oct29-late', '2026-10-29T21:59:00Z'); await user('oct30-first', '2026-10-29T22:00:00Z');
+  const startOf = async day => (await db.query("SELECT to_char(($1::date::timestamp AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI') AS u", [day])).rows[0].u;
+  ok(await startOf('2026-04-24') === '2026-04-23T22:00' && await startOf('2026-04-25') === '2026-04-24T21:00' && await startOf('2026-10-29') === '2026-10-28T21:00' && await startOf('2026-10-30') === '2026-10-29T22:00', 'DST: the start instant of each Cairo day is right on both change nights (Apr 24 22:00Z before, Apr 25 21:00Z after; Oct 29 21:00Z, Oct 30 22:00Z)');
+  const apr = (await repo.kpiDaily(db, {sinceDay: '2026-04-24'})).signups, oct = (await repo.kpiDaily(db, {sinceDay: '2026-10-30'})).signups;
+  ok(apr['2026-04-24'] === 1 && !apr['2026-04-23'] && oct['2026-10-30'] === 1 && !oct['2026-10-29'], 'DST: a signup at 22:00Z on 23 April counts on 24 April and one at 21:59Z is left out; the same at the October change (22:00Z on 29 Oct is 30 Oct)');
   await user('edge', '2026-11-29T21:59:00Z'); // Cairo 23:59 Nov 29: just before the period start
   await user('start', '2026-11-29T22:00:00Z'); // Cairo 00:00 Nov 30: the first instant of the period
   await order('O1', 'u1', 'paid', '2026-12-02T09:00:00Z', 300);
@@ -85,6 +94,20 @@ ok(/KPI_SURVIVING/.test(panel + jsx) && (jsx.match(/ليست سجلًا مالي
 ok(/const kpiText = \(v, hidden\) => hidden \? '<5' : v\.toLocaleString\('en-US'\)/.test(jsx) && /kpiText\(p\.value, p\.suppressed\)/.test(panel) && /k\.totalSuppressed \? '—'/.test(panel) && /KPI_SMALL/.test(jsx), 'the screen shows "<5" for a hidden day, "—" for a hidden total, and says why in the definition');
 const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/surviving accounts/.test(ops) && /not a finance ledger/.test(ops), 'docs/ADMIN_OPERATIONS.md says the KPIs count surviving accounts and are not a finance ledger');
+ok(/The hiding is display level only/.test(ops) && /`users\.read` still sees the learner list with each account's creation date/.test(ops), 'docs: the "<5" hiding is display level; users.read still shows creation dates');
+// the overview cards are all-time totals (no per-day learner count), so the "<5" rule does not apply to them
+const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+const ov = repoSrc.slice(repoSrc.indexOf('export async function overview('), repoSrc.indexOf('\n}', repoSrc.indexOf('export async function overview(')));
+ok(ov.length > 100 && !/created_at|paid_at|\bday\b|interval|AT TIME ZONE/i.test(ov) && (ov.match(/\$1/g) || []).length === 1 && /expires_at > \$1/.test(ov), 'repo.overview counts all-time totals (no date window except active subscriptions), so it has no small per-day learner counts');
+// Since the starter roles (PR 45) a role can hold dashboard.read without users.read (security_auditor,
+// ai_workflow_manager). The true rule: the overview is totals only (no learner rows), its learner counts need users.read,
+// and learner rows come only from the users routes, which need users.read.
+const { ROLES, OVERVIEW_NEEDS } = await import('../server/admin.js');
+const overviewKeys = ['users', 'suspended', 'verified', 'activeEntitlements', 'paidOrders', 'pendingOrders', 'refundedOrders', 'revenuePaidEGP', 'openTickets', 'newLeads'];
+ok(/return \{users: \+r\.users,/.test(ov) && overviewKeys.every(k => new RegExp(`\\b${k}: \\+r\\.`).test(ov)) && !/\.rows\.map|\.rows;|SELECT \*|\bemail\b|\bname\b/.test(ov), 'repo.overview returns only the 10 totals (numbers), no learner rows, ids, names or emails');
+ok(['users', 'suspended', 'verified', 'activeEntitlements'].every(k => OVERVIEW_NEEDS[k] === 'users.read'), 'the overview learner counts need users.read (a role without it gets none of them)');
+ok(/router\.get\('\/admin\/users', requireAdmin\('users\.read'\)/.test(admin) && /router\.get\('\/admin\/users\/:id', requireAdmin\('users\.read'\)/.test(admin), 'learner rows (the list and one learner) need users.read');
+ok(Object.values(ROLES).some(r => r.permissions.includes('dashboard.read') && !r.permissions.includes('users.read')), 'some roles open the overview without users.read (the starter roles), so the checks above are what keeps learner rows from them');
 
 if (failures) { console.error(`\nKPI tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nKPI tests passed.');
