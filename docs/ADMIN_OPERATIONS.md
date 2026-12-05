@@ -337,6 +337,12 @@ what the role may not read (it is not sent as 0), and the screen hides that card
 - Small learner counts are hidden: a day with 1 to 4 new or active learners shows "<5" (the API sends `value: null,
   suppressed: true`), and the period total is hidden too while any day is hidden. Order and revenue figures are not
   hidden.
+- The hiding is display level only. It keeps small daily counts off the KPI card; it is not access control. Anyone with
+  `users.read` still sees the learner list with each account's creation date. The overview shows totals only; its
+  learner counts need `users.read`, and learner rows come only from the users routes, which need `users.read`.
+- The overview cards above the KPIs are current totals, not per-day counts: learners, verified, paid and refunded
+  orders count everything so far; suspended accounts, active subscriptions, pending orders, open tickets and new leads
+  count the current state. None is a per-day number, so they are shown as numbers and the "<5" rule does not apply.
 - The queries filter on the raw timestamps from 00:00 Cairo time, so `users_created_at_idx` (001) and
   `orders_paid_at_idx` (migration 006, down file `server/db/migrations-down/006_kpi_indexes.down.sql`) can be used.
 
