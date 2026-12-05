@@ -26,6 +26,7 @@ export const ROUTE_TABLE = {
   'POST /admin/notifications/:id/snooze': 'dashboard.read',
   'GET /admin/users': 'users.read',
   'GET /admin/users/:id': 'users.read',
+  'GET /admin/learning-quality': 'users.read',
   'GET /admin/landing': 'content.write',
   'PUT /admin/landing/draft': 'content.write',
   'POST /admin/landing/publish': 'content.write',

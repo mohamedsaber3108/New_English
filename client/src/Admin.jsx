@@ -2,7 +2,7 @@
 // Individual administrator sign-in, role-aware navigation, and operational screens backed by /api/admin.
 // Every action calls the real API; the server enforces permissions — the UI only hides what a role cannot do.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Activity, BadgeCheck, Banknote, ClipboardList, FileClock, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
+import {Activity, BadgeCheck, Banknote, ClipboardList, FileClock, GraduationCap, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
@@ -49,7 +49,7 @@ const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'ا�
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
 // id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
-const TAB_ICONS = {overview: LayoutDashboard, users: Users, winback: WinbackIcon, orders: ShoppingCart, prices: Banknote, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, learning: GraduationCap, winback: WinbackIcon, orders: ShoppingCart, prices: Banknote, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
 const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
@@ -506,6 +506,46 @@ function PricesScreen({perms, onAuthLost}) {
   </div>;
 }
 
+// ---------------------------------------------------------------- learning quality (ADM-12)
+// GET /api/admin/learning-quality: aggregates only. A hidden small count (1-4 learners) is shown as "<5", never as a
+// number; a failed load shows the error with a retry, never zeros.
+const count = c => c?.suppressed ? '<5' : (c?.value ?? 0).toLocaleString('en-US');
+const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+function LearningQualityScreen({onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [days, setDays] = useState(30);
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('learning-quality?' + qs({days}))); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [days, onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const head = <div className="ad-toolbar"><label className="ad-filter"><span>الفترة</span><select value={days} onChange={e => setDays(Number(e.target.value))}>{[7, 30, 90].map(n => <option key={n} value={n}>{n === 7 ? 'آخر 7 أيام' : `آخر ${n} يومًا`}</option>)}</select></label><button type="button" className="ad-icon" onClick={load} title="تحديث" aria-label="تحديث"><RefreshCw size={16}/></button></div>;
+  if (err) return <div className="ad-stack">{head}<ErrorState message={err} onRetry={load}/></div>;
+  if (!d) return <div className="ad-stack">{head}<LoadingState/></div>;
+  return <div className="ad-stack">
+    {head}
+    <div className="x-card"><h2><GraduationCap size={20} aria-hidden="true"/> جودة التعلّم</h2>
+      <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> (بتوقيت القاهرة) · متعلمون نشطون: <b>{count(d.activeLearners)}</b> · حُسبت عند: {fmtDate(d.generatedAt)}</p>
+      <p><small>أرقام مجمعة فقط، بدون أسماء أو نصوص. أي عدد أقل من {d.suppressBelow} متعلمين يظهر «&lt;5» حتى لا يدل على شخص بعينه.</small></p>
+    </div>
+    <div className="x-card"><h2>الإكمال والتوقف لكل درس</h2>
+      <p><small>الإكمال: من أنهى الدرس مرة على الأقل في الفترة، من كل المتعلمين النشطين. التوقف: من كان هذا الدرس آخر نشاط له، وقبل {d.idleDays} يومًا أو أكثر. نسجل الأنشطة المكتملة فقط، فالبدايات التي لم تكتمل لا تظهر.</small></p>
+      <Table rowKey={r => r.ref} rows={d.lessons} empty="لا توجد أنشطة في هذه الفترة." columns={[
+        {key: 'ref', label: 'الدرس', ltr: true, render: r => r.ref === 'other' ? 'other (أخرى)' : r.ref}, {key: 'learners', label: 'أكملوه', render: r => count(r.learners)},
+        {key: 'completionShare', label: 'نسبة الإكمال', render: r => pct(r.completionShare)}, {key: 'stopped', label: 'توقفوا بعده', render: r => r.stopped == null ? '--' : count(r.stopped)},
+        {key: 'dropOffShare', label: 'نسبة التوقف', render: r => !d.dropOffAvailable ? '--' : pct(r.dropOffShare)}]}/>
+      {!d.dropOffAvailable && <p><small>التوقف يحتاج فترة {d.minDropOffDays} يومًا أو أكثر (يوم واحد على الأقل مضى عليه {d.idleDays} يومًا)، لذلك يظهر «--» في هذه الفترة. اختر ٣٠ أو ٩٠ يومًا.</small></p>}
+    </div>
+    <div className="x-card"><h2>صعوبة أسئلة تقييم البداية</h2>
+      <p><small>نسبة الإجابات الصحيحة لكل سؤال في الفترة. كلما قلت النسبة كان السؤال أصعب.</small></p>
+      <Table rowKey={r => r.id} rows={d.questions} columns={[
+        {key: 'id', label: 'السؤال', ltr: true, render: r => <span title={r.question}>{r.id} · {r.level} · {r.skill}</span>}, {key: 'learners', label: 'المتعلمون', render: r => count(r.learners)},
+        {key: 'attempts', label: 'المحاولات', render: r => r.attempts ?? '—'}, {key: 'correctShare', label: 'إجابات صحيحة', render: r => r.shareSuppressed ? 'مخفية (<5)' : pct(r.correctShare)}]}/>
+    </div>
+    <div className="x-card"><h2>أخطاء متكررة في المراجعة</h2>
+      <p><small>كلمات نسيها المتعلم مرتين أو أكثر. لا نذكر إلا كلمات مفردات المنصة التي شاركها {d.suppressBelow} متعلمين على الأقل{d.repeatedErrors.hiddenWords > 0 && <> · كلمات أخرى غير معروضة: {d.repeatedErrors.hiddenWords}</>}.</small></p>
+      <Table rowKey={r => r.word} rows={d.repeatedErrors.words} empty="لا توجد كلمات مشتركة بين 5 متعلمين أو أكثر." columns={[
+        {key: 'word', label: 'الكلمة', ltr: true}, {key: 'learners', label: 'المتعلمون', render: r => count(r.learners)}, {key: 'lapses', label: 'مرات النسيان', render: r => r.lapses}]}/>
+    </div>
+  </div>;
+}
+
 function SettingsScreen({onAuthLost, openTab}) {
   const [d, setD] = useState(null), [err, setErr] = useState('');
   const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('settings')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
@@ -828,6 +868,7 @@ export default function AdminConsole() {
     {!tabs.length ? <NoPermission text="لا توجد أقسام متاحة لدورك."/>
       : current === 'overview' ? <Overview {...props}/>
       : current === 'users' ? <UsersScreen {...props}/>
+      : current === 'learning' ? <LearningQualityScreen {...props}/>
       : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
       : current === 'prices' ? <PricesScreen {...props}/>

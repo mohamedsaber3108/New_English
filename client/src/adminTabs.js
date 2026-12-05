@@ -5,6 +5,7 @@
 export const ADMIN_TABS = [
   {id: 'overview', label: 'نظرة عامة', perm: 'dashboard.read'},
   {id: 'users', label: 'المتعلمون', perm: 'users.read'},
+  {id: 'learning', label: 'جودة التعلّم', perm: 'users.read'},
   {id: 'winback', label: 'استعادة المتعلمين', perm: 'users.read'},
   {id: 'orders', label: 'الطلبات والاشتراكات', perm: 'orders.read'},
   {id: 'prices', label: 'الأسعار والباقات', perm: 'orders.read'},

@@ -68,7 +68,7 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('بانتظار بيانات الاعتماد').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 15, `owner sees all 15 sections (${tabs.length})`);
+  ok(tabs.length === 16, `owner sees all 16 sections (${tabs.length})`);
 
   // ---- SHC-1 focus ring in the LIGHT theme (the console can be shown in light: the page header has the theme switch) ----
   // The console sits on the page background, which is LIGHT in the light theme, but its cards, tables, palette and dialog have fixed DARK
@@ -125,6 +125,11 @@ try {
   await page.getByRole('button', {name: /الأسعار والباقات/}).click();
   await page.getByRole('heading', {name: 'سجل الأسعار'}).waitFor({timeout: 10000});
   ok((await page.getByText('300 EGP').count()) >= 1 && (await page.getByText('4,500 EGP').count()) >= 1 && await page.getByRole('button', {name: 'حفظ السعر'}).isVisible(), 'price book: prices from the book and the owner change form are shown');
+
+  // ---- ADM-12 learning quality: the report loads from real (here empty) data, no error ----
+  await page.getByRole('button', {name: /جودة التعلّم/}).click();
+  await page.getByRole('heading', {name: 'صعوبة أسئلة تقييم البداية'}).waitFor({timeout: 10000});
+  ok(await page.locator('.ad-table tbody tr').count() >= 6 && !(await page.locator('[role=alert]').count()), 'learning quality: the report loads (6 placement questions) with no error');
 
   // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
   await page.getByRole('button', {name: /تصدير البيانات/}).click();
