@@ -17,6 +17,7 @@ import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactiv
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 import {exportRows as pointsExport} from './points.js';
 import {currentPrices, PLANS, TERMS} from './prices.js';
+import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, verifyUrl as certificateVerifyUrl} from './certificates.js';
 
 const learning = createLearning(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -221,6 +222,23 @@ export function customerRouter() {
   }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
+  // FEA-15: the learner's own certificates, only with CERTIFICATES=true (checked before sign-in: 404 for everyone
+  // when off). Issue from the latest placement result; list; the print page ("Save as PDF"). docs/CERTIFICATES.md.
+  const certGate = (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); return certificatesEnabled() ? next() : res.status(404).json({error: 'Not found.'}); };
+  const originOf = req => process.env.SITE_ORIGIN || `${req.protocol}://${req.get('host')}`;
+  router.post('/customer/certificates', certGate, requireUser, (req, res) => send(res, async () => {
+    const r = await issueCertificate(await getDb(), repo, req.customer, {shareName: req.body?.shareName === true});
+    if (r.error) return res.status(r.status).json({error: r.error.en, errorAr: r.error.ar});
+    const c = learnerView(r.certificate);
+    res.status(r.existing ? 200 : 201).json({certificate: c, printUrl: `/api/customer/certificates/${encodeURIComponent(c.number)}/print`, verifyUrl: certificateVerifyUrl(originOf(req), c.number)});
+  }));
+  router.get('/customer/certificates', certGate, requireUser, (req, res) => send(res, async () => res.json({certificates: (await listCertificates(await getDb(), req.customer.id)).map(learnerView)})));
+  router.get('/customer/certificates/:number/print', certGate, requireUser, (req, res) => send(res, async () => {
+    const n = cleanCertificateNumber(req.params.number), c = n ? await ownCertificate(await getDb(), req.customer.id, n) : null;
+    if (!c || c.status !== 'valid') return res.status(404).type('text').send('Not found.');
+    res.type('html').send(certificatePrintPage(c, originOf(req)));
+  }));
+
   // Full personal-data export (data portability). Everything stored about the learner, minus secrets
   // (password hash, session/token hashes).
   router.get('/customer/export', requireUser, (req, res) => send(res, async () => {
@@ -236,6 +254,7 @@ export function customerRouter() {
       activities: all,
       reviewCards: await repo.learning.cards(db, u.id),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
+      certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
       orders: await repo.orders.listForUser(db, u.id),
       supportTickets: await repo.tickets.listForUser(db, u.id),
