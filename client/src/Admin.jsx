@@ -216,10 +216,13 @@ function EnginesCard({data, onRefresh}) {
 
 // ADM-10: daily KPIs (GET /api/admin/kpis). Each card says what is counted, the period, the last update and the source,
 // and shows the series twice: a small bar chart (decorative) and a table beside it with the same numbers.
+// Learner counts from 1 to 4 arrive as {value: null, suppressed: true} (server/kpis.js) and show as "<5".
+const KPI_SMALL = 'الأيام التي فيها من 1 إلى 4 متعلمين تظهر "<5" حتى لا تشير إلى أشخاص بعينهم، ويُخفى المجموع حينها.';
+const kpiText = (v, hidden) => hidden ? '<5' : v.toLocaleString('en-US');
 const KPI_SURVIVING = 'تُحسب الحسابات الموجودة فقط: حذف حساب يزيل أرقامه، فقد تنخفض أرقام أيام سابقة.';
 const KPI_AR = {
-  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم. ' + KPI_SURVIVING},
-  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة). ' + KPI_SURVIVING},
+  signups: {label: 'متعلمون جدد', def: 'حسابات متعلمين أُنشئت في ذلك اليوم. ' + KPI_SURVIVING + ' ' + KPI_SMALL},
+  activeLearners: {label: 'متعلمون نشطون', def: 'متعلمون أنهوا نشاطًا تعليميًا واحدًا على الأقل في ذلك اليوم (بدون البيانات المستوردة). ' + KPI_SURVIVING + ' ' + KPI_SMALL},
   paidOrders: {label: 'طلبات مدفوعة', def: 'طلبات سُجلت مدفوعة في ذلك اليوم وما زالت مدفوعة (المستردة لا تُحسب). ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
   revenueEGP: {label: 'الإيراد المسجل (جنيه)', def: 'مبلغ تلك الطلبات المدفوعة كما سُجل. أي مبلغ يُرد خارج النظام لا يظهر هنا. ' + KPI_SURVIVING + ' ليست سجلًا ماليًا.'},
 };
@@ -233,15 +236,15 @@ function KpiPanel({onAuthLost}) {
   if (!d.kpis.length) return null; // ADM-9: the role may read none of the KPIs
   return <div className="x-card ad-kpis">{head}
     <p>الفترة: من <bdi lang="en" dir="ltr">{d.period.from}</bdi> إلى <bdi lang="en" dir="ltr">{d.period.to}</bdi> ({d.period.days} يومًا، بتوقيت القاهرة) · حُسبت عند: {fmtDate(d.generatedAt)}</p>
-    <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
-      <h3 id={'kpi-' + k.id}>{ar.label}: <b>{k.total.toLocaleString('en-US')}</b></h3>
+    <div className="ad-kpi-grid">{d.kpis.map(k => { const max = Math.max(1, ...k.series.map(p => p.value || 0)); const ar = KPI_AR[k.id] || {label: k.id, def: k.definition}; return <section key={k.id} className="ad-kpi" aria-labelledby={'kpi-' + k.id}>
+      <h3 id={'kpi-' + k.id}>{ar.label}: <b>{k.totalSuppressed ? '—' : k.total.toLocaleString('en-US')}</b></h3>
       <p className="ad-kpi-def">{ar.def}</p>
       <p className="ad-kpi-src"><small>المصدر: <bdi lang="en" dir="ltr">{k.source}</bdi></small></p>
       <div className="ad-kpi-body">
-        <div className="ad-kpi-chart" aria-hidden="true">{k.series.map(p => <i key={p.day} style={{height: Math.round(p.value / max * 100) + '%'}} title={`${p.day}: ${p.value}`}/>)}</div>
+        <div className="ad-kpi-chart" aria-hidden="true">{k.series.map(p => <i key={p.day} className={p.suppressed ? 'suppressed' : undefined} style={{height: p.suppressed ? '4%' : Math.round(p.value / max * 100) + '%'}} title={`${p.day}: ${kpiText(p.value, p.suppressed)}`}/>)}</div>
         <div className="ad-kpi-scroll" role="region" aria-label={`جدول ${ar.label} لكل يوم`} tabIndex={0}>
           <table className="ad-kpi-table"><caption className="ad-sr">{ar.label} لكل يوم</caption><thead><tr><th scope="col">اليوم</th><th scope="col">القيمة</th></tr></thead>
-            <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td>{p.value.toLocaleString('en-US')}</td></tr>)}</tbody></table>
+            <tbody>{k.series.map(p => <tr key={p.day}><td lang="en" dir="ltr">{p.day}</td><td lang="en" dir="ltr">{kpiText(p.value, p.suppressed)}</td></tr>)}</tbody></table>
         </div>
       </div>
     </section>; })}</div>
