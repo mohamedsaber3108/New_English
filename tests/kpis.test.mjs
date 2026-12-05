@@ -99,8 +99,15 @@ ok(/The hiding is display level only/.test(ops) && /`users\.read` still sees the
 const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
 const ov = repoSrc.slice(repoSrc.indexOf('export async function overview('), repoSrc.indexOf('\n}', repoSrc.indexOf('export async function overview(')));
 ok(ov.length > 100 && !/created_at|paid_at|\bday\b|interval|AT TIME ZONE/i.test(ov) && (ov.match(/\$1/g) || []).length === 1 && /expires_at > \$1/.test(ov), 'repo.overview counts all-time totals (no date window except active subscriptions), so it has no small per-day learner counts');
-const { ROLES } = await import('../server/admin.js');
-ok(Object.values(ROLES).every(r => !r.permissions.includes('dashboard.read') || r.permissions.includes('users.read')), 'every role that can open the overview also has users.read (it can list learners anyway)');
+// Since the starter roles (PR 45) a role can hold dashboard.read without users.read (security_auditor,
+// ai_workflow_manager). The true rule: the overview is totals only (no learner rows), its learner counts need users.read,
+// and learner rows come only from the users routes, which need users.read.
+const { ROLES, OVERVIEW_NEEDS } = await import('../server/admin.js');
+const overviewKeys = ['users', 'suspended', 'verified', 'activeEntitlements', 'paidOrders', 'pendingOrders', 'refundedOrders', 'revenuePaidEGP', 'openTickets', 'newLeads'];
+ok(/return \{users: \+r\.users,/.test(ov) && overviewKeys.every(k => new RegExp(`\\b${k}: \\+r\\.`).test(ov)) && !/\.rows\.map|\.rows;|SELECT \*|\bemail\b|\bname\b/.test(ov), 'repo.overview returns only the 10 totals (numbers), no learner rows, ids, names or emails');
+ok(['users', 'suspended', 'verified', 'activeEntitlements'].every(k => OVERVIEW_NEEDS[k] === 'users.read'), 'the overview learner counts need users.read (a role without it gets none of them)');
+ok(/router\.get\('\/admin\/users', requireAdmin\('users\.read'\)/.test(admin) && /router\.get\('\/admin\/users\/:id', requireAdmin\('users\.read'\)/.test(admin), 'learner rows (the list and one learner) need users.read');
+ok(Object.values(ROLES).some(r => r.permissions.includes('dashboard.read') && !r.permissions.includes('users.read')), 'some roles open the overview without users.read (the starter roles), so the checks above are what keeps learner rows from them');
 
 if (failures) { console.error(`\nKPI tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nKPI tests passed.');
