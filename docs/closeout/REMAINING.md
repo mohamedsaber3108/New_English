@@ -47,3 +47,13 @@ Owner order of 2026-12-04: final deploy phase, no new development. "Not built" r
 | Merge closeout docs (`closeout/2026-12-05`, `closeout/2026-12-05-pass2`) | not merged | P3 | S | Docs only. Open a PR when the Lead wants these files on main. |
 
 Counts: 39 items.
+
+## Frozen work in flight (owner freeze)
+
+Read from GitHub and git at the time of writing: no pull request is open, and 2 branches are not merged into main (listed below). Other branch names in the table above are merged and need no action.
+
+- `test-ci-red-proof` (branch, no PR): a deliberately failing test that proves CI goes red. Left as is on purpose. Never merge. Owner decides later whether to delete it.
+- `fix-service-worker-safety` (branch, no PR): superseded by PR 8, which is merged. Nothing is left to build. Owner decides later whether to delete it.
+- `fix-word-entries-lows` (local branch only, not pushed): one uncommitted edit in the word entries content file was stopped. Left: finish the word entries review follow-ups before any learner sees word entries. Flag WORD_ENTRIES stays off.
+- PR 104 lows (merged certificate work): QR code needs an accessible label (aria-label), and the re-share warning is missing. Left: one small follow-up PR for both. Flag CERTIFICATES stays off until done.
+- PR 49 low (merged price book): a live status region (aria-live) is missing on the price book screen. Left: one small follow-up PR with a test.

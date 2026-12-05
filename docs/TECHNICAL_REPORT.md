@@ -8,13 +8,34 @@ USAM Language is a paid, Arabic-first web platform for learning English. A visit
 
 What was built:
 
-- A React web application (learner workspace, marketing site, admin console) and a Node.js server with 115 route registrations and one WebSocket endpoint for group rooms.
+- A React web application (learner workspace, marketing site, admin console, one build with a lazy-loaded admin console) and a Node.js server with 114 HTTP route registrations and one WebSocket endpoint for group rooms.
 - A PostgreSQL schema of 31 tables created by 16 forward migrations, 14 of which have a tested down script.
 - An admin console with 16 sections, role-based access, two-factor sign-in, a tamper-evident audit log and approval rules for sensitive actions.
 - A repeatable release process: build in a fresh folder, switch a symlink, restart, wait for a health check, and switch back automatically if the check fails.
-- 525 commits and 96 merged pull requests, covered by 74 automated test suites and 13 browser test files.
+- 527 commits and 103 merged pull requests, covered by 74 automated test suites and 13 browser test files.
 
 Honest status: the core product (accounts, learning records, review, admin console, security controls, backups, deployment) is built and in production use. Several larger features are built, tested and merged but kept switched off by flags until the owner enables them: online payments, level certificates, the pronunciation lab screen, word entries, the weekly plan, the points ledger, the new placement test and the scenario engine. Payments in particular have never been run against the real payment provider.
+
+## System Inventory
+
+All counts were taken from the code on the main branch at the time of writing.
+
+| Item | Count | How counted |
+|---|---|---|
+| Apps | 1 web app (one build, three areas: marketing and account pages, learner workspace, admin console) plus 1 Node.js API server | One client entry point; the admin console and the pronunciation lab load lazily; one server entry point |
+| Screens and pages | 36 page routes: 22 marketing, account and policy routes, 13 learner workspace pages, 1 admin entry. Inside the admin entry: 16 console sections. Plus 1 server-rendered public certificate check page | Route list in the client router and the workspace page switch; admin sections from the section list |
+| API endpoints | 114 HTTP route registrations (59 admin, 25 learner account and learning, 15 operations, 15 platform and public) plus 1 WebSocket endpoint | Router calls counted per server file |
+| Backend modules | 53 JavaScript files under the server folder, in 6 areas: customer, admin and audit, operations, learning engines, content and scenarios, data layer | Tracked files under the server folder |
+| Data tables | 31 | Table-creation statements across the migration files |
+| Migrations | 16 forward, 14 with a down script | Files in the migration and down-script folders |
+| Admin permissions and roles | 16 permissions, 9 roles | The permission and role tables in the admin module |
+| Integrations | 5 external services (mail, AI, payments, Redis, object storage) plus the database | Config and adapter code |
+| Background jobs | 3 in-process timers: expired-session and old-event cleanup, group-room heartbeat, per-member room heartbeat | Timer calls in server code |
+| Scheduled tasks | 1 system timer (daily backup). The audit-retention script is run by hand | Deploy folder |
+| Automated CI checks | 4 CI jobs: check-build-test-audit, full-history secret scan, tests on PostgreSQL and Redis, browser end-to-end | CI workflow file |
+| Test files | 94 script files in the tests folder, of which 74 are suites run by `npm test` and 13 are browser journeys | Tracked files and the test scripts in package.json |
+| Test cases | Not counted. The suites use plain assertions, not a test framework with named cases, so a case count would be invented | n/a |
+| Commits and merged pull requests | 527 and 103 | Git history and the repository host |
 
 ## Product Overview
 
@@ -137,6 +158,72 @@ Overview, learners, learning quality, win-back, orders and subscriptions, prices
 
 A set of design tokens (colour, type, spacing, motion), a small UI kit (button, dialog, select, tabs, toast), Arabic right-to-left support, reduced-motion support, and an i18n helper with Arabic plurals and left-to-right wrappers for numbers.
 
+### Every screen, by area
+
+| Area | Screens |
+|---|---|
+| Marketing (8) | Home, languages, method, pricing, groups, contact, FAQ, about |
+| Account and commerce (6) | Account (sign-in, sign-up, plans, orders, receipts, delete account), support centre, payment result, forgot password, reset password, verify email |
+| Information and trust (7) | Privacy, terms, refund policy, acceptable use, accessibility statement, data and consent choices, resources library; plus the placement introduction |
+| Learner workspace (13) | Today, My path, Practice studio, Immersion world (scenes), AI coach, pronunciation (and the lab, built, not switched on), writing studio, interactive stories, group room, review, My progress (with My certificate, built, not switched on), settings, How it works (engines) |
+| Admin console (16 sections) | Overview, learners, learning quality, win-back, orders and subscriptions, prices and plans, support, leads, audit log, AI usage, inbox, administrators and roles, settings and flags, data export, landing text, approvals |
+| Overlays | First-run onboarding, consent banner, landing intro animation, command palette (admin), dialogs and toasts, offline page |
+| Server-rendered | Public certificate check page (built, not switched on) |
+
+### User roles and what each can do
+
+- **Visitor.** Reads public pages, tries the sample lesson, sends a contact or group request, takes the public placement questions.
+- **Learner without access.** Can sign in and manage the account, but paid learning routes answer with an access error.
+- **Learner with an active entitlement.** Uses the full workspace, the coach on the higher plan, and group rooms.
+- **Admin roles (9).** Owner, administrator, finance, support, viewer, support agent, finance viewer, security auditor and AI workflow manager. They use 16 named permissions (for example read the overview, read or write learners, orders, support and leads, read the audit log, manage administrators, turn AI off, publish landing text, export data, change prices).
+
+### Frontend structure
+
+- **State.** React state hooks in the app shell, with the learner profile saved in browser storage and synced to the server after sign-in. The server is the source of truth for XP, streak and review cards. There is no external state library.
+- **Routing.** Hash-based routes. After each route change, keyboard focus moves to the page heading.
+- **Responsiveness.** One responsive stylesheet set with a mobile menu, light and dark themes, and a print layout for receipts and certificates.
+- **Localization.** Marketing, account and admin text are Arabic with right-to-left layout; the learner workspace is English with Arabic help text where it matters. Each page sets its own language and direction. Numbers and Latin fragments are wrapped to stay left-to-right inside Arabic text. The messages file has Arabic plural rules.
+- **Design system.** Token files for colour, type and motion, five UI kit components (button, dialog, select, tabs, toast), and shared admin state views (loading, empty, no permission, error, stale).
+- **Offline.** A service worker caches public files only, with an offline page.
+
+### API endpoint groups
+
+| Group | Endpoints | What is in it |
+|---|---|---|
+| Admin: sign-in, two-factor, step-up | 9 | Login, second step, enrol, enable, disable, logout, session info, password change, step-up |
+| Admin: dashboards and controls | 7 | Overview, KPIs, engines, backup status, AI usage, live-AI switch, settings |
+| Admin: prices, quality, export, win-back, landing text | 12 | Price book (2), learning quality (1), CSV export (1), win-back (3), landing text (5) |
+| Admin: inbox | 3 | List, acknowledge, snooze |
+| Admin: learners | 9 | List, detail, suspend, revoke sessions, verify email, grant and revoke entitlement, placement level, points |
+| Admin: certificates, orders, approvals | 8 | Revoke and reissue (2), orders list, activate, refund (3), approvals list, approve, reject (3) |
+| Admin: support, leads, audit | 6 | Tickets (2), leads (2), audit list and verify (2) |
+| Admin: administrators | 5 | Roles list, admin list, create, reset two-factor, change role or status |
+| Learner: account | 5 | Catalog, register, login, logout, me |
+| Learner: learning | 8 | Progress, activities, history, review list, review grade, weekly plan, session report, assessments |
+| Learner: certificates | 3 | Issue, list, print |
+| Learner: account tools | 4 | Data export, account edit, password change, profile save |
+| Learner: commerce | 5 | Orders (2), payment webhook, access, delete account |
+| Operations | 15 | Email verification and reset (4), preferences (2), sessions (3), support (2), receipt, landing text, events (2) |
+| Platform and public | 15 | Health, readiness, metrics, leads, placement (3), certificate check (2), points, feedback, recommendation, simulation, report, coach |
+| WebSocket | 1 | Group room |
+
+### Backend modules
+
+- **Customer:** accounts, sessions, orders, entitlements, access gate, payment webhook handler, certificates, data export.
+- **Admin and audit:** roles and permissions, two-factor (TOTP), audit chain, alerts and inbox, win-back, export, landing text, settings, module registry.
+- **Operations:** email flows, support, leads, events and consent, observability (logs, metrics).
+- **Learning engines:** SM-2 and FSRS schedulers, learner model, feedback policy, placement (v1 and v2), next activity, session report, points, scenario engine, quality report, KPI calculations, CEFR data, language registry and English pack.
+- **AI:** coach, provider adapter, budget and usage metering, PII masker.
+- **Data layer:** repository, migrations, one-time import of the old single-document store, embedded and server database backends.
+- **Realtime:** group rooms with Redis coordination, rate limiter with Redis support.
+
+### Background jobs, scheduled tasks and notifications
+
+- **In-process jobs (3).** A 15-minute cleanup of expired sessions and old analytics events, a 30-second WebSocket liveness check, and a heartbeat for each room member.
+- **System timer (1).** A daily backup. Backup age is shown in the admin console.
+- **Notifications.** Email for verification and password recovery (needs a mail provider). In-app admin inbox with alert rules, acknowledge and snooze. No SMS and no push notifications exist.
+- **Files and media.** Learners upload no files. Brand images, fonts and an offline page ship with the build. CSV exports, receipts and certificates are generated on request and printed from the browser.
+
 ## Development Journey
 
 The work ran in five phases. There are no dates here by design.
@@ -149,7 +236,7 @@ The work ran in five phases. There are no dates here by design.
 
 **Phase 4: Hardening.** Reviews found small gaps and each was fixed in its own pull request: an unknown admin role now fails closed, a delete-account throttle, a pricing check that blocked a client-chosen plan name, contrast fixes, a focus trap on the intro, and Arabic coach error messages. Tests were added for the service worker, the route-permission table and a restore drill. Dependencies were updated and a full-history secret scan was added.
 
-**Phase 5: Production.** Release scripts that build in a new folder and roll back automatically, a health endpoint that reports the deployed commit, deploy sheets with a backup first, a closeout checklist, and the last batch of branches merged into main. The latest batch is being rolled out as this report is written; the previous release is verified live.
+**Phase 5: Production.** Release scripts that build in a new folder and roll back automatically, a health endpoint that reports the deployed commit, deploy sheets with a backup first, a closeout checklist, and the last batch of branches merged into main. The live release was verified to run the code of the main branch at the time of the last deploy.
 
 ## Enhancements & Changes
 
@@ -197,7 +284,7 @@ The work ran in five phases. There are no dates here by design.
 
 Components:
 
-- **Browser app** (React): marketing pages, learner workspace and admin console in separate bundles. A service worker caches public files only.
+- **Browser app** (React): marketing pages, learner workspace and admin console in one build; the admin console loads on demand. A service worker caches public files only.
 - **Reverse proxy**: ends HTTPS, adds security headers, forwards web and WebSocket traffic to the app.
 - **Application server** (Node.js and Express): serves the built app and the API, runs the learning, billing, admin and audit logic, and hosts the group-room WebSocket.
 - **Database**: PostgreSQL in production; an embedded PostgreSQL (PGlite) for development and tests, behind the same repository layer.
@@ -244,7 +331,7 @@ The server has 13 runtime dependencies and 4 development dependencies, which kee
 
 - **Hosting model.** One Linux virtual machine on a major cloud provider. The reverse proxy ends TLS and forwards to the app. The app runs as an unprivileged service user under systemd with no new privileges, a private temp folder and a read-only system view. The database can be local or a managed PostgreSQL service.
 - **Containers.** None. The app runs directly as a Node process. This keeps the single-server setup simple.
-- **CI.** The workflow defines four jobs: check, build, test and dependency audit; a full-history secret scan; the same test suites on PostgreSQL 16 and Redis 7; and browser end-to-end tests in Chrome that cannot silently skip. Actions are pinned to exact commits. The hosted CI service is disabled on the owner account, so the same checks run locally as the merge gate.
+- **CI.** The workflow defines four jobs: (1) syntax check, build, tests and dependency audit; (2) a full-history secret scan; (3) the same test suites on PostgreSQL 16 and Redis 7; (4) browser end-to-end tests in Chrome that cannot silently skip and run only after the first three pass. Actions are pinned to exact commits. The hosted CI service is disabled on the owner account, so the same checks run locally as the merge gate.
 - **Deployment.** One script fetches the chosen commit, builds it in a new release folder, writes the commit hash into the release, switches a symlink, restarts the service and waits for the readiness check. If the check fails, it switches back and restarts the old release by itself. The last five releases are kept. Migrations run when the server starts, under a database lock.
 - **Environments.** Production, a local development mode with an in-browser preview API, and an optional staging copy (not built here). The admin console shows an environment bar.
 - **Backups.** A daily timer runs a dump script that checks the archive, records a checksum, applies retention and can copy to object storage. A restore script checks the checksum and restores in one transaction. A test restores a real dump and checks that the app and the audit chain still work.
@@ -319,8 +406,8 @@ Integrations: 5 external services plus the database.
 
 | Measure | Count |
 |---|---|
-| Commits on main | 525 |
-| Merged pull requests | 96 |
+| Commits on main | 527 |
+| Merged pull requests | 103 |
 | Tracked files | 370 |
 | Server modules (JavaScript) | 53 files, 7,279 lines |
 | Client source files | 60 files, 3,205 lines |
@@ -331,7 +418,7 @@ Integrations: 5 external services plus the database.
 | Product blueprint documents | 45 files |
 | Database migrations | 16 (14 with down scripts) |
 | Database tables | 31 |
-| Route registrations (server) | 115, of which 59 are admin routes |
+| HTTP route registrations (server) | 114, of which 59 are admin routes, plus 1 WebSocket |
 | Admin console sections | 16 |
 | Test suites in `npm test` | 74 |
 | Browser test files | 13 |
@@ -343,14 +430,15 @@ This is a substantial build. Test code is larger than the server code, which sho
 | Item | Value |
 |---|---|
 | Product | Paid, Arabic-first English learning platform |
-| Front end | React 18 with Vite; learner, marketing and admin bundles |
+| Front end | React 18 with Vite; one app with learner, marketing and a lazy-loaded admin console |
 | Back end | Node.js 20 with Express 4 |
 | Database | PostgreSQL 16 (embedded PostgreSQL for tests) |
-| Commits | 525 |
-| Merged pull requests | 96 |
+| Commits | 527 |
+| Merged pull requests | 103 |
 | Migrations / tables | 16 / 31 |
-| Route registrations | 115 (59 admin) |
-| Admin sections / roles | 16 / 9 |
+| HTTP route registrations | 114 (59 admin) plus 1 WebSocket |
+| Page routes / admin sections | 36 / 16 |
+| Admin roles / permissions | 9 / 16 |
 | Learner areas | 7 |
 | Guided scenarios | 6 |
 | Learning path units | 5 |
@@ -366,7 +454,7 @@ This is a substantial build. Test code is larger than the server code, which sho
 
 - In production use: marketing pages, accounts, learning records, review, the admin console and its security controls, manual activation, backups and the release process.
 - Built, merged and not switched on: online payments, level certificates, session report, weekly plan, points, new placement test, FSRS scheduler, scenario engine, word entries, pronunciation lab screen, AI provider adapter.
-- The last batch of merged changes is being deployed now; the previous release is verified live.
+- The live site runs the main-branch code that was verified after the last deploy. Certificates and payments are built but not switched on.
 
 One honest line: the product runs and is safe to operate, but it cannot yet take online payments, and capacity on the real server is unmeasured.
 
