@@ -440,6 +440,8 @@ export const learning = {
   async placementV2Count(q, userId) { return Number((await q.query("SELECT count(*) AS n FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2'", [userId])).rows[0].n); },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
   async latestAssessment(q, userId) { const r = (await q.query('SELECT * FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 1', [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
+  // The latest real placement test only (kind 'placement'): an admin level override ('placement-override') is left out.
+  async latestPlacement(q, userId) { const r = (await q.query("SELECT * FROM assessments WHERE user_id = $1 AND kind = 'placement' ORDER BY created_at DESC, id LIMIT 1", [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
 };
 

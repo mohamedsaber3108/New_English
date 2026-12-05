@@ -60,7 +60,7 @@ const skillLevelsOf = result => Object.fromEntries(Object.entries(result?.skillL
 export async function issue(db, repo, user, {shareName = false} = {}) {
   return db.tx(async q => {
     await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.id]);
-    const latest = await repo.learning.latestAssessment(q, user.id);
+    const latest = await repo.learning.latestPlacement(q, user.id); // a real placement test; an admin override does not count
     const level = latest?.result?.level;
     if (!latest || !LEVELS.includes(level)) return {error: TEXT.noResult, status: 409};
     const name = shareName ? String(user.name || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
@@ -106,7 +106,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': 
 export const verifyUrl = (origin, number) => `${String(origin).replace(/\/+$/, '')}/verify/${encodeURIComponent(number)}`;
 export function qrSvg(url) {
   const {size, modules} = encodeQr(url), m = 4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 2 * m} ${size + 2 * m}" width="160" height="160" role="img" aria-label="QR"><rect width="100%" height="100%" fill="#fff"/><path d="${qrSvgPath(modules, m)}" fill="#000"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 2 * m} ${size + 2 * m}" width="160" height="160" role="img" aria-label="${esc('QR code: ' + url)}"><rect width="100%" height="100%" fill="#fff"/><path d="${qrSvgPath(modules, m)}" fill="#000"/></svg>`;
 }
 const both = (t, tag = 'p', cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''}><span lang="en" dir="ltr">${esc(t.en)}</span><br><span lang="ar" dir="rtl">${esc(t.ar)}</span></${tag}>`;
 // numbers, dates and level codes stay left to right inside the Arabic text

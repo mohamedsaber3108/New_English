@@ -22,7 +22,7 @@ export const CERTIFICATE_TEXT = deepFreeze({
   get: T('Get my certificate', 'احصل على شهادتي'),
   open: T('Open my certificate', 'افتح شهادتي'),
   shareName: T('Show my name on the certificate and its check page', 'اعرض اسمي على الشهادة وعلى صفحة التحقق منها'),
-  privacy: T('The check page shows your level and the date. Your name appears only if you choose it here.', 'تعرض صفحة التحقق مستواك والتاريخ. لا يظهر اسمك إلا إذا اخترت ذلك هنا.'),
+  privacy: T('The check page shows your level and the date. Your name appears only if you choose it here. Changing this choice gives a new number, and the old number stops working.', 'تعرض صفحة التحقق مستواك والتاريخ. لا يظهر اسمك إلا إذا اخترت ذلك هنا. تغيير هذا الاختيار يعطي رقمًا جديدًا، ويتوقف الرقم القديم عن العمل.'),
   noResult: T('Take the placement test first to get a certificate.', 'أجرِ اختبار تحديد المستوى أولًا لتحصل على شهادة.'),
   failed: T('The certificate is not available right now. Please try again.', 'الشهادة غير متاحة الآن. حاول مرة أخرى.'),
   skillNames: {

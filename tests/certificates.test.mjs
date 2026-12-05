@@ -45,9 +45,15 @@ async function dbChecks(db, tag) {
   await db.tx(q => repo.users.create(q, {id: uid, email: uid + '@example.com', name: 'Sara Ahmed', password: 'x'}));
   const user = {id: uid, name: 'Sara Ahmed'};
   ok((await C.issue(db, repo, user)).status === 409, t('no placement result: no certificate (409)'));
+  const past = new Date(Date.now() - 60000).toISOString();
+  await repo.learning.insertAssessment(db, {id: 'ov0-' + uid, userId: uid, kind: 'placement-override', answers: {}, result: {level: 'C1', skillLevels: {}}, createdAt: past});
+  ok((await C.issue(db, repo, user)).status === 409, t('only an admin level override (placement-override): no certificate (409)'));
   await repo.learning.insertAssessment(db, {id: 'as-' + uid, userId: uid, kind: 'placement', answers: {}, result: {version: 2, level: 'B1', skillLevels: {Listening: 'B1', Reading: 'B2', Grammar: 'A2', Vocabulary: 'B1', Speaking: 'X'}}, createdAt: new Date().toISOString()});
   const a = await C.issue(db, repo, user), again = await C.issue(db, repo, user);
   ok(a.certificate.level === 'B1' && a.certificate.skillLevels.Reading === 'B2' && !('Speaking' in a.certificate.skillLevels) && !a.certificate.shareName && a.certificate.displayName === null && again.existing && again.certificate.number === a.certificate.number, t('issued from the latest result; the same result and choice give the same certificate; unknown skills are dropped'));
+  await repo.learning.insertAssessment(db, {id: 'ov1-' + uid, userId: uid, kind: 'placement-override', answers: {}, result: {level: 'C2', skillLevels: {}}, createdAt: new Date(Date.now() + 60000).toISOString()});
+  const afterOverride = await C.issue(db, repo, user);
+  ok(afterOverride.existing && afterOverride.certificate.number === a.certificate.number && afterOverride.certificate.level === 'B1', t('a newer admin override row is ignored: the certificate still uses the placement result (B1, same number)'));
   const named = await C.issue(db, repo, user, {shareName: true});
   const oldView = await C.verify(db, a.certificate.number), newView = await C.verify(db, named.certificate.number);
   ok(named.certificate.number !== a.certificate.number && JSON.stringify(oldView) === '{"valid":false}' && newView.valid && newView.name === 'Sara Ahmed', t('choosing to share the name issues a new certificate; the old number then fails verify'));

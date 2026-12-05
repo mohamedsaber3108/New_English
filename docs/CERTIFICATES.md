@@ -15,6 +15,8 @@ this doc).
   (the overall level and, for a v2 result, the four skill levels). The same result and the same choice give back the
   same certificate; a newer result, or a changed name choice, issues a new number and revokes the old one ("replaced").
   No result yet: 409.
+- Only a real placement test counts (`kind = 'placement'`, `repo.learning.latestPlacement`); an admin level override
+  (`placement-override`) never makes or changes a certificate, so a learner with only an override gets 409.
 - `GET /api/customer/certificates` lists the learner's own certificates.
 - `GET /api/customer/certificates/:number/print` is the print page: the level, the skills, the date, the number, the
   QR code and the check address. The browser's **Save as PDF** makes the PDF; there is no PDF package and no paid
@@ -64,7 +66,7 @@ number fails the check; a reissue gives a new number with the same facts.
 | get | Get my certificate | احصل على شهادتي |
 | open | Open my certificate | افتح شهادتي |
 | shareName | Show my name on the certificate and its check page | اعرض اسمي على الشهادة وعلى صفحة التحقق منها |
-| privacy | The check page shows your level and the date. Your name appears only if you choose it here. | تعرض صفحة التحقق مستواك والتاريخ. لا يظهر اسمك إلا إذا اخترت ذلك هنا. |
+| privacy | The check page shows your level and the date. Your name appears only if you choose it here. Changing this choice gives a new number, and the old number stops working. | تعرض صفحة التحقق مستواك والتاريخ. لا يظهر اسمك إلا إذا اخترت ذلك هنا. تغيير هذا الاختيار يعطي رقمًا جديدًا، ويتوقف الرقم القديم عن العمل. |
 | noResult | Take the placement test first to get a certificate. | أجرِ اختبار تحديد المستوى أولًا لتحصل على شهادة. |
 | failed | The certificate is not available right now. Please try again. | الشهادة غير متاحة الآن. حاول مرة أخرى. |
 | skillNames.Listening | Listening | الاستماع |
