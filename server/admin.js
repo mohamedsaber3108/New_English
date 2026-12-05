@@ -16,6 +16,8 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
+import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
+import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor, overrideReasonFrom} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
 import {isUniqueViolation} from './db/index.js';
@@ -32,7 +34,7 @@ const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGR
 export const PERMISSIONS = {
   'dashboard.read': 'View the operations overview and integration status',
   'users.read': 'View learner accounts, subscriptions and activity summaries',
-  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified',
+  'users.write': 'Suspend/reactivate learners, revoke their sessions, mark email verified, override a placement level or change learning points (reason, step-up and audit)',
   'orders.read': 'View orders and payment status',
   'orders.write': 'Activate manual payments, record refunds, grant/revoke entitlements',
   'support.read': 'View support tickets',
@@ -53,11 +55,25 @@ export const ROLES = {
   finance: {label: 'Finance', description: 'Orders, payments, refunds and entitlements', permissions: ['dashboard.read', 'users.read', 'orders.read', 'orders.write', 'audit.read']},
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
+  // ADM-9 starter roles: narrower jobs mapped onto the same permissions (no new permission, no new ladder).
+  // Default taken, owner may change: content_editor waits for the content module (A-4); it would have nothing to open.
+  support_agent: {label: 'Support Agent', description: "Support tickets and learner lookup (plan and expiry, not orders); no leads or payments", permissions: ['dashboard.read', 'users.read', 'support.read', 'support.write']},
+  finance_viewer: {label: 'Finance Viewer', description: 'Orders, payments and the audit log, read-only; cannot activate, refund or grant', permissions: ['dashboard.read', 'orders.read', 'audit.read']},
+  security_auditor: {label: 'Security Auditor', description: 'Audit log, administrators, roles and settings, read-only', permissions: ['dashboard.read', 'audit.read', 'admins.read']},
+  ai_workflow_manager: {label: 'AI Workflow Manager', description: 'AI usage and the live-AI switch; opaque learner ids only, no learner or payment data', permissions: ['dashboard.read', 'ai.write']},
 };
 export const DENIED_MESSAGE = 'Your role does not allow this action.';
+export const NO_ROLE_MESSAGE = 'This administrator account has no valid role. Ask an owner to set one.';
 // A role is a known role only as an own key of ROLES ('constructor' or 'toString' is not a role).
 export const isRole = role => typeof role === 'string' && Object.hasOwn(ROLES, role);
 export const can = (role, perm) => isRole(role) && ROLES[role].permissions.includes(perm);
+
+// ADM-9: the permission each overview figure and each KPI needs on top of dashboard.read.
+export const OVERVIEW_NEEDS = {users: 'users.read', suspended: 'users.read', verified: 'users.read', activeEntitlements: 'users.read',
+  paidOrders: 'orders.read', pendingOrders: 'orders.read', refundedOrders: 'orders.read', revenuePaidEGP: 'orders.read', openTickets: 'support.read', newLeads: 'leads.read'};
+export const KPI_NEEDS = {signups: 'users.read', activeLearners: 'users.read', paidOrders: 'orders.read', revenueEGP: 'orders.read'};
+// Keeps only the fields the role may read. A field with no entry in needs is dropped too (closed by default).
+const allowedFields = (role, obj, needs) => Object.fromEntries(Object.entries(obj).filter(([k]) => needs[k] && can(role, needs[k])));
 
 const COOKIE = 'usam_admin';
 const sessionMs = () => Number(process.env.ADMIN_SESSION_MS || 8 * 3600 * 1000);
@@ -152,6 +168,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }
   // Creates a full session under a fresh token. Runs inside the caller's transaction.
   async function issueFullSession(q, req, admin, now) {
+    // fail closed: a stored role that is not a role (an old or a bad value) never gets a session (login and MFA)
+    if (!isRole(admin.role)) throw httpError(403, NO_ROLE_MESSAGE);
     const token = randomBytes(32).toString('hex');
     await repo.adminSessions.purge(q, now, idleMs());
     await repo.adminSessions.create(q, {id: randomUUID(), hash: sha(token), adminId: admin.id, stage: 'full', createdAt: now, lastSeen: now, expires: now + sessionMs(), device: clean(req.get('user-agent') || 'Browser', 120)});
@@ -160,7 +178,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }
   // deployment: for the console's environment bar (ADM-5). APP_ENV names the copy (e.g. staging); else NODE_ENV.
   // modules (ADM-8): the console sections that work in this router (all their routes registered) and that the role may open.
-  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: ROLES[admin.role].permissions, mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
+  const sessionPayload = admin => ({admin: publicAdmin(admin), permissions: isRole(admin.role) ? ROLES[admin.role].permissions : [], mfaEnrollmentRequired: mfaRequired() && !admin.mfa?.enabled,
     modules: workingModules(routerRoutes(router), p => can(admin.role, p)),
     deployment: {environment: String(process.env.APP_ENV || process.env.NODE_ENV || 'development').slice(0, 20), origin: siteOrigin()}});
   // Only scheme, host and port of SITE_ORIGIN (never a path, query or credentials); null when it is not a valid URL.
@@ -187,6 +205,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const d = await db();
       const found = await currentAdmin(req, d);
       if (!found) return res.status(401).json({error: 'Administrator sign-in required.'});
+      // fail closed: a session whose administrator has a stored role that is not a role can do nothing
+      if (!isRole(found.admin.role)) return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       if (mfaRequired() && !found.admin.mfa?.enabled && !allowUnenrolled) return res.status(403).json({error: 'Two-factor authentication must be enabled before using the console.', mfaEnrollmentRequired: true});
       if (perm && !can(found.admin.role, perm)) {
         await d.tx(q => audit(q, {event: 'admin_permission_denied', actor: {type: 'admin', id: found.admin.id, role: found.admin.role}, meta: {permission: perm, method: req.method, path: req.path}}));
@@ -208,6 +228,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (!admin || !valid || admin.status !== 'active') {
         await d.tx(q => audit(q, {event: 'admin_login_failed', actor: admin ? {type: 'admin', id: admin.id} : null, meta: {emailHash: sha(email).slice(0, 16), reason: !admin ? 'unknown' : !valid ? 'password' : 'disabled'}}));
         return res.status(401).json({error: 'Incorrect email or password.'});
+      }
+      // the password was right, but the stored role is not a role: no MFA challenge and no session (fail closed)
+      if (!isRole(admin.role)) {
+        await d.tx(q => audit(q, {event: 'admin_login_failed', actor: {type: 'admin', id: admin.id}, meta: {emailHash: sha(email).slice(0, 16), reason: 'unknown_role'}}));
+        return res.status(403).json({error: NO_ROLE_MESSAGE, noRole: true});
       }
       const now = Date.now();
       if (admin.mfa?.enabled) {
@@ -373,13 +398,19 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   });
 
   // ---------------- Overview ----------------
-  router.get('/admin/overview', requireAdmin('dashboard.read'), async (_req, res) => {
-    try { res.json({...await repo.overview(await db()), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
+  // ADM-9: dashboard.read opens the overview, but each figure also needs the permission of its own data. A figure the
+  // role may not read is left out (not sent as 0), and the screen hides that card.
+  router.get('/admin/overview', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({...allowedFields(req.admin.role, await repo.overview(await db()), OVERVIEW_NEEDS), integrations: integrations(), configWarnings: configFindings()}); } catch (e) { fail(res, e); }
   });
 
-  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js).
+  // ADM-10: daily KPIs with definition, period, source and last update (server/kpis.js). ADM-9: only the KPIs the
+  // role may read are returned (KPI_NEEDS).
   router.get('/admin/kpis', requireAdmin('dashboard.read'), async (req, res) => {
-    try { res.json(await kpiReport({db, repo, days: req.query.days})); } catch (e) { fail(res, e); }
+    try {
+      const r = await kpiReport({db, repo, days: req.query.days});
+      res.json({...r, kpis: r.kpis.filter(k => can(req.admin.role, KPI_NEEDS[k.id]))});
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-20 CSV export (server/exports.js): data.export plus the dataset's own read permission, a recent step-up and
@@ -547,8 +578,10 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
       const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
       if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
-      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days, topLearners: data.topLearners,
-        today, caps, nearLimitPercent: 80, perLearnerDay, nearLimit, live: {configured: aiConfigured(), ...live}});
+      // ADM-9: rows per learner (opaque ids) need users.read or ai.write; other roles get caps, totals and live state.
+      const perLearner = can(req.admin.role, 'users.read') || can(req.admin.role, 'ai.write') ? {topLearners: data.topLearners, perLearnerDay, nearLimit} : {};
+      res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days,
+        today, caps, nearLimitPercent: 80, ...perLearner, live: {configured: aiConfigured(), ...live}});
     } catch (e) { fail(res, e); }
   });
 
@@ -632,10 +665,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const e = u.entitlements?.English;
     return {id: u.id, name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt, emailVerified: !!u.emailVerified, status: u.status || 'active', subscription: e ? {plan: e.plan, expiresAt: e.expiresAt, active: e.expiresAt > now, source: e.source || 'payment'} : null, hasProfile: !!u.profile};
   };
+  // ADM-9: how a subscription was paid (payment, manual_payment, manual) is payment detail: it needs orders.read.
+  const userRowFor = (u, role) => { const r = userRow(u); if (r.subscription && !can(role, 'orders.read')) delete r.subscription.source; return r; };
   router.get('/admin/users', requireAdmin('users.read'), async (req, res) => {
     try {
       const r = await repo.users.list(await db(), {needle: needle(req), status: clean(req.query.status, 20), verified: clean(req.query.verified, 5), subscription: clean(req.query.subscription, 20), ...paging(req)});
-      res.json({...r, items: r.items.map(u => userRow(u))});
+      res.json({...r, items: r.items.map(u => userRowFor(u, req.admin.role))});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/users/:id', requireAdmin('users.read'), async (req, res) => {
@@ -645,11 +680,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const p = {...(u.profile || {}), ...await customer.learning.progress(d, u)}; // server-computed progress
       const due = (p.reviews || []).filter(c => c.due <= Date.now()).length;
       res.json({
-        user: userRow(u),
+        user: userRowFor(u, req.admin.role),
         learning: {level: p.level || null, xp: p.xp || 0, streak: p.streak || 0, sessions: (await repo.learning.history(d, u.id, {pageSize: 1})).total, reviews: (p.reviews || []).length, reviewsDue: due, lastActive: p.lastActive || null, assessedAt: p.assessedAt || null},
         recentActivity: (p.sessions || []).slice(0, 10).map(({id, title, date, xp}) => ({ref: id, title, date, xp})),
         activeSessions: await repo.sessions.countForUser(d, u.id),
-        orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt})),
+        // ADM-9: the order list needs orders.read (a support agent sees the plan and expiry above, not the orders).
+        ...can(req.admin.role, 'orders.read') && {orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}))},
         tickets: (await repo.tickets.listForUser(d, u.id)).map(({reference, subject, status, category, createdAt}) => ({reference, subject, status, category, createdAt})),
       });
     } catch (e) { fail(res, e); }
@@ -695,6 +731,47 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const reason = reasonOf(req), had = await repo.entitlements.remove(q, u.id, 'English');
     await audit(q, {event: 'entitlement_revoked', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {language: 'English', existed: had, reason}});
     return {revoked: had};
+  }, {sensitive: true}));
+
+  // FEA-5: override a learner's placement level (overall, or one skill of a v2 result). No earlier admin path set a
+  // level. The learner's latest result is copied with the new level into a new assessments row of kind
+  // 'placement-override' (no migration); the profile level and the learner model read the latest row, so they follow.
+  // A reason is required; the audit row holds who, the learner, the old and new level and the reason. The learner can
+  // read their own assessments row (history, data export), so it holds only from, to, skill, at and basedOn: never
+  // the admin or the reason.
+  router.post('/admin/users/:id/placement-level', ...userAction('users.write', async (q, u, req) => {
+    // the reason comes from a fixed list (overrideReasonFrom), with a short note only for "other"; a fresh step-up
+    // (re-entered password, as for the other sensitive actions) is required
+    const why = overrideReasonFrom(req.body);
+    if (why.error) throw Object.assign(httpError(400, why.error), {needReason: true});
+    const {reason, note = null} = why, level = clean(req.body?.level, 4), skill = req.body?.skill == null || req.body.skill === '' ? null : clean(req.body.skill, 20);
+    if (!PLACEMENT_LEVELS.includes(level)) throw httpError(400, 'Choose a level: A1, A2, B1, B2, C1 or C2.');
+    if (skill !== null && !PLACEMENT_SKILLS.includes(skill)) throw httpError(400, 'Skill must be Listening, Reading, Grammar or Vocabulary.');
+    const latest = await repo.learning.latestAssessment(q, u.id);
+    if (!latest) throw httpError(409, 'This learner has no placement result to override.');
+    if (skill && latest.result?.version !== 2) throw httpError(409, 'Per-skill levels exist only on placement v2 results.');
+    const from = skill ? latest.result.skillLevels?.[skill] ?? null : latest.result?.level ?? null;
+    // detail is emptied so the learner model does not count the same answers twice (it reads every row's detail)
+    const result = {...structuredClone(latest.result || {}), detail: []};
+    if (skill) { result.skillLevels = {...result.skillLevels, [skill]: level}; result.skills = {...result.skills, [skill]: scoreFor(level)}; } else result.level = level;
+    const at = nowIso();
+    result.override = {skill, from, to: level, at, basedOn: latest.id};
+    const row = {id: randomUUID(), userId: u.id, kind: 'placement-override', answers: {}, result, createdAt: at};
+    await repo.learning.insertAssessment(q, row);
+    await audit(q, {event: 'placement_level_overridden', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {skill, from, to: level, reason, ...(note ? {note} : {}), assessmentId: row.id, basedOn: latest.id}});
+    return {placement: {level: result.level ?? null, skillLevels: result.skillLevels ?? null, assessmentId: row.id}};
+  }, {sensitive: true}));
+
+  // FEA-11: a manual change to a learner's learning points (not money). Reason from a fixed list, a short note only
+  // with 'other', a fresh step-up, and an audit row (who, learner, delta, balance before and after, reason).
+  router.post('/admin/users/:id/points', ...userAction('users.write', async (q, u, req) => {
+    if (!pointsLedgerEnabled()) throw httpError(409, 'The points ledger is off (POINTS_LEDGER).');
+    const m = manualPointsFrom(req.body);
+    if (m.error) throw Object.assign(httpError(400, m.error), {needReason: /reason|note/i.test(m.error)});
+    const r = await adjustPoints(q, {userId: u.id, delta: m.delta, reason: m.reason, actor: req.admin.legacy ? 'legacy-token' : req.admin.id, day: learnerDay()});
+    if (r.error) throw httpError(409, r.error);
+    await audit(q, {event: 'points_adjusted', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {delta: m.delta, before: r.before, after: r.after, reason: m.reason, ...(m.note ? {note: m.note} : {}), rowId: r.id}});
+    return {points: {balance: r.after, delta: m.delta}};
   }, {sensitive: true}));
 
   // ---------------- Orders ----------------

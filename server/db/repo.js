@@ -142,6 +142,11 @@ export const aiUsage = {
       .map(r => ({userId: r.user_id, calls: Number(r.calls), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out), costMicroUsd: Number(r.cost)}));
     return {days, topLearners: top};
   },
+  // SHC-6: one learner's calls and estimated cost for one Cairo day, all routes (the adapter's budget check).
+  async dayTotal(q, {userId, day}) {
+    const r = (await q.query(`SELECT coalesce(sum(calls), 0)::bigint AS calls, coalesce(sum(est_cost_micro_usd), 0)::bigint AS cost FROM ai_usage WHERE user_id = $1 AND day = $2`, [userId, day])).rows[0];
+    return {calls: Number(r?.calls || 0), costMicroUsd: Number(r?.cost || 0)};
+  },
   // ADM-13: calls and cost per learner per Cairo day (ids only), with the learner's current English plan (null = none).
   async perLearnerDay(q, {sinceDay, now = Date.now(), limit = 200}) {
     return (await q.query(`SELECT a.user_id, a.day, sum(a.calls)::bigint AS calls, sum(a.est_cost_micro_usd)::bigint AS cost,
@@ -356,7 +361,9 @@ export const audit = {
 
 // ---------------------------------------------------------------- learning records
 const toActivity = r => r && {id: r.id, ref: r.ref, kind: r.kind, title: r.title, skill: r.skill, words: r.words || [], summary: r.summary, metrics: r.metrics || {}, xp: num(r.xp), day: r.day, createdAt: iso(r.created_at)};
-const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed)});
+// FSRS state (migration 013) is added only when the card has it, so an SM-2 card has exactly the shape it always had.
+const toCard = r => ({word: r.word, reps: num(r.reps), interval: num(r.interval_days), ease: num(r.ease), due: num(r.due), lapses: num(r.lapses), lastReviewed: num(r.last_reviewed),
+  ...(r.stability != null && r.difficulty != null ? {stability: Number(r.stability), difficulty: Number(r.difficulty), fsrsState: r.fsrs_state == null ? 2 : Number(r.fsrs_state), fsrsStep: r.fsrs_step == null ? null : Number(r.fsrs_step)} : {})});
 export const learning = {
   // Row lock on the learner: serializes one learner's learning writes (daily caps, card limits stay exact).
   async lockUser(q, userId) { await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]); },
@@ -373,6 +380,10 @@ export const learning = {
   async totalXp(q, userId) { return Number((await q.query('SELECT COALESCE(sum(xp), 0) AS n FROM learning_activities WHERE user_id = $1', [userId])).rows[0].n); },
   async activeDays(q, userId) { return (await q.query("SELECT DISTINCT day FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY day DESC LIMIT 400", [userId])).rows.map(r => r.day); },
   async lastActivityAt(q, userId) { return (await q.query("SELECT max(created_at) AS t FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy'", [userId])).rows[0].t; },
+  // FEA-10: one session of one learner (null when it is not theirs), and their sessions before it (newest first).
+  async activityById(q, userId, id) { return toActivity((await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND id = $2 AND kind <> 'legacy'", [userId, id])).rows[0]) || null; },
+  // ordered by (created_at, id), so two sessions with the same time are still one before the other
+  async activitiesBefore(q, userId, createdAt, id, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' AND (created_at, id) < ($2::timestamptz, $3) ORDER BY created_at DESC, id DESC LIMIT $4", [userId, createdAt, id, limit])).rows.map(toActivity); },
   async recentActivities(q, userId, limit) { return (await q.query("SELECT * FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY created_at DESC, id LIMIT $2", [userId, limit])).rows.map(toActivity); },
   async history(q, userId, {page: p, pageSize} = {}) {
     const pg = page(p, pageSize);
@@ -395,15 +406,38 @@ export const learning = {
   async completedRefs(q, userId) { return (await q.query("SELECT DISTINCT ref FROM learning_activities WHERE user_id = $1 AND kind <> 'legacy' ORDER BY ref", [userId])).rows.map(r => r.ref); },
   async cards(q, userId) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 ORDER BY due, word', [userId])).rows.map(toCard); },
   async dueCards(q, userId, now = Date.now()) { return (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND due <= $2 ORDER BY due, word', [userId, now])).rows.map(toCard); },
+  // FEA-9: how many cards a learner has and how many are due, without reading the cards.
+  async cardCounts(q, userId, now = Date.now()) { const r = (await q.query('SELECT count(*) AS n, count(*) FILTER (WHERE due <= $2) AS due FROM review_cards WHERE user_id = $1', [userId, now])).rows[0]; return {total: Number(r.n), due: Number(r.due)}; },
   async cardCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0].n); },
   async cardForUpdate(q, userId, word) { const r = (await q.query('SELECT * FROM review_cards WHERE user_id = $1 AND word = $2 FOR UPDATE', [userId, word])).rows[0]; return r ? toCard(r) : null; },
   // onlyIfMissing: insert a new card, never overwrite an existing one. Returns true when a row was written.
-  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false} = {}) {
-    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed'}`,
-      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+  // stability/difficulty (FSRS, migration 013): written when the card carries them; an SM-2 write (no FSRS state) keeps
+  // whatever FSRS state the row already has (it does not name those columns), so switching schedulers never drops data.
+  // A card without FSRS state is written with the original SQL, which names only the SM-2 columns: it works before
+  // migration 013 and after its down script, and never touches stability or difficulty (any FSRS state stays).
+  // clearFsrs: an SM-2 write to a row that holds FSRS state also empties the four FSRS columns, so a later FSRS review
+  // converts the current SM-2 card instead of reusing a stale stability. Only that case names the 013 columns; every
+  // other SM-2 write is the original statement, so it works before migration 013 too.
+  async upsertCard(q, userId, c, now, {onlyIfMissing = false, reviewed = false, clearFsrs = false} = {}) {
+    const fs = Number.isFinite(c.stability) && Number.isFinite(c.difficulty);
+    if (!fs) {
+      const reset = clearFsrs && !onlyIfMissing ? ', stability = NULL, difficulty = NULL, fsrs_state = NULL, fsrs_step = NULL' : '';
+      const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed' + reset}`,
+        [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now]);
+      return r.rowCount > 0;
+    }
+    // FSRS state (migration 013): only a card that has it uses the wider statement
+    const st = [1, 2, 3].includes(c.fsrsState) ? c.fsrsState : 2, sp = Number.isInteger(c.fsrsStep) && c.fsrsStep >= 0 ? c.fsrsStep : null;
+    const r = await q.query(`INSERT INTO review_cards (user_id, word, reps, interval_days, ease, due, lapses, last_reviewed, created_at, stability, difficulty, fsrs_state, fsrs_step) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, fsrs_state = EXCLUDED.fsrs_state, fsrs_step = EXCLUDED.fsrs_step'}`,
+      [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty, st, sp]);
     return r.rowCount > 0;
   },
+  // FEA-5: the newest completed placement v2 attempt (kind placement, result version 2) after `since` (ISO time).
+  async lastPlacementV2Since(q, userId, since) { const r = (await q.query("SELECT created_at FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2' AND created_at > $2 ORDER BY created_at DESC LIMIT 1", [userId, since])).rows[0]; return r ? iso(r.created_at) : null; },
+  // FEA-5: how many completed placement v2 attempts a learner has stored (all of them, not a window of rows).
+  async placementV2Count(q, userId) { return Number((await q.query("SELECT count(*) AS n FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2'", [userId])).rows[0].n); },
   async insertAssessment(q, a) { await q.query('INSERT INTO assessments (id, user_id, kind, answers, result, created_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6)', [a.id, a.userId, a.kind, J(a.answers), J(a.result), a.createdAt]); },
   async latestAssessment(q, userId) { const r = (await q.query('SELECT * FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 1', [userId])).rows[0]; return r ? {id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)} : null; },
   async assessments(q, userId) { return (await q.query('SELECT id, kind, result, created_at FROM assessments WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT 50', [userId])).rows.map(r => ({id: r.id, kind: r.kind, result: r.result, createdAt: iso(r.created_at)})); },
@@ -454,6 +488,7 @@ export const analytics = {
 export const meta = {
   async get(q, key) { return (await q.query('SELECT value FROM meta WHERE key = $1', [key])).rows[0]?.value ?? null; },
   async set(q, key, value) { await q.query('INSERT INTO meta (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, J(value)]); },
+  async remove(q, key) { await q.query('DELETE FROM meta WHERE key = $1', [key]); },
 };
 // ADM-19 win-back candidates (server/winback.js): active accounts with a verified email, whose last learning activity
 // (legacy imports left out) falls between fromDay and toDay, with learning activity on at least minDays different days
@@ -491,8 +526,13 @@ export async function lockMeta(q, key) {
 const CAIRO_DAY = col => `to_char(${col} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`;
 export async function kpiDaily(q, {sinceDay}) {
   const rows = async sql => (await q.query(sql, [sinceDay])).rows;
-  const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE ${CAIRO_DAY('created_at')} >= $1 GROUP BY 1`);
-  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at IS NOT NULL AND ${CAIRO_DAY('paid_at')} >= $1 GROUP BY 1`);
+  // The filter compares the raw column with one instant (00:00 Cairo on sinceDay), so an index on the column can be used;
+  // only the grouping converts to the Cairo day. Indexes: users.created_at -> users_created_at_idx (001);
+  // orders.paid_at -> orders_paid_at_idx (006). learning_activities.day is a text day column; its index starts with
+  // user_id (002), so this scan by day alone has no index yet.
+  const START = `($1::date::timestamp AT TIME ZONE 'Africa/Cairo')`;
+  const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE created_at >= ${START} GROUP BY 1`);
+  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at >= ${START} GROUP BY 1`);
   const active = await rows(`SELECT day, count(DISTINCT user_id)::bigint AS n FROM learning_activities WHERE kind <> 'legacy' AND day >= $1 GROUP BY day`);
   const map = (list, f = r => Number(r.n)) => Object.fromEntries(list.map(r => [r.day, f(r)]));
   return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), activeLearners: map(active)};
@@ -560,13 +600,16 @@ const curCreate = async (q, table, v) => {
 const curUpdate = async (q, table, id, patch) => {
   const map = CUR_TABLES[table], keys = Object.keys(patch), bad = keys.find(k => !Object.hasOwn(map, k)); // own keys only: 'constructor' and '__proto__' are not columns
   if (bad !== undefined) throw Error(`unknown ${table} field ${bad}`);
+  // an explicit undefined must never reach the database (content and answerKey would be wiped to {}): leave the key out to keep a column
+  const missing = keys.find(k => patch[k] === undefined);
+  if (missing !== undefined) throw Error(`${table} field ${missing} is undefined: leave the key out to leave the column alone`);
   if (!keys.length) return false;
   const sets = keys.map((k, i) => `${map[k]} = $${i + 2}${JSON_COLS.includes(map[k]) ? '::jsonb' : ''}`), vals = keys.map(k => curValue(map[k], patch[k]));
   return (await q.query(`UPDATE ${T(table)} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals])).rowCount === 1;
 };
 const curStatus = async (q, table, id, status) => {
   if (!CURRICULUM_STATUSES.includes(status)) throw Error('status must be draft or published');
-  return (await q.query(`UPDATE ${T(table)} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN now() ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
+  return (await q.query(`UPDATE ${T(table)} SET status = $2, published_at = CASE WHEN $2 = 'published' THEN COALESCE(published_at, now()) ELSE NULL END, updated_at = now() WHERE id = $1`, [id, status])).rowCount === 1;
 };
 const curRemove = async (q, table, id) => (await q.query(`DELETE FROM ${T(table)} WHERE id = $1`, [id])).rowCount === 1; // a unit or lesson that still has children is refused by the foreign key
 export const curriculum = {
@@ -609,4 +652,68 @@ export const curriculum = {
   createUnit: (q, v) => curCreate(q, 'units', v), updateUnit: (q, id, patch) => curUpdate(q, 'units', id, patch), setUnitStatus: (q, id, s) => curStatus(q, 'units', id, s), removeUnit: (q, id) => curRemove(q, 'units', id),
   createLesson: (q, v) => curCreate(q, 'lessons', v), updateLesson: (q, id, patch) => curUpdate(q, 'lessons', id, patch), setLessonStatus: (q, id, s) => curStatus(q, 'lessons', id, s), removeLesson: (q, id) => curRemove(q, 'lessons', id),
   createExercise: (q, v) => curCreate(q, 'exercises', v), updateExercise: (q, id, patch) => curUpdate(q, 'exercises', id, patch), setExerciseStatus: (q, id, s) => curStatus(q, 'exercises', id, s), removeExercise: (q, id) => curRemove(q, 'exercises', id),
+};
+
+// ---------------------------------------------------------------- wallet record ledger (migration 011, row 36)
+// A RECORD of credits, refunds and payment records, in integer piastres (EGP only). It never moves money and calls no
+// provider. APPEND-ONLY: this object has insert and reads, and deliberately no update, delete or remove function (a
+// correction is a new 'adjustment' row); the table also refuses UPDATE, DELETE and TRUNCATE in the database. The balance
+// is computed from the rows, never stored (netRecorded: a record, not a spendable balance). `reason` is free text: it must not
+// hold personal data (name, email, phone, card), because ledger rows are kept after an account is deleted. No route or screen
+// uses it yet. A route that calls insert must check a
+// permission, require a step-up and a reason, and write an audit row in the same transaction (see docs/WALLET.md).
+export const WALLET_KINDS = ['credit', 'refund', 'payment_record', 'adjustment'];
+const WALLET_MAX = 100000000000; // 1,000,000,000.00 EGP in piastres: a typo guard well inside JS safe integers
+const wBad = message => Object.assign(Error(message), {status: 400});
+const toWallet = r => r ? {seq: num(r.seq), id: r.id, userId: r.user_id, kind: r.kind, amountPiastres: num(r.amount_piastres), currency: r.currency, orderReference: r.order_reference, actor: {type: r.actor_type, id: r.actor_id}, reason: r.reason, idempotencyKey: r.idempotency_key, createdAt: iso(r.created_at)} : null;
+const WALLET_COLUMNS = 'seq, id, user_id, kind, amount_piastres, currency, order_reference, actor_type, actor_id, reason, idempotency_key, created_at';
+const WALLET_KEY_RE = /^[A-Za-z0-9_.:-]{8,100}$/;
+export const wallet = {
+  // Appends one row and returns it. Checks the same rules as the table (a bad row is refused before it reaches SQL).
+  // idempotencyKey (8 to 100 of A-Z a-z 0-9 _ . : -) is REQUIRED for credit, refund and adjustment: a retry or a double click with the
+  // same key and the same data returns the row that already exists (with replayed: true) and writes nothing; the same key with
+  // different data is refused (409). A route must not write a second audit row for a replay. A payment_record may leave the key
+  // out: it is guarded by "one per order" (a second one for the order is refused, 409).
+  async insert(q, {userId, kind, amountPiastres, orderReference = null, actor, reason, idempotencyKey = null}) {
+    if (typeof userId !== 'string' || !userId) throw wBad('userId is required.');
+    if (!WALLET_KINDS.includes(kind)) throw wBad('kind must be credit, refund, payment_record or adjustment.');
+    if (!Number.isSafeInteger(amountPiastres) || amountPiastres === 0 || Math.abs(amountPiastres) > WALLET_MAX) throw wBad('amountPiastres must be a non-zero whole number of piastres.');
+    if ((kind === 'credit' || kind === 'payment_record') && amountPiastres < 0) throw wBad(`${kind} must be positive.`);
+    if (kind === 'refund' && amountPiastres > 0) throw wBad('refund must be negative.');
+    if (orderReference !== null && (typeof orderReference !== 'string' || !orderReference)) throw wBad('orderReference must be text or null.');
+    if (kind === 'payment_record' && orderReference === null) throw wBad('A payment record must name its order (orderReference).');
+    if (!actor || !['admin', 'system'].includes(actor.type) || (actor.type === 'admin' && (typeof actor.id !== 'string' || !actor.id))) throw wBad('actor must be {type: "admin", id} or {type: "system"}.');
+    const why = typeof reason === 'string' ? reason.trim() : '';
+    if (why.length < 5 || why.length > 500) throw wBad('A reason of 5 to 500 characters is required.');
+    if (idempotencyKey !== null && (typeof idempotencyKey !== 'string' || !WALLET_KEY_RE.test(idempotencyKey))) throw wBad('idempotencyKey must be 8 to 100 characters of letters, digits and _ . : -');
+    if (idempotencyKey === null && kind !== 'payment_record') throw wBad(`A ${kind} needs an idempotencyKey (the same key makes a retry safe).`);
+    const id = randomUUID(), actorId = actor.type === 'admin' ? actor.id : null;
+    let row;
+    try {
+      // ON CONFLICT on the key: a second insert with the same key (even at the same moment, in another transaction) waits for the first, then does nothing
+      row = (await q.query(`INSERT INTO wallet_ledger (id, user_id, kind, amount_piastres, order_reference, actor_type, actor_id, reason, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (idempotency_key) DO NOTHING RETURNING ${WALLET_COLUMNS}`, [id, userId, kind, amountPiastres, orderReference, actor.type, actorId, why, idempotencyKey])).rows[0];
+    } catch (e) {
+      if (e?.code === '23505') throw Object.assign(Error('A payment record for this order already exists.'), {status: 409});
+      throw e;
+    }
+    if (row) return toWallet(row);
+    const old = toWallet((await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE idempotency_key = $1`, [idempotencyKey])).rows[0]);
+    const same = old && old.userId === userId && old.kind === kind && old.amountPiastres === amountPiastres && old.orderReference === orderReference && old.actor.type === actor.type && old.actor.id === actorId && old.reason === why;
+    if (!same) throw Object.assign(Error('This idempotencyKey was already used for a different entry.'), {status: 409});
+    return {...old, replayed: true};
+  },
+  // newest first; `limit` is capped at 200
+  async listForUser(q, userId, {limit = 50} = {}) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE user_id = $1 ORDER BY seq DESC LIMIT $2`, [userId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).rows.map(toWallet); },
+  async forOrder(q, orderReference) { return (await q.query(`SELECT ${WALLET_COLUMNS} FROM wallet_ledger WHERE order_reference = $1 ORDER BY seq`, [orderReference])).rows.map(toWallet); },
+  // The NET OF EVERYTHING RECORDED for this user, in piastres (computed each time; 0 when there are no rows). It is a
+  // statement of what was recorded, NOT an amount the learner may spend: never use it as a spend limit or an "available
+  // balance". That is why it is not called balance.
+  async netRecorded(q, userId) { return num((await q.query('SELECT COALESCE(sum(amount_piastres), 0) AS b FROM wallet_ledger WHERE user_id = $1', [userId])).rows[0].b); },
+  // the same rows grouped by kind: {credit, refund, payment_record, adjustment} in piastres (0 for a kind with no rows)
+  async totals(q, userId) {
+    const out = Object.fromEntries(WALLET_KINDS.map(k => [k, 0]));
+    for (const r of (await q.query('SELECT kind, sum(amount_piastres) AS t FROM wallet_ledger WHERE user_id = $1 GROUP BY kind', [userId])).rows) out[r.kind] = num(r.t);
+    return out;
+  },
 };

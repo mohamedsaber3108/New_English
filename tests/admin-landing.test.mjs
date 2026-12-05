@@ -8,7 +8,9 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer, PROVIDER_SECRETS} from './helpers.mjs';
 import {parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, normalize, publicView, adminView, LIMITS, HISTORY_MAX} from '../server/landing.js';
-import {pick, pickFaqs} from '../client/src/landingContent.js';
+import {pick, pickFaqs, faqList, BILLING_FAQS, billingText} from '../client/src/landingContent.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
 import {ROLES, can, PERMISSIONS} from '../server/admin.js';
 
 let failures = 0;
@@ -97,13 +99,81 @@ console.log('-- the page (client)');
   ok(pickFaqs({faqs: [{q: 'x', a: 'y'}]}, fb).items[0].join() === 'x,y' && pickFaqs({faqs: [{q: 'x', a: 'y'}]}, fb).published, 'published FAQ items replace the built-in ones');
   const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
   ok(!/dangerouslySetInnerHTML|innerHTML/.test(mk) && !/dangerouslySetInnerHTML|innerHTML/.test(al), 'neither the public page nor the console screen inserts HTML (text only)');
-  ok(/pick\(cms,'heroTitle'/.test(mk) && /pick\(cms,'heroSubtitle'/.test(mk) && /pick\(cms,'cta'/.test(mk) && /pickFaqs\(cms,faqs\)/.test(mk) && /fetch\('\/api\/landing-content'\)/.test(mk), 'the home page reads the published hero title, subtitle, button and FAQ from /api/landing-content');
+  ok(/pick\(cms,'heroTitle'/.test(mk) && /pick\(cms,'heroSubtitle'/.test(mk) && /pick\(cms,'cta'/.test(mk) && /faqList\(cms,faqs,/.test(mk) && /fetch\('\/api\/landing-content'\)/.test(mk), 'the home page reads the published hero title, subtitle, button and FAQ from /api/landing-content');
   ok(/<article key=\{i\}>/.test(mk) && !/<article key=\{q\}>/.test(mk), 'FAQ items use the index as the React key (not the question text)');
   ok(/function Pricing\(\{request,cms\}\)/.test(mk) && /<Pricing request=\{request\} cms=\{cms\}\/>/.test(mk) && !/<Faq compact\/>/.test(mk), 'the Pricing page FAQ reads the same published FAQ as the home page (cms is passed to every Faq)');
   ok(/disabled=\{act\.busy \|\| dirty\}/.test(al) && /JSON\.stringify\(form\) !== JSON\.stringify\(toForm\(draft\.content\)\)/.test(al), 'the publish button is disabled while the form differs from the saved draft');
   ok(/landing\/restore/.test(al) && /landing\/builtin/.test(al) && /reasonHint/.test(al), 'the screen has restore-previous and back-to-built-in buttons that go through the reason and password dialog');
   const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
   ok(/log\('error', 'landing content read failed', \{code: /.test(ops) && !/landing content read failed[^\n]*e\??\.message/.test(ops), 'a failed public read is logged with the error code only (no text, no message) and the page still gets {content: null}');
+}
+
+console.log('-- zero-width characters and the price check');
+{
+  const zw = ['\u200b', '\u200c', '\u2060', '\ufeff'];
+  const splitPrices = zw.flatMap(z => [`30${z}0 EGP`, `٣${z}٠٠ جنيه`, `300${z} ج.م`, `${z}450 EGP`, `EG${z}P 300`, `3000 جن${z}يه`]);
+  const missed = splitPrices.filter(s => bad(() => parseContent({heroSubtitle: s})) !== 400);
+  ok(missed.length === 0, `a price split by U+200B, U+200C, U+2060 or U+FEFF is still refused (${splitPrices.length} cases; missed: ${missed.join(' | ') || 'none'})`);
+  ok(zw.every(z => parseContent({heroTitle: `a${z}b${z}c`}).heroTitle === 'abc'), 'those four characters are removed from the saved text');
+  ok(parseContent({heroTitle: 'ا\u200eب\u200fج'}).heroTitle === 'ا\u200eب\u200fج' && parseContent({heroTitle: 'ab\u200dcd'}).heroTitle === 'ab\u200dcd', 'U+200E and U+200F are kept (and so is the joiner U+200D)');
+}
+
+console.log('-- billing wording stays');
+{
+  const builtin = [['q1', 'a1'], BILLING_FAQS[0], ['q3', 'a3'], ['q4', 'a4'], ['q5', 'a5'], ['q6', 'a6'], BILLING_FAQS[1]];
+  const one = {faqs: [{q: 'سؤال واحد', a: 'جواب واحد'}]};
+  for (const [page, compact] of [['Home', true], ['Pricing', true], ['the FAQ page', false]]) {
+    const list = faqList(one, builtin, {compact});
+    ok(list.length === 3 && list[0].q === 'سؤال واحد' && !list[0].fixed && list.slice(1).every(x => x.fixed) && list[1].q === BILLING_FAQS[0][0] && list[2].q === BILLING_FAQS[1][0], `${page}: a published list of ONE item still shows the two billing items, after it`);
+  }
+  const many = {faqs: Array.from({length: 10}, (_, i) => ({q: 'q' + i, a: 'a' + i}))};
+  const compactMany = faqList(many, builtin, {compact: true}), fullMany = faqList(many, builtin, {compact: false});
+  ok(compactMany.length === 4 && compactMany.slice(-2).every(x => x.fixed) && compactMany[0].q === 'q0' && compactMany[1].q === 'q1', 'Home and Pricing show 4 items at most, and the billing items are never the ones cut off');
+  ok(fullMany.length === 12 && fullMany.slice(-2).every(x => x.fixed), 'the full FAQ page shows every published item and then the billing items');
+  const dup = faqList({faqs: [{q: BILLING_FAQS[1][0], a: 'my own answer about paying'}, {q: 'other', a: 'x'}]}, builtin, {compact: false});
+  ok(dup.length === 3 && dup.filter(x => x.q === BILLING_FAQS[1][0]).length === 1 && dup.find(x => x.q === BILLING_FAQS[1][0]).fixed && !JSON.stringify(dup).includes('my own answer'), 'a published question that repeats a billing question is replaced by the fixed one (no second copy, no edited answer)');
+  const live = faqList(one, builtin, {compact: true, preview: false}), prev = faqList(one, builtin, {compact: true, preview: true});
+  ok(live[2].a.includes('نموذج التواصل لا يحصّل مبلغًا') && live[1].a.includes('الدفع الإلكتروني يظهر من صفحة حسابك عند تفعيل بوابة الدفع') && prev[2].a.includes('لا يتم تحصيل أي مبلغ من النموذج') && prev[1].a.includes('لا يوجد دفع إلكتروني فعّال داخل هذه المعاينة'), 'the fixed items say the form charges nothing and when online payment appears (live site and static preview wording)');
+  ok(billingText('x', false) === 'x' && billingText(BILLING_FAQS[0][1], true) === BILLING_FAQS[0][1], 'other text is never changed by the billing rewrite');
+  ok(faqList(null, builtin, {compact: true}).length === 4 && faqList(null, builtin, {compact: false}).length === 7 && faqList({faqs: []}, builtin, {compact: false}).length === 7, 'nothing published: the built-in list is shown as before (4 on Home and Pricing, all on the FAQ page)');
+  const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
+  ok((mk.match(/<Faq compact cms=\{cms\}\/>/g) || []).length >= 2 && /function Pricing\(\{request,cms\}\)/.test(mk) && /<Faq preview=\{preview\} cms=\{cms\}\/>/.test(mk) && /faqList\(cms,faqs,\{compact,preview\}\)/.test(mk) && !/\bfaqs\.slice\(/.test(mk), 'Home, Pricing and the FAQ page all build their list with faqList (so the billing items are always there)');
+  ok(/BILLING_FAQS\[0\]/.test(mk) && /BILLING_FAQS\[1\]/.test(mk) && !/لا يتم تحصيل أي مبلغ من النموذج/.test(mk), 'the built-in list takes those two items from the same fixed constants (one copy of the wording)');
+  ok(/ثابتان/.test(al) && /لا يمكن حذفهما أو تعديلهما/.test(al) && !al.includes(BILLING_FAQS[1][1]), 'the console help text says the two billing items are fixed and cannot be removed or edited, and the form does not hold them');
+}
+
+console.log('-- first save at the same time (lockMeta)');
+{
+  const src = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export async function lockMeta'), src.indexOf('export async function lockMeta') + 700);
+  ok(fn.indexOf('INSERT INTO meta') > 0 && /ON CONFLICT \(key\) DO NOTHING/.test(fn) && fn.indexOf('INSERT INTO meta') < fn.indexOf('FOR UPDATE'), 'lockMeta creates the row (INSERT ... ON CONFLICT DO NOTHING) BEFORE it runs SELECT ... FOR UPDATE, so the first save has a row to lock');
+  const db2 = await createDb({databaseUrl: process.env.DATABASE_URL || '', dataDir: 'memory://'});
+  const KEY = 'landing_race_' + Date.now(), K2 = 'winback_like_' + Date.now(), who = {id: 'a1', name: 'Ann'};
+  try {
+    ok(!(await db2.query('SELECT 1 FROM meta WHERE key = $1', [KEY])).rows.length, 'no row exists for the key before the first save');
+    const save = (text, hold = 30) => db2.tx(async q => { const before = await repo.lockMeta(q, KEY); const next = saveDraft(before, {cta: text}, who, 't'); await repo.meta.set(q, KEY, next); await sleep(hold); return next.draft.version; });
+    const two = await Promise.all([save('A'), save('B')]);
+    ok(two.slice().sort().join() === '1,2', `two first saves at the same time get versions 1 and 2, never two 1s (got ${two})`);
+    const three = await Promise.all([save('C'), save('D'), save('E')]);
+    ok(three.slice().sort().join() === '3,4,5', `three more at once get 3, 4 and 5 (got ${three})`);
+    const final = await db2.tx(q => repo.meta.get(q, KEY));
+    ok(final.counter === 5 && final.draft.version === 5, 'the stored counter ends at 5: no save was lost');
+    // lockMeta keeps its behaviour for the win-back draft: a missing key gives null (and makes the row), an existing one gives its value
+    const first = await db2.tx(q => repo.lockMeta(q, K2)), row = (await db2.query('SELECT value FROM meta WHERE key = $1', [K2])).rows[0];
+    await db2.tx(async q => { await repo.lockMeta(q, K2); await repo.meta.set(q, K2, {text: 'x', version: 1}); });
+    const again = await db2.tx(q => repo.lockMeta(q, K2));
+    ok(first === null && row && row.value === null && again.version === 1 && again.text === 'x', 'lockMeta still returns null for a new key (and makes its row) and the stored value for an existing one, as win-back needs');
+  } finally { await db2.query('DELETE FROM meta WHERE key = ANY($1)', [[KEY, K2]]).catch(() => {}); await db2.close(); }
+}
+
+console.log('-- the public route is under the global limit');
+{
+  const idx = await readFile(new URL('../server/index.js', import.meta.url), 'utf8');
+  const lim = idx.indexOf("app.use('/api',limiter.middleware({name:'api'"), ops = idx.indexOf("app.use('/api',operationsRouter(");
+  const line = idx.slice(0, lim).split('\n').length;
+  ok(lim > 0 && ops > lim, `GET /api/landing-content lives in operationsRouter, mounted after the per-IP limiter for every /api route (server/index.js line ${line}: API_RATE_LIMIT_PER_MIN, default 120 per minute)`);
+  const ops2 = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
+  ok(/router\.get\('\/landing-content'/.test(ops2) && /public, max-age=30/.test(ops2) && /no-store/.test(ops2), 'the route answers with a 30 second public cache; only the failure answer is no-store');
 }
 
 console.log('-- live server');
@@ -134,7 +204,7 @@ try {
   const publish = (who, version, reason = 'go live') => call('/admin/landing/publish', {method: 'POST', cookie: who, body: {version, reason}});
 
   const pub0 = await call('/landing-content');
-  ok(pub0.status === 200 && pub0.data.content === null && pub0.data.version === null && pub0.headers.get('cache-control') === 'no-store', 'before anything is published, visitors get {content: null} (the built-in text), with no sign-in');
+  ok(pub0.status === 200 && pub0.data.content === null && pub0.data.version === null && pub0.headers.get('cache-control') === 'public, max-age=30', 'before anything is published, visitors get {content: null} (the built-in text), with no sign-in');
   ok((await call('/admin/landing')).status === 401 && (await save(null, {cta: 'x'})).status === 401, 'no session -> 401');
   const denied = [await call('/admin/landing', {cookie: s.viewer}), await save(s.viewer, {cta: 'x'}), await save(s.finance, {cta: 'x'}), await publish(s.viewer, 1)];
   ok(denied.every(r => r.status === 403), 'viewer and finance (no content.write) get 403 on read, save and publish, even after a step-up');
@@ -209,7 +279,7 @@ try {
   const nowLive = (await call('/admin/landing', {cookie: owner})).data;
   const toBuiltin = await builtin(owner, nowLive.published.version, 'go back to the built-in text for now');
   const liveBuiltin = await call('/landing-content');
-  ok(toBuiltin.status === 200 && toBuiltin.data.published === null && toBuiltin.data.previous.version === nowLive.published.version && liveBuiltin.data.content === null && liveBuiltin.headers.get('cache-control') === 'no-store', 'back to the built-in text: visitors get {content: null} at once (no browser cache), and the live text is kept as previous');
+  ok(toBuiltin.status === 200 && toBuiltin.data.published === null && toBuiltin.data.previous.version === nowLive.published.version && liveBuiltin.data.content === null && liveBuiltin.headers.get('cache-control') === 'public, max-age=30', 'back to the built-in text: visitors get {content: null} (cached for at most 30 seconds), and the live text is kept as previous');
   const bAud = (await events('landing_reverted_to_builtin'))[0];
   ok(bAud?.meta.reason === 'go back to the built-in text for now' && bAud.meta.replaced === nowLive.published.version && bAud.actor?.role === 'owner', 'the switch to the built-in text is audited with the reason');
   ok((await builtin(owner, nowLive.published.version)).status === 404, 'back to built-in with nothing published -> 404');
