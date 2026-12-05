@@ -19,6 +19,7 @@ export const ADMIN_MODULES = [
   {id: 'learning', perm: 'users.read', routes: ['GET /admin/learning-quality']},
   {id: 'winback', perm: 'users.read', routes: ['GET /admin/winback', 'PUT /admin/winback/draft', 'POST /admin/winback/draft/approve']},
   {id: 'orders', perm: 'orders.read', routes: ['GET /admin/orders', 'POST /admin/orders/:reference/activate', 'POST /admin/orders/:reference/refund']},
+  {id: 'prices', perm: 'orders.read', routes: ['GET /admin/prices', 'POST /admin/prices']},
   {id: 'support', perm: 'support.read', routes: ['GET /admin/support', 'PATCH /admin/support/:reference']},
   {id: 'leads', perm: 'leads.read', routes: ['GET /admin/leads', 'PATCH /admin/leads/:reference']},
   {id: 'audit', perm: 'audit.read', routes: ['GET /admin/audit', 'GET /admin/audit/verify']},

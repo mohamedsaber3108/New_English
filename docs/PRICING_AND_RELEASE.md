@@ -2,13 +2,17 @@
 
 ## Offer displayed in the website
 
+The live prices are the price book (migration `008_price_book.sql`, console section الأسعار والباقات; see
+docs/ADMIN_OPERATIONS.md, "Price book"). The amounts below are the launch prices it was seeded with, kept here for the
+pricing reasoning; the site, checkout and catalog never read this table.
+
 | Package | Monthly | Annual, paid once | Language | Experience |
 | --- | ---: | ---: | --- | --- |
 | Essential | EGP 300 | EGP 3,000 | One language; English content available now | Guided path, placement estimate, scenarios, story, writing, pronunciation transcript comparison, review and progress |
 | Plus | EGP 450 | EGP 4,500 | One language; English content available now | Essential plus live text AI coach and dynamic conversation only when a server provider is configured |
 | Groups | Custom quote | Custom quote | Scope agreed in meeting | Request form captures team size and preferred Cairo time; the meeting is confirmed manually |
 
-An annual subscription saves the price of two months compared with twelve monthly payments. German, Spanish and French are interest registrations only until complete language packs are prepared. Do not sell access to their content before activation.
+At the launch prices an annual subscription saves the price of two months compared with twelve monthly payments. The site works the saving out from the book (12 x monthly - yearly, `client/src/pricing.js`): it says "N months" only for whole months, otherwise the amount saved, and nothing when there is no saving. German, Spanish and French are interest registrations only until complete language packs are prepared. Do not sell access to their content before activation.
 
 ## Pricing reasoning
 

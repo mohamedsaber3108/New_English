@@ -32,6 +32,7 @@ import {DATASETS, isDataset, buildExport} from './exports.js';
 import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
 import {LANDING_KEY, parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, contentHash, adminView as landingAdminView} from './landing.js';
 import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
+import {currentPrices, parsePriceChange} from './prices.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
@@ -50,11 +51,12 @@ export const PERMISSIONS = {
   'ai.write': 'Turn live AI off or back on for everyone (kill switch)',
   'content.write': 'Edit landing page text as a draft and publish it (reason and audit; publishing needs a step-up)',
   'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
+  'prices.write': 'Change the price book (new prices with an effective date); owner only by default',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
-  owner: {label: 'Owner', description: 'Full control, including administrator accounts', permissions: ALL},
-  admin: {label: 'Administrator', description: 'All operations except managing administrator accounts', permissions: ALL.filter(p => p !== 'admins.write')},
+  owner: {label: 'Owner', description: 'Full control, including administrator accounts and prices', permissions: ALL},
+  admin: {label: 'Administrator', description: 'All operations except managing administrator accounts and changing prices', permissions: ALL.filter(p => p !== 'admins.write' && p !== 'prices.write')},
   finance: {label: 'Finance', description: 'Orders, payments, refunds and entitlements', permissions: ['dashboard.read', 'users.read', 'orders.read', 'orders.write', 'audit.read']},
   support: {label: 'Support', description: 'Support tickets and leads; read-only accounts and orders', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'support.write', 'leads.read', 'leads.write']},
   viewer: {label: 'Viewer', description: 'Read-only access to operations data', permissions: ['dashboard.read', 'users.read', 'orders.read', 'support.read', 'leads.read']},
@@ -414,6 +416,29 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const r = await kpiReport({db, repo, days: req.query.days});
       res.json({...r, kpis: r.kpis.filter(k => can(req.admin.role, KPI_NEEDS[k.id]))});
     } catch (e) { fail(res, e); }
+  });
+
+  // ADM-14 price book (server/prices.js): the prices in force and the history. A change is a new row with an
+  // effective date; it needs prices.write (owner only by default), a recent step-up, a reason, and is audited.
+  router.get('/admin/prices', requireAdmin('orders.read'), async (_req, res) => {
+    try {
+      const d = await db(), {rows} = await currentPrices(d, repo);
+      res.json({currency: 'EGP', unit: 'minor (piastres): 30000 = EGP 300', current: rows, history: await repo.priceBook.history(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/prices', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), p = parsePriceChange(req.body);
+      const out = await (await db()).tx(async q => {
+        const before = (await currentPrices(q, repo)).rows.find(r => r.plan === p.plan && r.term === p.term && r.currency === p.currency) || null;
+        const row = {id: randomUUID(), ...p, createdBy: req.admin.id, reason};
+        await repo.priceBook.add(q, row);
+        await audit(q, {event: 'price_changed', actor: actorOf(req), target: {type: 'price', id: `${p.plan}/${p.term}/${p.currency}`},
+          meta: {reason, before: before && {amountMinor: before.amountMinor, effectiveFrom: before.effectiveFrom}, after: {amountMinor: p.amountMinor, effectiveFrom: p.effectiveFrom}}});
+        return row;
+      });
+      res.status(201).json({price: out});
+    } catch (e) { if (isUniqueViolation(e)) return res.status(409).json({error: 'A price for this plan and term already starts at that time.'}); fail(res, e); }
   });
 
   // ADM-12: learning-quality report, aggregates only, small counts hidden (server/quality.js).

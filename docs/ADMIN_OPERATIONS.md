@@ -141,7 +141,7 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 
 ## Starter roles (ADM-9)
 
-Narrower jobs on the same 15 permissions (no new permission, no ladder). Roles live in `server/admin.js` (`ROLES`);
+Narrower jobs on the existing permissions (no new permission for them, no ladder; none of them gets `prices.write`). Roles live in `server/admin.js` (`ROLES`);
 `admins.role` is plain text, so no migration. Only an owner can create an owner; the other roles are given by any
 holder of `admins.write`, as before.
 
@@ -324,6 +324,33 @@ what the role may not read (it is not sent as 0), and the screen hides that card
   applies if `009_admin_notifications.sql` is already live.
 - Table `admin_notifications` (migration `009_admin_notifications.sql`, rollback in `migrations-down/`: roll the app
   back first; the audit log keeps every acknowledge and snooze).
+
+## Price book (ADM-14, FEA-21, O19-10.3)
+
+- Prices are data: table `price_book` (migration `008_price_book.sql`, rollback in `migrations-down/`), one row per
+  plan, term and currency, in minor units (piastres: `30000` = EGP 300), with `effective_from`. The seed is the old code
+  prices: Essential EGP 300 monthly / 3000 yearly, Plus EGP 450 / 4500.
+- Checkout (`POST /api/customer/orders`) and `GET /api/customer/catalog` read the price in force now. The learner and
+  marketing screens show `catalog.prices` and hold no price numbers; a saving claim is worked out from the book
+  (`client/src/pricing.js`). The fixed billing answers of the landing FAQ (`BILLING_FAQS`, `client/src/landingContent.js`)
+  state no amount either. If the book cannot be read, the catalog still answers 200 with `prices: null`,
+  `pricesAvailable: false` (access rules unchanged, nobody is signed out) and the screens say "السعر غير متاح الآن"
+  with a contact link and no pay button; only order creation answers 503. A plan or term with no row answers 503.
+- Plan and term from the request are checked against the lists (`PLANS`, `TERMS`) before any lookup (400 otherwise).
+- The learner confirms the amount shown; the order sends it as `expectedAmount`, and if the price changed in between the
+  server answers 409 with the current price and creates nothing. Paymob and the webhook use `order.amount`.
+- An order copies its amount when it is created, so a price change never alters an existing order (or its payment
+  check).
+- The section **الأسعار والباقات** (`GET /api/admin/prices`, `orders.read`) shows the prices in force and the
+  history. A change (`POST /api/admin/prices`) is a new row, never an edit. It needs `prices.write` (owner only by
+  default; the administrator role does not get it), a recent password re-entry, a reason, and it is audited as
+  `price_changed` with before and after. It may start now or later; it cannot start in the past. Whole pounds only for
+  now, because `orders.amount` is whole EGP.
+- Online payment stays off: the price book does not change `checkoutAvailable` (Paymob keys and an https
+  `SITE_ORIGIN` are still needed).
+- Rollback: roll the app back first, then run the down file by hand. Price changes made after 008 go with the table.
+  A rolled-back app charges the prices written in its code (EGP 300/450 monthly, 3000/4500 yearly), not the book;
+  existing orders keep their amount either way.
 
 ## Learning quality (ADM-12)
 

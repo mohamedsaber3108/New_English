@@ -10,7 +10,7 @@ export const pickFaqs = (cms, fallback) => {
 // payment appears. They are FIXED items: a published FAQ list cannot remove or edit them (they are not in the console form);
 // they are shown after the published items, on Home and on Pricing alike. Their text is the built-in text.
 export const BILLING_FAQS = [
-  ['هل فيه نسخة مجانية؟', 'يمكنك استكشاف المعاينة والدرس التوضيحي. الاشتراك في مسار التعلّم المدفوع يبدأ من ٣٠٠ جنيه شهريًا للغة واحدة. لا يوجد دفع إلكتروني فعّال داخل هذه المعاينة.'],
+  ['هل فيه نسخة مجانية؟', 'يمكنك استكشاف المعاينة والدرس التوضيحي. الأسعار الحالية في صفحة الباقات. لا يوجد دفع إلكتروني فعّال داخل هذه المعاينة.'],
   ['كيف أسجل أو أدفع؟', 'في هذه النسخة يمكنك طلب الاشتراك أو اجتماع من نموذج التواصل. يراجع الفريق الطلب ويتواصل لتأكيد التفاصيل. لا يتم تحصيل أي مبلغ من النموذج.'],
 ];
 // On the live site (not the static preview) the "preview" sentences say where online payment appears.

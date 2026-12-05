@@ -15,7 +15,8 @@ const STARTER = {
   security_auditor: ['dashboard.read', 'audit.read', 'admins.read'],
   ai_workflow_manager: ['dashboard.read', 'ai.write'],
 };
-ok(Object.keys(PERMISSIONS).length === 15, 'no new permission: still the same 15 as main (main added ai.write, content.write and data.export)');
+// 15 from main plus prices.write (ADM-14 price book, this PR; owner only, no starter role gets it)
+ok(Object.keys(PERMISSIONS).length === 16 && 'prices.write' in PERMISSIONS && Object.keys(STARTER).every(r => !can(r, 'prices.write')), 'permissions: the 15 of main plus prices.write (owner only); no starter role can change prices');
 ok(Object.entries(STARTER).every(([r, p]) => JSON.stringify(ROLES[r]?.permissions) === JSON.stringify(p)), 'the four starter roles have exactly their mapped permissions');
 ok(!('content_editor' in ROLES), 'content_editor is held back until the content module (A-4) exists (default taken, owner may change)');
 ok(Object.values(ROLES).every(r => r.permissions.every(p => p in PERMISSIONS)), 'every role uses only existing permissions');

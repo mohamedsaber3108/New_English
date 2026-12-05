@@ -145,6 +145,9 @@ try {
   const serveDir = async dir => {
     const s = createServer(async (req, res) => {
       const path = req.url.split('?')[0];
+      // the catalog answers as an open-access server does: a failed catalog keeps access enforcement on (fail closed,
+      // client/src/main.jsx), which would show the sign-in card instead of the Pronunciation page
+      if (path === '/api/customer/catalog') { res.writeHead(200, {'Content-Type': 'application/json'}); res.end(JSON.stringify({accessEnforced: false, checkoutAvailable: false, prices: null, pricesAvailable: false})); return; }
       if (path.startsWith('/api/')) { res.writeHead(404, {'Content-Type': 'application/json'}); res.end('{}'); return; }
       const file = safeFile(dir, path);
       if (!file) { res.writeHead(404); res.end(); return; }

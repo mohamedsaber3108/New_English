@@ -35,12 +35,12 @@ ok(ADMIN_MODULES.every(m => m.routes.every(r => { const p = TABLE[r]; return p =
 // what the console shows
 const roleMods = role => workingModules(live, p => can(role, p));
 ok(roleMods('owner').length === ADMIN_MODULES.length, `owner: all ${ADMIN_MODULES.length} modules work and are shown`);
-ok(same(roleMods('viewer'), ['overview', 'users', 'learning', 'winback', 'orders', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
-ok(same(roleMods('finance'), ['overview', 'users', 'learning', 'winback', 'orders', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
+ok(same(roleMods('viewer'), ['overview', 'users', 'learning', 'winback', 'orders', 'prices', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
+ok(same(roleMods('finance'), ['overview', 'users', 'learning', 'winback', 'orders', 'prices', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
 // ADM-9 starter roles
 // (inbox and winback come from main: inbox for every dashboard.read role, winback for users.read)
 ok(same(roleMods('support_agent'), ['overview', 'users', 'learning', 'winback', 'support', 'ai', 'inbox']), `support_agent: ${roleMods('support_agent').join(', ')}`);
-ok(same(roleMods('finance_viewer'), ['overview', 'orders', 'audit', 'ai', 'inbox']), `finance_viewer: ${roleMods('finance_viewer').join(', ')}`);
+ok(same(roleMods('finance_viewer'), ['overview', 'orders', 'prices', 'audit', 'ai', 'inbox']), `finance_viewer: ${roleMods('finance_viewer').join(', ')}`);
 ok(same(roleMods('security_auditor'), ['overview', 'audit', 'ai', 'inbox', 'admins', 'settings']), `security_auditor: ${roleMods('security_auditor').join(', ')}`);
 ok(same(roleMods('ai_workflow_manager'), ['overview', 'ai', 'inbox']), `ai_workflow_manager: ${roleMods('ai_workflow_manager').join(', ')}`);
 ok(!workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).includes('overview') && workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).length === ADMIN_MODULES.length - 1, 'a module with a missing route does not work and is not shown; the others stay');

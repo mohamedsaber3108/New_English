@@ -2,7 +2,7 @@
 // Individual administrator sign-in, role-aware navigation, and operational screens backed by /api/admin.
 // Every action calls the real API; the server enforces permissions — the UI only hides what a role cannot do.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Activity, BadgeCheck, ClipboardList, FileClock, GraduationCap, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
+import {Activity, BadgeCheck, Banknote, ClipboardList, FileClock, GraduationCap, Inbox, KeyRound, LayoutDashboard, LifeBuoy, LogOut, RefreshCw, Search, ShieldCheck, ShoppingCart, UserCog, Users} from 'lucide-react';
 import './admin.css';
 import {clearSwCaches} from './swCache.js';
 import {engineState} from './engineState.js';
@@ -49,7 +49,7 @@ const CATEGORY = {account: 'الحساب', payment: 'الدفع', learning: 'ا�
 const KIND = {subscription: 'اشتراك', meeting: 'اجتماع', language: 'لغة', question: 'سؤال'};
 
 // id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
-const TAB_ICONS = {overview: LayoutDashboard, users: Users, learning: GraduationCap, winback: WinbackIcon, orders: ShoppingCart, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
+const TAB_ICONS = {overview: LayoutDashboard, users: Users, learning: GraduationCap, winback: WinbackIcon, orders: ShoppingCart, prices: Banknote, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck};
 const TABS = ADMIN_TABS.map(t => ({...t, icon: TAB_ICONS[t.id]}));
 const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آخر قبل التنفيذ (قسم طلبات الموافقة).';
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
@@ -461,6 +461,51 @@ const VALUE_AR = {
 };
 const flagText = (key, v) => VALUE_AR[key]?.[String(v)] || (v === true ? 'مفعّل' : v === false ? 'غير مفعّل' : String(v));
 const RISK_LABEL = {good: 'آمن', warn: 'يستحق المراجعة', bad: 'غير آمن للإنتاج'};
+// ---------------------------------------------------------------- price book (ADM-14)
+// GET /api/admin/prices: prices in force and the history. A change is a new price with an effective date
+// (prices.write, owner only by default; password re-entry and a reason). Orders keep the price they were made with.
+const PLAN_AR = {essential: 'أساسي', plus: 'بلاس'}, TERM_AR = {monthly: 'شهري', yearly: 'سنوي'};
+const egp = minor => (minor / 100).toLocaleString('en-US') + ' EGP';
+function PricesScreen({perms, onAuthLost}) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const [form, setForm] = useState({plan: 'essential', term: 'monthly', pounds: '', effectiveFrom: ''});
+  const act = useAction(onAuthLost);
+  const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('prices')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  const canWrite = perms.includes('prices.write');
+  const save = async e => {
+    e.preventDefault();
+    const body = {plan: form.plan, term: form.term, currency: 'EGP', amountMinor: Math.round(Number(form.pounds) * 100), ...(form.effectiveFrom && {effectiveFrom: new Date(form.effectiveFrom).toISOString()})};
+    const r = await act.run(() => adminApi('prices', {method: 'POST', body, reasonHint: 'اذكر سبب تغيير السعر. الطلبات السابقة تحتفظ بسعرها.'}), 'تم حفظ السعر الجديد. الطلبات السابقة لم تتغير.');
+    if (r) { setForm(f => ({...f, pounds: '', effectiveFrom: ''})); load(); }
+  };
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  return <div className="ad-stack">
+    <div className="x-card"><h2><Banknote size={20} aria-hidden="true"/> الأسعار الحالية</h2>
+      <p>الأسعار تُقرأ من دفتر الأسعار عند إنشاء كل طلب. الطلب يحتفظ بالسعر الذي أُنشئ به، فتغيير السعر لا يغير أي طلب سابق. الدفع الإلكتروني لا يتغير من هنا.</p>
+      <Table rowKey={r => r.id} rows={d.current} columns={[
+        {key: 'plan', label: 'الباقة', render: r => PLAN_AR[r.plan] || r.plan}, {key: 'term', label: 'المدة', render: r => TERM_AR[r.term] || r.term},
+        {key: 'amount', label: 'السعر', ltr: true, render: r => egp(r.amountMinor)}, {key: 'from', label: 'سارٍ منذ', render: r => fmtDate(r.effectiveFrom)}]}/>
+    </div>
+    {canWrite ? <form className="x-card ad-form" onSubmit={save}><h2>سعر جديد</h2>
+      <div className="ad-row">
+        <label className="ad-filter"><span>الباقة</span><select value={form.plan} onChange={e => setForm({...form, plan: e.target.value})}><option value="essential">أساسي</option><option value="plus">بلاس</option></select></label>
+        <label className="ad-filter"><span>المدة</span><select value={form.term} onChange={e => setForm({...form, term: e.target.value})}><option value="monthly">شهري</option><option value="yearly">سنوي</option></select></label>
+        <label className="ad-filter"><span>السعر (جنيه، رقم صحيح)</span><input type="number" min="1" step="1" required value={form.pounds} onChange={e => setForm({...form, pounds: e.target.value})}/></label>
+        <label className="ad-filter"><span>يسري من (اتركه فارغًا للآن)</span><input type="datetime-local" value={form.effectiveFrom} onChange={e => setForm({...form, effectiveFrom: e.target.value})}/></label>
+      </div>
+      <button type="submit" className="ad-btn primary" disabled={act.busy || !form.pounds}>حفظ السعر</button>
+      <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
+    </form> : <p><small>تغيير الأسعار يحتاج صلاحية <bdi lang="en" dir="ltr">prices.write</bdi> (للمالك فقط افتراضيًا).</small></p>}
+    <div className="x-card"><h2>سجل الأسعار</h2>
+      <Table rowKey={r => r.id} rows={d.history} columns={[
+        {key: 'plan', label: 'الباقة', render: r => `${PLAN_AR[r.plan] || r.plan} · ${TERM_AR[r.term] || r.term}`}, {key: 'amount', label: 'السعر', ltr: true, render: r => egp(r.amountMinor)},
+        {key: 'from', label: 'يسري من', render: r => fmtDate(r.effectiveFrom)}, {key: 'reason', label: 'السبب', render: r => <bdi>{r.reason}</bdi>}]}/>
+    </div>
+  </div>;
+}
+
 // ---------------------------------------------------------------- learning quality (ADM-12)
 // GET /api/admin/learning-quality: aggregates only. A hidden small count (1-4 learners) is shown as "<5", never as a
 // number; a failed load shows the error with a retry, never zeros.
@@ -826,6 +871,7 @@ export default function AdminConsole() {
       : current === 'learning' ? <LearningQualityScreen {...props}/>
       : current === 'winback' ? <WinbackScreen {...props}/>
       : current === 'orders' ? <OrdersScreen {...props}/>
+      : current === 'prices' ? <PricesScreen {...props}/>
       : current === 'support' ? <SupportScreen {...props}/>
       : current === 'leads' ? <LeadsScreen {...props}/>
       : current === 'audit' ? <AuditScreen {...props}/>

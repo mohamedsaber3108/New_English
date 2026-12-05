@@ -8,6 +8,7 @@ export const ADMIN_TABS = [
   {id: 'learning', label: 'جودة التعلّم', perm: 'users.read'},
   {id: 'winback', label: 'استعادة المتعلمين', perm: 'users.read'},
   {id: 'orders', label: 'الطلبات والاشتراكات', perm: 'orders.read'},
+  {id: 'prices', label: 'الأسعار والباقات', perm: 'orders.read'},
   {id: 'support', label: 'الدعم', perm: 'support.read'},
   {id: 'leads', label: 'طلبات التواصل', perm: 'leads.read'},
   {id: 'audit', label: 'سجل التدقيق', perm: 'audit.read'},
