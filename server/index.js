@@ -13,6 +13,7 @@ import {adminRouter,readBackupStatus} from './admin.js';
 import {createEngineRegistry,registerCoreEngines} from './engines/index.js';
 import {operationsRouter,requireAnalyticsConsent} from './operations.js';
 import {summary as pointsSummary,pointsLedgerEnabled} from './points.js';
+import {certificatesEnabled,verify as verifyCertificate,verifyPage as certificateVerifyPage} from './certificates.js';
 import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,RATE_LIMIT as PLACEMENT_RATE,limitFrom,INSTRUCTIONS as PLACEMENT_TEXT,fill as fillText} from './placement.js';
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
@@ -69,7 +70,7 @@ const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled(
   ?{error:'المدرب المباشر متاح في باقة بلس. افتح صفحة حسابك لتغيير الباقة.',errorEn:'The live coach is part of the Plus plan. Open your account page to change your plan.'}
   :{error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.',errorEn:'Your English subscription is not active. Open your account page to choose a plan.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
-app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),scenarioEngine:scenarioEngineEnabled(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
+app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),scenarioEngine:scenarioEngineEnabled(),certificates:certificatesEnabled(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
 // (the limiter falls back to per-instance memory limits so the service stays available and limited).
@@ -113,6 +114,18 @@ async function storePlacement(req,answers,result){
 // RETAKE_DAYS (429 with retryAt, nothing stored). docs/PLACEMENT_V2.md.
 // FEA-11: the learner's own points (balance, today's counts and caps, recent rows without admin or reason), only with
 // POINTS_LEDGER=true (404 for everyone otherwise). Read-only. docs/POINTS.md.
+// FEA-15: the public certificate check, only with CERTIFICATES=true (404 otherwise). It shows only what the holder
+// chose to share; an unknown, revoked or replaced number is "not valid". Rate limited per address (own prefix),
+// no-store, not indexed. docs/CERTIFICATES.md.
+const verifyGate=async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');
+  if(!certificatesEnabled()){res.status(404).json({error:'Not found.'});return false}
+  const rl=await limiter.consume(`verify:${req.ip||'local'}`,Number(process.env.VERIFY_RATE_LIMIT)>0?Math.floor(Number(process.env.VERIFY_RATE_LIMIT)):60,10*60*1000);
+  if(!rl.allowed){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((rl.retryAfterMs||1000)/1000))));res.status(429).json({error:'Too many requests. Please wait a few minutes and try again.',errorAr:'طلبات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى.'});return false}
+  return true;
+};
+app.get('/api/verify/:number',async(req,res)=>{if(!await verifyGate(req,res))return;try{res.json(await verifyCertificate(await customer.db(),req.params.number))}catch(e){log('warn','verify failed',{error:e.message});res.status(503).json({error:'Not available right now.'})}});
+app.get('/verify/:number',async(req,res)=>{if(!await verifyGate(req,res))return;try{res.type('html').send(certificateVerifyPage(await verifyCertificate(await customer.db(),req.params.number)))}catch(e){log('warn','verify failed',{error:e.message});res.status(503).type('text').send('Not available right now.')}});
 app.get('/api/customer/learning/points',async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(!pointsLedgerEnabled())return res.status(404).json({error:'Not found.'});

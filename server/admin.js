@@ -17,6 +17,7 @@ import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto'
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
 import {learnerDay} from './learning.js';
 import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
+import {certificatesEnabled, cleanNumber as cleanCertificateNumber, reasonFrom as certificateReasonFrom, revoke as revokeCertificate, reissue as reissueCertificate} from './certificates.js';
 import {LEVELS as PLACEMENT_LEVELS, SKILLS as PLACEMENT_SKILLS, scoreFor, overrideReasonFrom} from './placement.js';
 import {dailyCap, nearLimitAt} from './aiusage.js';
 import {newSecret, verifyTotp, otpauthUri, sealSecret, openSecret, base32Encode} from './totp.js';
@@ -780,6 +781,27 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     await audit(q, {event: 'points_adjusted', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {delta: m.delta, before: r.before, after: r.after, reason: m.reason, ...(m.note ? {note: m.note} : {}), rowId: r.id}});
     return {points: {balance: r.after, delta: m.delta}};
   }, {sensitive: true}));
+
+  // FEA-15: revoke or reissue a learner's certificate (users.write, a fresh step-up, a reason from a fixed list with a
+  // note only for "other", and an audit row). A revoked number fails verify; a reissue gives a new number.
+  const certificateAction = (event, fn) => [requireAdmin('users.write'), stepUp, async (req, res) => {
+    try {
+      if (!certificatesEnabled()) throw httpError(409, 'Certificates are off (CERTIFICATES).');
+      const number = cleanCertificateNumber(req.params.number);
+      if (!number) throw httpError(404, 'Certificate not found.');
+      const why = certificateReasonFrom(req.body);
+      if (why.error) throw Object.assign(httpError(400, why.error), {needReason: true});
+      const out = await (await db()).tx(async q => {
+        const r = await fn(q, number, why.note ? `${why.reason}: ${why.note}` : why.reason);
+        if (r.error) throw httpError(r.status, r.error);
+        await audit(q, {event, actor: actorOf(req), target: {type: 'user', id: r.certificate.userId}, meta: {number, reason: why.reason, ...(why.note ? {note: why.note} : {}), ...(r.old ? {newNumber: r.certificate.number} : {})}});
+        return {certificate: {number: r.certificate.number, status: r.certificate.status, level: r.certificate.level}, ...(r.old ? {revoked: r.old.number} : {})};
+      });
+      res.json(out);
+    } catch (e) { fail(res, e); }
+  }];
+  router.post('/admin/certificates/:number/revoke', ...certificateAction('certificate_revoked', revokeCertificate));
+  router.post('/admin/certificates/:number/reissue', ...certificateAction('certificate_reissued', reissueCertificate));
 
   // ---------------- Orders ----------------
   router.get('/admin/orders', requireAdmin('orders.read'), async (req, res) => {
