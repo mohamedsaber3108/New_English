@@ -68,7 +68,7 @@ curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/api/customer/learning/points
 curl -s -o /dev/null -w '%{http_code}\n' -X POST PUBLIC_URL/api/events
 curl -s -o /dev/null -w '%{http_code}\n' PUBLIC_URL/verify/USL-0000-0000-0000-0000
 ```
-Expect, in order: `200`, `200`, `{"ready":true,"revision":"c378982..."}`, `404`, `404`, `404`, `403` (no consent), `404` (certificate page, flag off; from DEPLOY_NOW_c378982.md section 4). The 404s mean the flags are off, as intended.
+Expect, in order: `200`, `200`, `{"ready":true,"revision":"c378982..."}`, `404`, `404`, `404`, `403` (no consent), `200` with the app page (main has no certificate route, so the single-page app serves its index; chat-3 saw 200 on the server on 12-04; the sheet line saying 404 was wrong). The 404s mean the flags are off, as intended.
 
 Not checked yet (do these by hand): admin sign-in with MFA (14 sections), a learner review grade, CSV export asks for step-up, win-back sends nothing.
 
