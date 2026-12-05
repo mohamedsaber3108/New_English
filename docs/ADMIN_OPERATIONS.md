@@ -49,6 +49,11 @@ The shared token is disabled by default. If staff still depend on it while accou
 Guards: nobody can change their own role or status; the last active owner cannot be removed; disabling an admin or
 changing their role ends their sessions immediately.
 
+A role is valid only when it is one of the roles in `server/admin.js` (`isRole`, an own key of `ROLES`). An account
+whose stored role is anything else (an old role name, or a value such as `constructor`) fails closed: the right
+password gets 403 "no valid role" with no session (audited as `admin_login_failed`, reason `unknown_role`), and an
+existing session gets 403 on every route. An owner fixes it by giving the account a valid role.
+
 ## 4. Common procedures
 
 - **Manual payment (bank transfer, cash):** reconcile the amount in the bank/merchant records first. Orders →
@@ -128,13 +133,45 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
 - Losing `ADMIN_MFA_KEY` makes enrolled secrets unreadable: every MFA admin would need a reset by an owner — and if
   all owners are enrolled, use `npm run admin:create` to create a recovery owner. Back the key up separately.
 
+## Starter roles (ADM-9)
+
+Narrower jobs on the same 15 permissions (no new permission, no ladder). Roles live in `server/admin.js` (`ROLES`);
+`admins.role` is plain text, so no migration. Only an owner can create an owner; the other roles are given by any
+holder of `admins.write`, as before.
+
+| Role | Arabic | Permissions | Can it touch payments? |
+|---|---|---|---|
+| `support_agent` | موظف دعم | `dashboard.read`, `users.read`, `support.read`, `support.write` | no: a learner's page shows the plan and expiry, not the orders |
+| `finance_viewer` | مالية (عرض فقط) | `dashboard.read`, `orders.read`, `audit.read` | reads orders; cannot activate, refund or grant |
+| `security_auditor` | مدقق أمني | `dashboard.read`, `audit.read`, `admins.read` | no |
+| `ai_workflow_manager` | مدير الذكاء الاصطناعي | `dashboard.read`, `ai.write` | no; sees AI rows per learner by opaque id only |
+
+Default taken, owner may change: `content_editor` is not shipped yet. It would have nothing to open until the content
+module (A-4) exists, so it comes with A-4.
+
+`dashboard.read` opens the overview, but each figure also needs the permission of its own data. The server leaves out
+what the role may not read (it is not sent as 0), and the screen hides that card.
+
+| Route | Field | Also needs |
+|---|---|---|
+| `/admin/overview` | `users`, `suspended`, `verified`, `activeEntitlements` | `users.read` |
+| `/admin/overview` | `paidOrders`, `pendingOrders`, `refundedOrders`, `revenuePaidEGP` | `orders.read` |
+| `/admin/overview` | `openTickets` / `newLeads` | `support.read` / `leads.read` |
+| `/admin/kpis` | `signups`, `activeLearners` / `paidOrders`, `revenueEGP` | `users.read` / `orders.read`; the card hides when none remain |
+| `/admin/ai-usage` | `perLearnerDay`, `nearLimit`, `topLearners` | `users.read` or `ai.write`; others get caps, totals per day and the live state |
+| `/admin/users/:id` | `orders` | `orders.read` |
+| `/admin/users`, `/admin/users/:id` | `subscription.source` (how it was paid) | `orders.read` |
+
 ## Module registry (ADM-8)
 
 - `server/modules.js` lists each console section, the permission that opens it and every admin route its screen
   uses. A section is shown only when all of its routes are registered and the role may open it (the admin session
   carries the list as `modules`).
 - `tests/admin-modules.test.mjs` fails when the registry, the router and the route-permission table
-  (`tests/route-permissions.test.mjs`) do not name the same routes. A new admin route needs an entry in both.
+  (`tests/route-table.mjs`, also used by `tests/route-permissions.test.mjs`) do not name the same routes. A new admin
+  route needs an entry in both.
+- A section with a missing route stays hidden. In production (`NODE_ENV=production`) the server also logs one
+  warning per section, `admin module hidden: route not registered`, with the section id and the missing routes.
 
 ## CSV export (ADM-20)
 
@@ -291,6 +328,11 @@ The admin cookie is HttpOnly, SameSite=Strict and scoped to `/api/admin`.
   `learning_activities` rows, so earlier days can go down afterwards.
 - They are not a finance ledger. For money, use the payment provider's records and the audit log
   (`order_manually_activated`, `order_refund_recorded`).
+- Small learner counts are hidden: a day with 1 to 4 new or active learners shows "<5" (the API sends `value: null,
+  suppressed: true`), and the period total is hidden too while any day is hidden. Order and revenue figures are not
+  hidden.
+- The queries filter on the raw timestamps from 00:00 Cairo time, so `users_created_at_idx` (001) and
+  `orders_paid_at_idx` (migration 006, down file `server/db/migrations-down/006_kpi_indexes.down.sql`) can be used.
 
 ## Settings and feature flags (ADM-7)
 

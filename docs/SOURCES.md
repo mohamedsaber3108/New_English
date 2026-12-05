@@ -52,7 +52,7 @@ the owner records an approval its note must say "owner approval pending". The te
 | staff-content | content entered in the console (curriculum, landing CMS) | unconfirmed | A (intent, unconfirmed) | in use | unconfirmed |
 | ai-replies | AI coach and live scene replies (OpenAI) | unconfirmed | C | runtime | unconfirmed |
 | browser-speech | browser speech voices | unconfirmed | C | runtime | unconfirmed |
-| wordnet | WordNet (PRS row 55) | unconfirmed | C | planned | unconfirmed |
+| wordnet | WordNet 3.0 (PRS row 55) | WordNet 3.0 licence, notice in licenses/wordnet.txt | C | planned (owner approval pending; no WordNet data shipped) | https://wordnetcode.princeton.edu/3.0/LICENSE (2026-12-04) |
 
 Credit for `fsrs-6`: "FSRS algorithm by Open Spaced Repetition (MIT licence)",
 https://github.com/open-spaced-repetition/py-fsrs/blob/main/LICENSE. The about page shows it once the scheduler is in
@@ -72,7 +72,7 @@ finding.
 - staff-content: depends on what staff enter. A per-row source link for console content is not built yet (see below).
 - ai-replies: tier C, runtime, owner approval pending. The provider terms are not in the repo. Shown to one learner, not stored. Saving AI output as lesson content needs an approved tier C row first.
 - browser-speech: tier C, runtime, owner approval pending. Set by the learner's browser and operating system.
-- wordnet: planned for row 55, which must keep its licence notice.
+- wordnet: licence confirmed (WordNet 3.0, notice kept in licenses/wordnet.txt and stored with the word entries); its data is not used yet (owner approval pending), so the synonym field is empty. The name of Princeton University or Princeton may not be used in advertising or publicity.
 
 ## What the test checks
 

@@ -25,9 +25,21 @@ const PRECACHED = ['/offline.html', '/offline.js', '/manifest.webmanifest', '/br
 let server, browser;
 try {
   const port = await freePort();
-  server = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
   const o = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
+  // "Offline" is real: the server is stopped, then started again on the same port (same origin, same data file).
+  // Playwright's context.setOffline() only blocked the first navigation the service worker handled, so it is not used.
+  const boot = async () => {
+    server = spawn(process.execPath, ['server/index.js'], {env: {...env, PORT: String(port)}, stdio: ['ignore', 'ignore', 'pipe', 'ipc']});
+    // Our own process must be the one answering: stop waiting if it exited (e.g. the port was taken), and require it to be
+    // alive after the health check, so another process on the reused port cannot make the check pass.
+    for (let i = 0; i < 300; i++) {
+      if (server.exitCode !== null || server.signalCode) return false;
+      try { if ((await fetch(o + '/api/health')).ok) return server.exitCode === null && !server.signalCode; } catch {}
+      await sleep(100);
+    }
+    return false;
+  };
+  ok(await boot(), 'server started');
 
   // register the learner through the API and hand the session cookie to the browser
   const NAME = 'Sally Swlearner', email = `sw-${RUN}@example.com`;
@@ -66,31 +78,39 @@ try {
   ok(after.every(p => PRECACHED.includes(p)), `after sign-out only install-time files remain cached (${after.join(', ') || 'none'})`);
   ok(after.includes('/offline.html'), 'the offline page is still cached after sign-out');
 
-  // offline: private routes show the bilingual offline page and nothing private
-  await ctx.setOffline(true);
+  // offline (server stopped): private routes show the bilingual offline page and nothing private
+  await stopServer(server); server = null;
+  let down = false; try { await fetch(o + '/api/health'); } catch { down = true; }
+  ok(down, 'the server is really down (a direct request fails)');
   for (const path of ['/account', '/admin', '/customer/orders']) {
-    await page.goto(o + path, {waitUntil: 'domcontentloaded'});
+    try { await page.goto(o + path, {waitUntil: 'domcontentloaded'}); } catch (e) { console.error(`  (navigation to ${path}: ${e.message.split('\n')[0]})`); }
     const text = await page.locator('body').innerText();
     ok(text.includes('لا يوجد اتصال') && text.includes('You are offline'), `offline ${path}: the Arabic and English offline page is shown`);
     ok(!text.includes(NAME) && !text.includes(email), `offline ${path}: no private content is shown`);
   }
   // the offline page has one retry button per language, each with its own lang
-  ok(await page.locator('section[lang="ar"][dir="rtl"] button#retry-ar[lang="ar"]').count() === 1 && /[\u0600-\u06FF]/.test(await page.locator('#retry-ar').innerText()), 'offline page: Arabic retry button inside the Arabic section, lang="ar", Arabic label');
-  ok(await page.locator('section[lang="en"][dir="ltr"] button#retry-en[lang="en"]').count() === 1 && /^[A-Za-z ]+$/.test((await page.locator('#retry-en').innerText()).trim()), 'offline page: English retry button inside the English section, lang="en", English label');
+  ok(await page.locator('section[lang="ar"][dir="rtl"] button#retry-ar[lang="ar"]').count() === 1 && /[\u0600-\u06FF]/.test(await page.locator('#retry-ar').innerText({timeout: 3000}).catch(() => '')), 'offline page: Arabic retry button inside the Arabic section, lang="ar", Arabic label');
+  ok(await page.locator('section[lang="en"][dir="ltr"] button#retry-en[lang="en"]').count() === 1 && /^[A-Za-z ]+$/.test((await page.locator('#retry-en').innerText({timeout: 3000}).catch(() => '')).trim()), 'offline page: English retry button inside the English section, lang="en", English label');
   ok(await page.locator('#still-ar').isHidden() && await page.locator('#still-en').isHidden(), 'offline page: the still-offline lines are hidden before retry');
   // retry while still offline: a "still offline" line appears in BOTH languages inside the role=status region
+  // A missing button or line fails its check instead of crashing the run (each wait is bounded).
+  const click = async sel => { try { await page.locator(sel).click({timeout: 5000}); return true; } catch { return false; } };
   for (const btn of ['#retry-ar', '#retry-en']) {
-    await page.locator(btn).click();
-    await page.locator('#still-ar').waitFor({state: 'visible', timeout: 10000});
+    if (!await click(btn)) { ok(false, `offline page: ${btn} can be clicked`); continue; }
+    await page.locator('#still-ar').waitFor({state: 'visible', timeout: 10000}).catch(() => {});
     ok(await page.locator('#retry-status[role="status"][aria-live="polite"] #still-ar[lang="ar"]').isVisible() && await page.locator('#retry-status #still-en[lang="en"]').isVisible(), `offline page: clicking ${btn} while offline shows the still-offline line in Arabic and English in the role=status region`);
-    ok(/ما زلت غير متصل/.test(await page.locator('#still-ar').innerText()) && /still offline/.test(await page.locator('#still-en').innerText()), `offline page: after ${btn} the Arabic line is Arabic and the English line is English`);
+    ok(/ما زلت غير متصل/.test(await page.locator('#still-ar').innerText({timeout: 3000}).catch(() => '')) && /still offline/.test(await page.locator('#still-en').innerText({timeout: 3000}).catch(() => '')), `offline page: after ${btn} the Arabic line is Arabic and the English line is English`);
   }
-  await ctx.setOffline(false);
-  // back online: retry reloads the page and the offline page is gone
-  await page.locator('#retry-en').click();
-  await page.waitForFunction(() => !document.getElementById('retry-en'), null, {timeout: 15000});
-  ok(true, 'back online: retry reloads the page (the offline page is replaced)');
-} finally {
+  // back online (server started again on the same port): retry reloads the page and the offline page is gone
+  ok(await boot(), 'the server is back on the same port');
+  const clicked = await click('#retry-en');
+  const replaced = clicked && await page.waitForFunction(() => !document.getElementById('retry-en'), null, {timeout: 15000}).then(() => true, () => false);
+  ok(replaced, 'back online: retry reloads the page (the offline page is replaced)');
+  // the reloaded page is the real app, not an empty or error page
+  const real = replaced && await page.waitForFunction(() => !!document.querySelector('.c-auth') || (document.getElementById('root')?.textContent || '').trim().length > 0, null, {timeout: 15000}).then(() => true, () => false);
+  ok(real, 'back online: the real page content is shown (#root has content or the sign-in card)');
+} catch (e) { console.error('  FAIL: unexpected error', e.message.split('\n')[0]); failures++; }
+finally {
   if (browser) await browser.close();
   if (server) await stopServer(server);
 }

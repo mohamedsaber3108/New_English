@@ -4,17 +4,18 @@
 import {readFile} from 'node:fs/promises';
 import {ADMIN_MODULES, SHARED_ROUTES, routerRoutes, workingModules} from '../server/modules.js';
 import {adminRouter, can} from '../server/admin.js';
+import {ROUTE_TABLE} from './route-table.mjs';
 import {ADMIN_TABS} from '../client/src/adminTabs.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 
-// the route-permission table, read from its test file (that file runs a server when imported)
+// the route-permission table, imported (the same object tests/route-permissions.test.mjs checks live)
+const TABLE = ROUTE_TABLE;
+ok(Object.keys(TABLE).length >= 40, `the route-permission table was imported (${Object.keys(TABLE).length} routes)`);
 const rp = await readFile(new URL('./route-permissions.test.mjs', import.meta.url), 'utf8');
-const tableSrc = rp.slice(rp.indexOf('const TABLE = {'), rp.indexOf('};', rp.indexOf('const TABLE = {')));
-const TABLE = Object.fromEntries([...tableSrc.matchAll(/'([A-Z]+ \/admin\/[^']+)': '([^']+)'/g)].map(m => [m[1], m[2]]));
-ok(Object.keys(TABLE).length >= 40, `the route-permission table was read (${Object.keys(TABLE).length} routes)`);
+ok(rp.includes('{ROUTE_TABLE} fr' + "om './route-table.mjs'") && /const TABLE = ROUTE_TABLE;/.test(rp) && !/'GET \/admin\/overview':/.test(rp), 'route-permissions.test.mjs uses the same imported table (no second copy)');
 
 const moduleRoutes = ADMIN_MODULES.flatMap(m => m.routes);
 const registry = [...SHARED_ROUTES, ...moduleRoutes];
@@ -36,8 +37,28 @@ const roleMods = role => workingModules(live, p => can(role, p));
 ok(roleMods('owner').length === ADMIN_MODULES.length, `owner: all ${ADMIN_MODULES.length} modules work and are shown`);
 ok(same(roleMods('viewer'), ['overview', 'users', 'winback', 'orders', 'support', 'leads', 'ai', 'inbox']), `viewer: ${roleMods('viewer').join(', ')}`);
 ok(same(roleMods('finance'), ['overview', 'users', 'winback', 'orders', 'audit', 'ai', 'inbox', 'approvals']), `finance: ${roleMods('finance').join(', ')}`);
-ok(!workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true).includes('overview') && workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true).length === ADMIN_MODULES.length - 1, 'a module with a missing route does not work and is not shown; the others stay');
-ok(workingModules([], () => true).length === 0, 'no routes: no module');
+// ADM-9 starter roles
+// (inbox and winback come from main: inbox for every dashboard.read role, winback for users.read)
+ok(same(roleMods('support_agent'), ['overview', 'users', 'winback', 'support', 'ai', 'inbox']), `support_agent: ${roleMods('support_agent').join(', ')}`);
+ok(same(roleMods('finance_viewer'), ['overview', 'orders', 'audit', 'ai', 'inbox']), `finance_viewer: ${roleMods('finance_viewer').join(', ')}`);
+ok(same(roleMods('security_auditor'), ['overview', 'audit', 'ai', 'inbox', 'admins', 'settings']), `security_auditor: ${roleMods('security_auditor').join(', ')}`);
+ok(same(roleMods('ai_workflow_manager'), ['overview', 'ai', 'inbox']), `ai_workflow_manager: ${roleMods('ai_workflow_manager').join(', ')}`);
+ok(!workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).includes('overview') && workingModules(live.filter(r => r !== 'GET /admin/kpis'), () => true, {env: {}}).length === ADMIN_MODULES.length - 1, 'a module with a missing route does not work and is not shown; the others stay');
+ok(workingModules([], () => true, {env: {}, warn: () => { throw Error('no warning outside production'); }}).length === 0, 'no routes: no module');
+{
+  // production: a hidden module logs one warning (per module, per process), and is still hidden
+  const logged = [], warn = (msg, fields) => logged.push({msg, ...fields});
+  const noKpis = live.filter(r => r !== 'GET /admin/kpis'), prod = {env: {NODE_ENV: 'production'}, warn};
+  const first = workingModules(noKpis, () => true, prod);
+  workingModules(noKpis, () => true, prod); workingModules(noKpis, () => false, prod);
+  ok(!first.includes('overview') && first.length === ADMIN_MODULES.length - 1, 'production: the module with a missing route is still hidden');
+  ok(logged.length === 1 && logged[0].module === 'overview' && JSON.stringify(logged[0].missing) === '["GET /admin/kpis"]' && /hidden/.test(logged[0].msg), `production: one warning names the module and the missing route (${logged.length} logged over 3 calls)`);
+  workingModules(live, () => true, prod);
+  ok(logged.length === 1, 'production: no warning when every route is registered');
+  const quiet = [];
+  workingModules(live.filter(r => r !== 'GET /admin/leads'), () => true, {env: {NODE_ENV: 'test'}, warn: m => quiet.push(m)});
+  ok(quiet.length === 0, 'outside production nothing is logged');
+}
 
 // the console uses the same ids and permissions, and filters its sections by session.modules
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
