@@ -496,7 +496,8 @@ function PricesScreen({perms, onAuthLost}) {
         <label className="ad-filter"><span>يسري من (اتركه فارغًا للآن)</span><input type="datetime-local" value={form.effectiveFrom} onChange={e => setForm({...form, effectiveFrom: e.target.value})}/></label>
       </div>
       <button type="submit" className="ad-btn primary" disabled={act.busy || !form.pounds}>حفظ السعر</button>
-      <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
+      {/* Always-mounted live region, so the save result is announced (a region added with its text is often missed). */}
+      <div className="ad-live" aria-live="polite" aria-atomic="true" data-testid="prices-live"><Notice kind={act.msg.kind}>{act.msg.text}</Notice></div>
     </form> : <p><small>تغيير الأسعار يحتاج صلاحية <bdi lang="en" dir="ltr">prices.write</bdi> (للمالك فقط افتراضيًا).</small></p>}
     <div className="x-card"><h2>سجل الأسعار</h2>
       <Table rowKey={r => r.id} rows={d.history} columns={[

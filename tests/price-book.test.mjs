@@ -209,6 +209,11 @@ const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.ur
   ok(!/monthly:\s*\d|yearly:\s*\d/.test(cust + mkt), 'no plan object with a number price');
 }
 ok(/prices=\{catalog\.prices\}/.test(await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8')) && /prices\?\.\[id\]\?\.\[t\]/.test(mkt), 'the pricing page reads catalog.prices');
+{
+  const adm = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+  const screen = adm.slice(adm.indexOf('function PricesScreen'), adm.indexOf('سجل الأسعار'));
+  ok(/<div [^>]*aria-live="polite"[^>]*data-testid="prices-live"[^>]*><Notice/.test(screen), 'the price form result sits in an always-mounted aria-live region (PR 49 low)');
+}
 
 if (failures) { console.error(`\nPrice book tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nPrice book tests passed.');
