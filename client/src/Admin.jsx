@@ -55,7 +55,8 @@ const PENDING_TEXT = 'تم حفظ الطلب. يلزم موافقة مشرف آ�
 const allowed = (t, perms) => [].concat(t.perm).some(p => perms.includes(p));
 
 // ---------------------------------------------------------------- shared UI
-function Notice({kind = 'info', children}) { return children ? <div className={'ad-notice ' + kind} role={kind === 'error' ? 'alert' : 'status'}>{children}</div> : null; }
+// live=false: the parent is already a live region, so no role here (avoids a double announcement).
+function Notice({kind = 'info', live = true, children}) { return children ? <div className={'ad-notice ' + kind} role={live ? (kind === 'error' ? 'alert' : 'status') : undefined}>{children}</div> : null; }
 function Badge({tone = 'neutral', children}) { return <span className={'ad-badge ' + tone}>{children}</span>; }
 function Pager({data, onPage}) {
   if (!data || data.pages <= 1) return data ? <div className="ad-pager"><span>{data.total} نتيجة</span></div> : null;
@@ -496,7 +497,8 @@ function PricesScreen({perms, onAuthLost}) {
         <label className="ad-filter"><span>يسري من (اتركه فارغًا للآن)</span><input type="datetime-local" value={form.effectiveFrom} onChange={e => setForm({...form, effectiveFrom: e.target.value})}/></label>
       </div>
       <button type="submit" className="ad-btn primary" disabled={act.busy || !form.pounds}>حفظ السعر</button>
-      <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
+      {/* Always-mounted live region, so the save result is announced (a region added with its text is often missed). */}
+      <div className="ad-live" aria-live="polite" aria-atomic="true" data-testid="prices-live"><Notice kind={act.msg.kind} live={false}>{act.msg.text}</Notice></div>
     </form> : <p><small>تغيير الأسعار يحتاج صلاحية <bdi lang="en" dir="ltr">prices.write</bdi> (للمالك فقط افتراضيًا).</small></p>}
     <div className="x-card"><h2>سجل الأسعار</h2>
       <Table rowKey={r => r.id} rows={d.history} columns={[
