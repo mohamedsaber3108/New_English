@@ -12,8 +12,10 @@ The certificate QR label and the re-share warning were fixed in 9301cb1 before P
 
 | PR | What | State |
 |---|---|---|
-| 107 | This audit and this list (docs only) | open |
-| 108 | Price book save result in an always-mounted live region (PR 49 low) | open |
+| 107 | This audit and this list (docs only) | merging 2026-12-12 |
+| 108 | Price book save result in an always-mounted live region (PR 49 low) | merged 2026-12-12 as f2cacd3 |
+
+Deploy target after both: the merge commit of PR 107. Deploy sheet: `usam-ops-status/outputs/english/DEPLOY.md`.
 
 ## Left on purpose
 
