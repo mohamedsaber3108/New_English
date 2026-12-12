@@ -212,7 +212,8 @@ ok(/prices=\{catalog\.prices\}/.test(await readFile(new URL('../client/src/main.
 {
   const adm = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
   const screen = adm.slice(adm.indexOf('function PricesScreen'), adm.indexOf('سجل الأسعار'));
-  ok(/<div [^>]*aria-live="polite"[^>]*data-testid="prices-live"[^>]*><Notice/.test(screen), 'the price form result sits in an always-mounted aria-live region (PR 49 low)');
+  ok(/<div [^>]*aria-live="polite"[^>]*data-testid="prices-live"[^>]*><Notice kind=\{act\.msg\.kind\} live=\{false\}>/.test(screen), 'the price form result sits in an always-mounted aria-live region (PR 49 low)');
+  ok(/role=\{live \?/.test(adm), 'Notice drops its own role inside a live region (no double announcement)');
 }
 
 if (failures) { console.error(`\nPrice book tests FAILED (${failures}).`); process.exit(1); }
