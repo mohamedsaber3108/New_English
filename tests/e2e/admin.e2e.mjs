@@ -68,7 +68,7 @@ try {
   ok(await page.locator('.ad-metric').count() >= 8, 'overview shows operational metrics');
   ok(await page.getByText('Awaiting credentials').first().isVisible(), 'overview reports unconfigured providers as awaiting credentials');
   const tabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(tabs.length === 16, `owner sees all 16 sections (${tabs.length})`);
+  ok(tabs.length === 17, `owner sees all 17 sections, Control Center included (${tabs.length})`);
 
   // ---- SHC-1 focus ring in the LIGHT theme (the console can be shown in light: the page header has the theme switch) ----
   // The console sits on the page background, which is LIGHT in the light theme, but its cards, tables, palette and dialog have fixed DARK
@@ -115,14 +115,14 @@ try {
   await page.locator('.ad-table tbody tr').first().waitFor({timeout: 10000});
   const onTable = await lightRings('.ad-page', true);
   ok(onTable.pale >= 1 && onTable.other.length === 0 && onTable.bad.length === 0, `light theme, a table screen: rows and controls inside the dark table panel have the pale ring, every ring uses the role, none under 3:1 (${ringLine(onTable)})`);
-  await page.getByRole('button', {name: /المشرفون والأدوار/}).click();
+  await page.getByRole('button', {name: /Admins & roles/}).click();
   await page.locator('.ad-matrix').first().waitFor({timeout: 10000});
   const onMatrix = await lightRings('.ad-page', true);
   ok(onMatrix.checked >= 3 && onMatrix.other.length === 0 && onMatrix.bad.length === 0, `light theme, admins and the permissions matrix: every ring uses the focus role, at least 3:1 (${ringLine(onMatrix)})`);
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await page.waitForTimeout(300);
   // ---- ADM-14 price book: the owner sees the prices in force (from the book) and the change form ----
-  await page.getByRole('button', {name: /الأسعار والباقات/}).click();
+  await page.getByRole('button', {name: /Prices & plans/}).click();
   await page.getByRole('heading', {name: 'Price history'}).waitFor({timeout: 10000});
   ok((await page.getByText('300 EGP').count()) >= 1 && (await page.getByText('4,500 EGP').count()) >= 1 && await page.getByRole('button', {name: 'Save price'}).isVisible(), 'price book: prices from the book and the owner change form are shown');
 
@@ -132,18 +132,18 @@ try {
   ok(await page.locator('.ad-table tbody tr').count() >= 6 && !(await page.locator('[role=alert]').count()), 'learning quality: the report loads (6 placement questions) with no error');
 
   // ---- ADM-20 CSV export: the section lists both downloads for the owner ----
-  await page.getByRole('button', {name: /تصدير البيانات/}).click();
+  await page.getByRole('button', {name: /Data export/}).click();
   await page.getByRole('heading', {name: 'Data export (CSV)'}).waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'Download Learners (CSV)'}).isVisible() && await page.getByRole('button', {name: 'Download Orders (CSV)'}).isVisible(), 'export: the owner sees both CSV downloads');
   // ---- ADM-19 win-back: the list loads, says sending is off, and has no send button ----
-  await page.getByRole('button', {name: /استعادة المتعلمين/}).click();
+  await page.getByRole('button', {name: /Win-back/}).click();
   await page.getByRole('heading', {name: 'Message text (draft)'}).waitFor({timeout: 10000});
-  ok(await page.getByText('الإرسال Stopped').first().isVisible() && !(await page.getByRole('button', {name: /إرسال|أرسل/}).count()), 'win-back: the section loads, says sending is off, and has no send button');
+  ok(await page.getByText('Sending is off.', {exact: false}).first().isVisible() && !(await page.getByRole('button', {name: /^send|send now|send to/i}).count()), 'win-back: the section loads, says sending is off, and has no send button');
 
   // ---- ADM-16 inbox: alerts load with the rule view, no error ----
-  await page.getByRole('button', {name: /التنبيهات/}).click();
+  await page.getByRole('button', {name: /Alerts inbox/}).click();
   await page.getByRole('heading', {name: 'Alert rules'}).waitFor({timeout: 10000});
-  ok(await page.getByText('Backups يحتاج متابعة').first().isVisible() && await page.getByRole('button', {name: 'Followed up'}).first().isVisible(), 'inbox: the backup alert (no report in the test) shows with an acknowledge button');
+  ok(await page.getByText('النسخ الاحتياطي يحتاج متابعة').first().isVisible() && await page.getByRole('button', {name: 'Followed up'}).first().isVisible(), 'inbox: the backup alert (no report in the test) shows with an acknowledge button');
 
   // ---- ADM-18 quick search: Ctrl+K opens it, Esc closes it and focus returns; Arabic search opens a section ----
   const opener = page.getByRole('button', {name: /Quick search/});
@@ -223,10 +223,10 @@ try {
   ok(await page.locator('.ad-table tbody tr', {hasText: 'user_status_changed'}).first().isVisible(), 'audit screen lists the suspension');
   await page.getByRole('button', {name: 'Verify the log'}).click();
   await page.locator('.ad-verify-result.good').waitFor({timeout: 10000});
-  ok(/سليم/.test(await page.locator('.ad-verify-result').innerText()), 'audit chain verifies from the UI');
+  ok(/Intact/.test(await page.locator('.ad-verify-result').innerText()), 'audit chain verifies from the UI');
 
   // ---- step-up dialog (A-1): creating an administrator needs the password again and a written reason ----
-  await page.getByRole('button', {name: /المشرفون والأدوار/}).click();
+  await page.getByRole('button', {name: /Admins & roles/}).click();
   const create = page.locator('form.ad-create');
   const newEmail = `new-${RUN}@example.com`;
   const fillCreate = async () => { await create.locator('input').nth(0).fill('New Support'); await create.locator('input[type=email]').fill(newEmail); await create.locator('input[type=password]').fill(PW + '-temp'); };
@@ -244,7 +244,7 @@ try {
   await dlg.waitFor({timeout: 10000});
   await dlg.locator('textarea').fill('New support agent for the team');
   await dlg.getByRole('button', {name: 'Confirm'}).click();
-  await page.getByText('تم إنشاء حساب Admin.').waitFor({timeout: 10000});
+  await page.getByText('Administrator account created.', {exact: false}).waitFor({timeout: 10000});
   ok(true, 'the written reason completes the action');
 
   // ---- mobile layout ----
@@ -300,7 +300,7 @@ try {
   await page.locator('form.ad-login button[type=submit]').click();
   await page.getByRole('heading', {name: 'Operations console'}).waitFor({timeout: 10000});
   const vtabs = await page.locator('.ad-tabs button').allInnerTexts();
-  ok(!vtabs.some(t => /المشرفون|Audit log/.test(t)), 'viewer does not see administrator or audit sections');
+  ok(!vtabs.some(t => /Admins & roles|Audit log/.test(t)), 'viewer does not see administrator or audit sections');
   await page.getByRole('button', {name: /Learners/}).click();
   await page.locator('.ad-search input').fill(learnerEmail);
   await page.locator('.ad-table tbody tr', {hasText: learnerEmail}).click();
