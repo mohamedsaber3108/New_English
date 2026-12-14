@@ -28,7 +28,7 @@ export function normalize(s) {
 // tabs: the sections this role may open ({id, label}); perms: its permissions.
 export function paletteEntries(tabs, perms = []) {
   const open = new Set(tabs.map(t => t.id));
-  const sections = tabs.map(t => ({id: 'tab:' + t.id, kind: 'section', tab: t.id, label: t.label, keywords: t.id}));
+  const sections = tabs.map(t => ({id: 'tab:' + t.id, kind: 'section', tab: t.id, label: t.label, alias: t.alias || '', keywords: t.id}));
   const actions = ACTIONS.filter(a => open.has(a.tab) && (!a.perm || perms.includes(a.perm))).map(a => ({...a, id: 'action:' + a.id, kind: 'action'}));
   return [...sections, ...actions];
 }
@@ -39,9 +39,10 @@ export function search(entries, query) {
   if (!words.length) return entries;
   const scored = [];
   for (const e of entries) {
-    const label = normalize(e.label), all = label + ' ' + normalize(e.keywords);
+    const label = normalize(e.label), alias = normalize(e.alias), all = label + ' ' + alias + ' ' + normalize(e.keywords);
     if (!words.every(w => all.includes(w))) continue;
-    scored.push({e, score: (label.startsWith(words[0]) ? 0 : words.every(w => label.includes(w)) ? 1 : 2)});
+    const rank = l => l && l.startsWith(words[0]) ? 0 : l && words.every(w => l.includes(w)) ? 1 : 2;
+    scored.push({e, score: Math.min(rank(label), rank(alias))});
   }
   return scored.sort((a, b) => a.score - b.score).map(x => x.e);
 }

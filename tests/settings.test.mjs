@@ -40,13 +40,13 @@ ok(/router\.get\('\/admin\/settings', requireAdmin\('admins\.read'\)/.test(admin
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const screenStart = jsx.indexOf('function SettingsScreen('), screenEnd = jsx.indexOf('\n// ------', screenStart);
 const screen = jsx.slice(screenStart, screenEnd > screenStart ? screenEnd : undefined); // just the SettingsScreen block (other screens follow it)
-ok(ADMIN_TABS.some(t => t.id === 'settings' && t.label === 'الإعدادات والمفاتيح' && t.perm === 'admins.read') && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
-ok(/<Badge tone=\{r\.risk\}>\{RISK_LABEL\[r\.risk\]\}<\/Badge>/.test(screen) && /auto: 'مفروض \(تلقائي\): يلزم اشتراك نشط'/.test(jsx) && /open: 'مفتوح: المحتوى المدفوع متاح للجميع'/.test(jsx), 'values are coloured by risk (with a word, not colour alone) and explained in Arabic (auto = enforced, open = open to everyone)');
-ok(/قد تختلف بين نسخ الخادم/.test(screen), 'the screen says the values come from the answering instance and can differ');
+ok(ADMIN_TABS.some(t => t.id === 'settings' && t.label === 'Settings & flags' && t.perm === 'admins.read') && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
+ok(/<Badge tone=\{r\.risk\}>\{RISK_LABEL\[r\.risk\]\}<\/Badge>/.test(screen) && /auto: 'Enforced \(auto\): an active subscription is required'/.test(jsx) && /open: 'Open: paid content is available to everyone'/.test(jsx), 'values are coloured by risk (with a word, not colour alone) and explained in words (auto = enforced, open = open to everyone)');
+ok(/can differ between instances/.test(screen), 'the screen says the values come from the answering instance and can differ');
 const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/can\s+differ per instance/.test(ops) && /never writes one/.test(ops) && /Audit rows and a revert exist only for the AI switch/.test(ops), 'docs: values per instance, the screen never writes, audit and revert only for the AI switch');
 ok(/if \(err\) return <Notice kind="error">\{err\}<\/Notice>;\s*if \(!d\) return/.test(screen), 'a failed load shows the error; nothing renders before data arrives');
-ok(/مضبوط في بيئة الخادم/.test(screen) && /لا يمكن تغييرها من هنا/.test(screen) && !/<input|<select|method: 'POST'/.test(screen), 'env flags say "set in the server env" and the screen has no control that changes them');
+ok(/Set in the server environment/.test(screen) && /cannot be changed here/.test(screen) && !/<input|<select|method: 'POST'/.test(screen), 'env flags say "set in the server env" and the screen has no control that changes them');
 ok(/openTab\('ai'\)/.test(screen) && /TABS\.some\(t => t\.id === 'ai'\)/.test(screen), 'ai_live_off links to the AI usage screen when the console has it');
 
 if (failures) { console.error(`\nSettings tests FAILED (${failures}).`); process.exit(1); }

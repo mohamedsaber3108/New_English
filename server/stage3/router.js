@@ -1,0 +1,128 @@
+// Stage 3 learner API, mounted at /api. Engines read their settings from the Control Center on every call (cached
+// a few seconds), so an admin change applies at once. Routes:
+//   GET  /platform/config                  public engine settings, announcement and the situations list
+//   GET  /platform/challenge               today's challenge (and whether the signed-in learner finished it)
+//   POST /platform/pronunciation/score     score a spoken attempt {target, transcript, durationMs?, confidence?}
+//   POST /platform/situations/:id/start    first partner line and the starting state
+//   POST /platform/situations/:id/turn     {state, reply} -> next state, partner reply, hint, feedback (+ summary at the end)
+//   POST /platform/challenge/complete      {score?} the learner finished today's challenge: rewardXp once per day (signed in)
+//   GET  /platform/leaderboard             weekly league (first names and initials only)
+//   GET  /platform/me                      the learner's level, daily ring, achievements (signed in)
+//   GET  /platform/messages                in-app messages; POST /platform/messages/:id/read
+import express from 'express';
+import {randomUUID} from 'node:crypto';
+import {scorePronunciation} from './pronounce.js';
+import {startSituation, roleplayTurn, summarise} from './roleplay.js';
+import {challengeFor} from './challenges.js';
+import {learnerDay} from '../learning.js';
+
+const off = (res, what) => res.status(503).json({error: `${what} is switched off by the team for now.`, paused: true});
+
+// The state comes back from the browser: only its expected shape is accepted, with hard size limits.
+export function cleanState(s, situation) {
+  if (!s || typeof s !== 'object' || JSON.stringify(s).length > 24000) return null;
+  if (s.situationId !== situation.id || typeof s.node !== 'string' || !Object.hasOwn(situation.nodes, s.node)) return null;
+  const arr = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
+  return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)),
+    goals: arr(s.goals, 20).filter(g => situation.goals.some(x => x.id === g)), xp: Math.max(0, Math.min(2000, Number(s.xp) || 0)),
+    vocabularyUsed: arr(s.vocabularyUsed, 30).filter(v => (situation.vocabulary || []).includes(v)), polite: Math.max(0, Math.min(99, Number(s.polite) || 0)),
+    questions: Math.max(0, Math.min(99, Number(s.questions) || 0)), status: ['ongoing', 'success', 'failed'].includes(s.status) ? s.status : 'ongoing',
+    transcript: arr(s.transcript, 70).map(t => ({who: t?.who === 'learner' ? 'learner' : 'partner', text: String(t?.text || '').slice(0, 600), ...(t?.mood ? {mood: String(t.mood).slice(0, 20)} : {})}))};
+}
+
+export function platformRouter(customer, stage3, {log = () => {}} = {}) {
+  const router = express.Router();
+  const getDb = () => customer.db();
+  const fail = (res, e) => { if (!e.status) log('error', 'platform route failed', {error: String(e?.message || e).slice(0, 300)}); res.status(e.status || 503).json({error: e.status ? e.message : 'This service is not available right now. Please try again.'}); };
+  const optionalUser = async req => { try { return (await customer.sessionFromRequest(req))?.user || null; } catch { return null; } };
+
+  router.get('/platform/config', async (_req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb)); } catch (e) { fail(res, e); }
+  });
+
+  router.get('/platform/challenge', async (req, res) => {
+    try {
+      const ctl = await stage3.controlCached(getDb), day = learnerDay();
+      const situations = ctl.engines.situations.enabled ? await stage3.allSituations(await getDb(), ctl) : [];
+      const challenge = challengeFor(day, ctl.engines.challenges, situations);
+      let done = false;
+      const user = challenge && await optionalUser(req);
+      if (user) done = (await (await getDb()).query('SELECT 1 FROM learning_activities WHERE user_id = $1 AND ref = $2 LIMIT 1', [user.id, `challenge-${day}`])).rows.length > 0;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({challenge, done});
+    } catch (e) { fail(res, e); }
+  });
+
+  router.post('/platform/challenge/complete', customer.requireUser, async (req, res) => {
+    try {
+      const ctl = await stage3.controlCached(getDb), day = learnerDay(), db = await getDb();
+      const c = challengeFor(day, ctl.engines.challenges, ctl.engines.situations.enabled ? await stage3.allSituations(db, ctl) : []);
+      if (!c) return res.status(404).json({error: 'There is no challenge today.'});
+      // Proof: a recorded activity from today that meets the challenge (the reward is never granted on the claim alone).
+      const proofSql = {
+        situation: [`ref LIKE 'situation-%' AND ($3::text IS NULL OR ref = $3) AND (metrics->>'stars') ~ '^[0-9]$' AND (metrics->>'stars')::int >= $4`, [c.situationId ? `situation-${c.situationId}`.slice(0, 40) : null, c.minStars || 1]],
+        speak: [`ref = 'pronunciation' AND (metrics->>'score') ~ '^[0-9]{1,3}$' AND (metrics->>'score')::int >= $3`, [c.passScore || 0]],
+        listen: [`ref = 'pronunciation' AND (metrics->>'score') ~ '^[0-9]{1,3}$' AND (metrics->>'score')::int >= $3`, [c.passScore || 0]],
+        words: [`(ref = 'writing' OR ref LIKE 'situation-%')`, []],
+        write: [`ref = 'writing'`, []],
+      };
+      const [cond, extra] = Object.hasOwn(proofSql, c.kind) ? proofSql[c.kind] : proofSql.write;
+      const proof = await db.query(`SELECT 1 FROM learning_activities WHERE user_id = $1 AND day = $2 AND ${cond} LIMIT 1`, [req.customer.id, day, ...extra]);
+      if (!proof.rows.length) return res.status(409).json({error: 'Finish today\'s challenge first. Your result has not reached the target yet.'});
+      const score = Number(req.body?.score);
+      const r = await db.query(`INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at)
+        VALUES ($1,$2,$3,'simulation',$4,$5,'Functional English',$6::jsonb,$7,$8::jsonb,$9,$10,now()) ON CONFLICT DO NOTHING RETURNING id`,
+        [randomUUID(), req.customer.id, `challenge-${day}`, `challenge-${day}`, `Daily challenge: ${c.title}`.slice(0, 120), JSON.stringify((c.words || []).slice(0, 8)), `Completed the ${c.kind} challenge`, JSON.stringify({engine: 'challenges', kind: c.kind, ...(Number.isFinite(score) ? {score: Math.max(0, Math.min(100, Math.round(score)))} : {})}), c.rewardXp, day]);
+      res.status(r.rows.length ? 201 : 200).json({ok: true, duplicate: !r.rows.length, xp: r.rows.length ? c.rewardXp : 0, progress: await customer.learning.progress(db, req.customer)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/platform/pronunciation/score', async (req, res) => {
+    try {
+      const v = (await stage3.controlCached(getDb)).engines.voice;
+      if (!v.enabled) return off(res, 'The Voice Studio');
+      const b = req.body || {};
+      res.json(scorePronunciation({target: String(b.target || '').slice(0, 400), transcript: String(b.transcript || '').slice(0, 600), durationMs: Math.min(120000, Math.max(0, Number(b.durationMs) || 0)), confidence: typeof b.confidence === 'number' ? b.confidence : null, config: {passScore: v.passScore}}));
+    } catch (e) { fail(res, e); }
+  });
+
+  const loadSituation = async (req, res) => {
+    const ctl = await stage3.controlCached(getDb);
+    if (!ctl.engines.situations.enabled) { off(res, 'Situations'); return null; }
+    const s = await stage3.situationById(await getDb(), ctl, String(req.params.id || '').slice(0, 40));
+    if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
+    return {s, cfg: ctl.engines.situations};
+  };
+  router.post('/platform/situations/:id/start', async (req, res) => {
+    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
+  });
+  router.post('/platform/situations/:id/turn', async (req, res) => {
+    try {
+      const x = await loadSituation(req, res); if (!x) return;
+      const state = cleanState(req.body?.state, x.s);
+      if (!state) return res.status(400).json({error: 'This conversation could not be continued. Please start it again.'});
+      const reply = String(req.body?.reply || '').slice(0, 500);
+      if (!reply.trim()) return res.status(400).json({error: 'Type or say a reply first.'});
+      const out = roleplayTurn(x.s, state, reply, x.cfg);
+      if (!x.cfg.showSuggestions) out.suggestions = [];
+      res.json({...out, summary: out.status !== 'ongoing' ? summarise(x.s, out) : null});
+    } catch (e) { fail(res, e); }
+  });
+
+  // Signed-in learners only: the table shows other learners' first names. The table itself is cached for 60 s.
+  router.get('/platform/leaderboard', customer.requireUser, async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(await stage3.leaderboard(await getDb(), await stage3.controlCached(getDb), req.customer.id));
+    } catch (e) { fail(res, e); }
+  });
+  router.get('/platform/me', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlCached(getDb))); } catch (e) { fail(res, e); }
+  });
+  router.get('/platform/messages', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json({messages: await stage3.messages(await getDb(), req.customer.id)}); } catch (e) { fail(res, e); }
+  });
+  router.post('/platform/messages/:id/read', customer.requireUser, async (req, res) => {
+    try { await stage3.markRead(await getDb(), req.customer.id, String(req.params.id).slice(0, 64)); res.json({ok: true}); } catch (e) { fail(res, e); }
+  });
+  return router;
+}

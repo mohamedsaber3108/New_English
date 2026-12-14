@@ -141,7 +141,7 @@ console.log('-- billing wording stays');
   const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
   ok((mk.match(/<Faq compact cms=\{cms\}\/>/g) || []).length >= 2 && /function Pricing\(\{request,cms[,\w]*\}\)/.test(mk) && /<Faq preview=\{preview\} cms=\{cms\}\/>/.test(mk) && /faqList\(cms,faqs,\{compact,preview\}\)/.test(mk) && !/\bfaqs\.slice\(/.test(mk), 'Home, Pricing and the FAQ page all build their list with faqList (so the billing items are always there)');
   ok(/BILLING_FAQS\[0\]/.test(mk) && /BILLING_FAQS\[1\]/.test(mk) && !/لا يتم تحصيل أي مبلغ من النموذج/.test(mk), 'the built-in list takes those two items from the same fixed constants (one copy of the wording)');
-  ok(/ثابتان/.test(al) && /لا يمكن حذفهما أو تعديلهما/.test(al) && !al.includes(BILLING_FAQS[1][1]), 'the console help text says the two billing items are fixed and cannot be removed or edited, and the form does not hold them');
+  ok(/are fixed/.test(al) && /cannot be deleted or edited/.test(al) && !al.includes(BILLING_FAQS[1][1]), 'the console help text says the two billing items are fixed and cannot be removed or edited, and the form does not hold them');
 }
 
 console.log('-- first save at the same time (lockMeta)');

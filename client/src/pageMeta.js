@@ -4,10 +4,10 @@
 // Default taken (owner may change, QUESTIONS Q-4 / OD-28c): Arabic, right-to-left on the acquisition pages;
 // the English learner workspace is English, left-to-right. The admin console is listed below as Arabic because its screens are
 // written in Arabic today (its labels are Arabic). When the owner wants an English admin, translate the screens and change
-// ADMIN_LANG here: the page language must match the words on the page, or screen readers read it with the wrong voice.
+// ADMIN_LANG here: the page language must match the words on the page. Stage 3 translated the admin console, so it is English now.
 import {nav} from './data.js';
 
-export const ADMIN_LANG = 'ar';
+export const ADMIN_LANG = 'en';
 const SITE = 'USAM Language';
 
 // Arabic pages: marketing, account, trust pages, and the admin console (see ADMIN_LANG).

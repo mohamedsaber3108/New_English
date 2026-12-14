@@ -156,7 +156,7 @@ try {
   ok(a1.length === 1 && a2.length === 2 && first.actor.id && first.meta.eligible === 6 && first.meta.eligibleHidden === false && first.meta.listLength === 6 && first.meta.truncated === false && second?.actor.id !== first.actor.id, 'each GET writes one audit row: admin id, role, eligible 6, list length 6, not cut (the second read by another admin is a second row)');
   ok(!/live\d|livenomkt|liveoff|Learner /.test(JSON.stringify(a2)) && !/@example\.com/.test(JSON.stringify(a2.map(e => ({actor: e.actor, target: e.target, meta: e.meta})))) && Object.keys(first.meta).sort().join() === 'eligible,eligibleHidden,listLength,truncated', 'the audit rows hold no learner id, name or email (meta is only the four counts and flags)');
   ok((await call('/admin/winback', {cookie: owner})).status === 200 && (await auditRows()).length === 3, 'the owner read is the third row');
-  const DRAFT = 'اشتقنا لك في USAM Language! مواقفك المحفوظة تنتظرك، ارجع لدرس قصير اليوم.';
+  const DRAFT = 'اشتقنا لك في USAM Language! مواقفك المحفوظة تنتظرك، ارجع لدرس قصير Day.';
   ok((await call('/admin/winback/draft', {method: 'PUT', cookie: s.viewer, body: {text: DRAFT, reason: 'viewer try'}})).data.error === DENIED_MESSAGE, 'viewer cannot edit the draft (users.write)');
   const noReason = await call('/admin/winback/draft', {method: 'PUT', cookie: owner, body: {text: DRAFT}});
   ok(noReason.status === 400 && noReason.data.needReason === true, 'saving without a reason -> 400');
@@ -191,14 +191,14 @@ finally {
 
 console.log('-- screen');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8'), wb = await readFile(new URL('../client/src/AdminWinback.jsx', import.meta.url), 'utf8');
-ok(ADMIN_TABS.some(t => t.id === 'winback' && t.label === 'استعادة المتعلمين' && t.perm === 'users.read') && /current === 'winback' \? <WinbackScreen/.test(jsx), 'the console has a win-back section (users.read)');
-ok(/الإرسال متوقف/.test(wb) && !/إرسال الآن|أرسل الآن|winback\/send/.test(wb) && /<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(wb) && /'<5'/.test(wb), 'the screen says sending is off, has no send button, shows an error on failure and "<5" for small counts');
+ok(ADMIN_TABS.some(t => t.id === 'winback' && t.label === 'Win-back' && t.perm === 'users.read') && /current === 'winback' \? <WinbackScreen/.test(jsx), 'the console has a win-back section (users.read)');
+ok(/Sending is off/.test(wb) && !/Send now|winback\/send/.test(wb) && /<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(wb) && /'<5'/.test(wb), 'the screen says sending is off, has no send button, shows an error on failure and "<5" for small counts');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Win-back list and draft \(ADM-19\)/.test(doc), 'docs/ADMIN_OPERATIONS.md documents it');
-ok(/2 different days in total \(the last active day counts as one/.test(doc) && /يومين مختلفين على الأقل إجمالًا \(يوم آخر نشاط يُحسب منهما\)/.test(wb) && /email verified/.test(doc) && /والبريد مؤكد/.test(wb), 'one meaning everywhere: the docs and the screen say 2 days in total (the last counts) and email verified');
+ok(/2 different days in total \(the last active day counts as one/.test(doc) && /at least two different days in total \(the last-activity day counts\)/.test(wb) && /email verified/.test(doc) && /a verified email/.test(wb), 'one meaning everywhere: the docs and the screen say 2 days in total (the last counts) and email verified');
 ok(/A future send PR must re-check every rule at send time/.test(doc) && /offers-and-news choice still a yes/.test(doc), 'the docs say a future send must re-check every rule at send time, including the offers-and-news choice');
 ok(/explicit\s+yes to the account choice «العروض والأخبار»/.test(doc) && /`winback_list_viewed` row per `GET \/api\/admin\/winback`/.test(doc), 'the docs say who is in (an explicit yes to offers and news) and that each read of the list is audited');
-ok(/وموافقة صريحة من المتعلم على «العروض والأخبار» \(الخيار مغلق افتراضيًا\)/.test(wb) && /مستبعدون: أوقفوا التذكيرات أو لم يوافقوا على العروض والأخبار/.test(wb), 'the screen text says reminders on and an explicit yes to offers and news, and what "left out" means');
+ok(/explicit consent to «offers and news» \(off by default\)/.test(wb) && /Excluded: reminders off or no consent to offers and news/.test(wb), 'the screen text says reminders on and an explicit yes to offers and news, and what "left out" means');
 ok((jsx.match(/^export \{adminApi, useAction, Table, Notice, Badge, fmtDate\};$/gm) || []).length === 1, 'Admin.jsx has exactly one shared export line (the same text as the inbox branch, so a merge keeps one)');
 
 if (failures) { console.error(`\nWin-back tests FAILED (${failures}).`); process.exit(1); }

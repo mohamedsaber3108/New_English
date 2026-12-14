@@ -2,7 +2,7 @@
 // Preview comes from the shared id list (the contract has no status field), not from the description text.
 import {isPreviewEngine} from '../../server/engines/preview.js';
 
-export const engineState = e => !e.enabled ? ['neutral', 'متوقف']
-  : e.health?.last_error ? ['bad', 'متعطل جزئيًا']
-  : isPreviewEngine(e.name) ? ['warn', 'تجريبي']
-  : ['good', 'يعمل'];
+export const engineState = e => !e.enabled ? ['neutral', 'Stopped']
+  : e.health?.last_error ? ['bad', 'Partly down']
+  : isPreviewEngine(e.name) ? ['warn', 'Preview']
+  : ['good', 'On'];

@@ -1,0 +1,51 @@
+# Stage 3 — engines, Control Center, live motion, English platform (v3.0.0)
+
+## Learner engines (server/stage3, all pure + tested)
+| Engine | What it does | API |
+|---|---|---|
+| Voice & pronunciation | Word alignment (Needleman-Wunsch), sound keys, accuracy/completeness/fluency score, per-word verdicts, tips | `POST /api/platform/pronunciation/score` |
+| Situations role-play | 12 branching scenes (café, airport, hotel, doctor, returns, directions, interview, phone booking, meeting, bank, small talk, complaint) with intent matching, goals, hints, stars | `POST /api/platform/situations/:id/start`, `/turn` |
+| Gamification | Levels from server-side XP, 12 achievements, weekly league, daily ring | `GET /api/platform/me`, `/leaderboard` |
+| Daily challenge | Deterministic challenge per day (speak/situation/listen/words/write), server-awarded reward XP (idempotent) | `GET /api/platform/challenge`, `POST .../complete` |
+| Automation | Rules (field/op/value → message, bonus XP, admin digest), cooldown periods, leased scheduler, run log | admin only |
+| Announcements & inbox | Banner + learner inbox, admin broadcast (all/active/subscribers) | `GET /api/platform/messages` |
+
+Every engine can be switched off from the dashboard; a switched-off engine answers 503 and disappears from the learner menu.
+
+## Admin Control Center (`#admin` → Learning engines → Control Center)
+* Engines: every parameter of every engine (numbers, toggles, enums, lists, text) with validation, diff preview, written reason, audited.
+* Version history of the configuration with one-click rollback.
+* Automation: edit/enable rules, run now (dry run or real), run log.
+* Situations: create/edit/delete custom scenes with a JSON editor and validator.
+* Broadcast (step-up required) and Insights (engine usage, top scenes, weak words).
+* New permission `engines.write` (owner, admin).
+
+## Frontend
+* Motion engine (`client/src/stage3/motion.*`): ambient particles, scroll reveal, count-up, progress rings, confetti, ripple, typing dots, live mic bars. Admin can set motion full/subtle/off; `prefers-reduced-motion` is respected.
+* New screens: Voice studio (repeat / shadowing / dictation, karaoke highlight, live mic meter), Situations (gallery + chat scene player with TTS and mic), Achievements (trophy room, league), Today boost card, inbox bell, announcement banner.
+* Original palette kept (mint, gold, teal, lilac, blue, coral).
+* Learner app and the whole admin console are in English (Arabic names kept as search aliases in the command palette).
+
+## Database
+Migration `017_stage3.sql` (+ down file): `learner_messages`, `automation_runs`, index on `learning_activities(ref text_pattern_ops)` (serves `ref LIKE 'situation-%'`). Additive. The index build briefly blocks writes to `learning_activities`; deploy at a quiet time. Config lives in the `meta` table.
+
+## Ops
+* The automation scheduler is OFF unless `STAGE3_AUTOMATION=on` is set. Admins can still dry-run and run rules by hand (a live run needs a password step-up).
+* Health: `s3_*` engines appear in `GET /api/admin/engines`.
+* Tests: `npm run test:stage3` (also part of `npm test`).
+
+## Remaining / next
+* Marketing & acquisition pages stay Arabic-first on purpose (Egyptian market); translating them is a content decision.
+* Speech recognition depends on the browser's Web Speech API (Chrome/Edge best); scoring works on typed or transcribed text everywhere.
+* Playwright e2e suite (`npm run test:e2e`) was not re-run after the admin translation.
+
+## Review hardening (2026-12-14)
+An independent security review asked for changes. All were fixed before merge:
+* Inherited names such as `constructor` no longer crash pronunciation scoring, situation turns, saved learner state or rule validation (`Object.hasOwn` checks).
+* The daily challenge reward needs a recorded result from today that meets the target (stars, score or a writing record). The claim alone gives nothing (409).
+* The leaderboard needs sign-in, strips markup from names and caches the table for 60 seconds.
+* Read-only admins see run counts only, with no learner ids or names.
+* A live automation run, and saving rules that message learners or give XP, need a password step-up. Live runs and broadcasts are audited before they act.
+* Automation skips learners already reached in the period, reads streaks only for the learners it checks, and checks the newest learners first.
+* Custom situations: at most 8 intents per node, 20 phrases per intent, 60 characters per phrase, 400 per line; null nodes, unknown goals and wrong types are refused.
+* Broadcasts return a count only and reach the newest learners first when capped at 50,000.

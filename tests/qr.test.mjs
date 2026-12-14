@@ -128,7 +128,7 @@ ok(path === 'M4 4h1v1h-1zM5 5h1v1h-1z', 'SVG path: one unit square per dark modu
 
 // ---- the admin screen uses it without logging or sending the secret
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-ok(/from '\.\/qr\.js'/.test(jsx) && /encodeQr\(/.test(jsx) && /role="img"/.test(jsx) && /aria-label="رمز QR/.test(jsx), 'Admin MFA setup renders the QR as an SVG image with an Arabic label');
+ok(/from '\.\/qr\.js'/.test(jsx) && /encodeQr\(/.test(jsx) && /role="img"/.test(jsx) && /aria-label="QR code/.test(jsx), 'Admin MFA setup renders the QR as an SVG image with an English label');
 ok(!/console\.\w+\([^)]*(secret|otpauth)/i.test(jsx), 'no console call near the secret or the otpauth URI');
 ok(/ad-secret/.test(jsx) && /setup\.otpauthUri/.test(jsx), 'the text secret and the otpauth link stay as the fallback');
 

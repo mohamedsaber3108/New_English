@@ -258,7 +258,7 @@ try {
   // --- engines (ENL-ENG-01) ---
   const eng = await call(O, '/api/admin/engines', {cookie: s.viewer});
   const engNames = (eng.data.engines || []).map(e => e.name);
-  ok(eng.status === 200 && JSON.stringify(engNames) === JSON.stringify(['scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms', 'payments', 'ai_metering', 'backup', 'approvals']) && !!Date.parse(eng.data.generated_at), `GET /api/admin/engines lists the 10 registered engines (viewer has dashboard.read) (${engNames.join(',')})`);
+  ok(eng.status === 200 && JSON.stringify(engNames) === JSON.stringify(['s3_voice', 's3_situations', 's3_gamification', 's3_challenges', 's3_automation', 'scheduler', 'learning', 'ai', 'ratelimit', 'audit', 'rooms', 'payments', 'ai_metering', 'backup', 'approvals']) && !!Date.parse(eng.data.generated_at), `GET /api/admin/engines lists the 15 registered engines (5 Stage 3 engines + 10 core) (viewer has dashboard.read) (${engNames.join(',')})`);
   const engBy = Object.fromEntries(eng.data.engines.map(e => [e.name, e]));
   ok(engBy.payments.health.last_error === null && /provider not configured/.test(engBy.payments.description) && engBy.ai_metering.health.last_error === null, 'payments (webhook table reachable, provider not configured) and AI metering report healthy');
   ok(/\d+ pending/.test(engBy.approvals.description) && engBy.approvals.health.last_error === null, `approvals reports the pending count (${engBy.approvals.description})`);

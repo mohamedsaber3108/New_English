@@ -111,13 +111,13 @@ ok(/router\.get\('\/admin\/learning-quality', requireAdmin\('users\.read'\)/.tes
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const screen = jsx.slice(jsx.indexOf('function LearningQualityScreen'), jsx.indexOf('function SettingsScreen'));
 ok(/<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(screen) && /c\?\.suppressed \? '<5'/.test(jsx), 'the screen shows an error with retry on failure, and "<5" for hidden counts');
-ok(/\{d\.minDropOffDays\} يومًا أو أكثر/.test(screen), 'the screen note states the real rule from the server (minDropOffDays, 15)');
+ok(/\{d\.minDropOffDays\} days or more/.test(screen), 'the screen note states the real rule from the server (minDropOffDays, 15)');
 ok(/r\.stopped == null \? '--'/.test(screen) && /!d\.dropOffAvailable \? '--'/.test(screen) && /!d\.dropOffAvailable && <p>/.test(screen) && /r\.shareSuppressed \?/.test(screen), 'the screen shows "--" with a note when drop-off is not available, and a hidden question share as hidden');
 const repoSrc = await readFile(new URL('../server/db/repo.js', import.meta.url), 'utf8');
 ok(/AT TIME ZONE 'Africa\/Cairo'\)\) \* 1000\)::bigint/.test(repoSrc) && /jsonb_typeof\(a\.result->'detail'\) = 'array'/.test(repoSrc) && !/\+02:00/.test(await readFile(new URL('../server/quality.js', import.meta.url), 'utf8')), 'the review period start is computed in SQL for Cairo (no fixed +02:00); the detail array is type-checked');
 // the section list lives in client/src/adminTabs.js; Admin.jsx gives each id its icon
 const tabsSrc = await readFile(new URL('../client/src/adminTabs.js', import.meta.url), 'utf8');
-ok(/\{id: 'learning', label: 'جودة التعلّم', perm: 'users\.read'\}/.test(tabsSrc) && /learning: GraduationCap/.test(jsx), 'the console has a learning-quality section (users.read)');
+ok(/\{id: 'learning', label: 'Learning quality', alias: '[^']+', perm: 'users\.read'\}/.test(tabsSrc) && /learning: GraduationCap/.test(jsx), 'the console has a learning-quality section (users.read)');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Learning quality \(ADM-12\)/.test(doc) && /<5/.test(doc), 'docs/ADMIN_OPERATIONS.md documents the report');
 

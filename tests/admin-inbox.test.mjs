@@ -31,7 +31,7 @@ ok(/pg_advisory_xact_lock\(\$1\)', \[INBOX_LOCK\]/.test(adminSrc) && /\.tx\(asyn
 ok(/const backup = await readBackupStatus\(\), findings = configFindings\(\);\s*const \{counts, rows\} = await \(await db\(\)\)\.tx/.test(adminSrc), 'the backup file and config findings are read before the locked transaction');
 const alertsSrc = await readFile(new URL('../server/alerts.js', import.meta.url), 'utf8');
 ok(/export const APPROVAL_PERM = /.test(adminSrc) && !/APPROVAL_KIND_PERM/.test(adminSrc + alertsSrc), 'one approval-kind map (APPROVAL_PERM, exported from admin.js), no copy');
-ok(/«بانتظار تواصل الفريق»/.test(alertsSrc) && !/بانتظار تأكيد الدفع/.test(alertsSrc), 'waiting orders use the learner-screen wording «بانتظار تواصل الفريق»');
+ok(/«بانتظار تواصل الفريق»/.test(alertsSrc) && !/Awaiting payment confirmation/.test(alertsSrc), 'waiting orders use the learner-screen wording «بانتظار تواصل الفريق»');
 ok(canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('support', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'tickets_waiting'), p => can('finance', p)) && canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('finance', p)) && !canSeeRule(ALERT_RULES.find(r => r.id === 'approvals'), p => can('viewer', p)), 'who sees what: support sees tickets, finance does not; finance sees approvals, viewer does not');
 const alerts = await readFile(new URL('../server/alerts.js', import.meta.url), 'utf8'), inbox = await readFile(new URL('../client/src/AdminInbox.jsx', import.meta.url), 'utf8');
 ok(!/fetch\(|resend|sendMail|whatsapp|twilio|smtp/i.test(alerts.replace(/^\/\/.*$/gm, '')) && !/whatsapp|mailto:/i.test(inbox.replace(/^\/\/.*$/gm, '')), 'in-app only: the rules and the screen send nothing outside (no email, WhatsApp or HTTP call)');
@@ -169,7 +169,7 @@ finally {
 
 console.log('-- screen');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-ok(ADMIN_TABS.some(t => t.id === 'inbox' && t.label === 'التنبيهات' && t.perm === 'dashboard.read') && /current === 'inbox' \? <InboxScreen/.test(jsx), 'the console has an inbox section (dashboard.read)');
+ok(ADMIN_TABS.some(t => t.id === 'inbox' && t.label === 'Alerts inbox' && t.perm === 'dashboard.read') && /current === 'inbox' \? <InboxScreen/.test(jsx), 'the console has an inbox section (dashboard.read)');
 ok(/<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(inbox) && /openTab\(n\.link\)/.test(inbox) && /notifications\/\$\{n\.id\}\/\$\{what\}/.test(inbox) && /reasonHint/.test(inbox), 'the screen shows an error on failure, opens the linked section, and acknowledges or snoozes through the reason dialog');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/## Inbox and alert rules \(ADM-16\)/.test(doc) && /009_admin_notifications/.test(doc), 'docs/ADMIN_OPERATIONS.md documents the inbox');

@@ -16,7 +16,7 @@ const STARTER = {
   ai_workflow_manager: ['dashboard.read', 'ai.write'],
 };
 // 15 from main plus prices.write (ADM-14 price book, this PR; owner only, no starter role gets it)
-ok(Object.keys(PERMISSIONS).length === 16 && 'prices.write' in PERMISSIONS && Object.keys(STARTER).every(r => !can(r, 'prices.write')), 'permissions: the 15 of main plus prices.write (owner only); no starter role can change prices');
+ok(Object.keys(PERMISSIONS).length === 17 && 'prices.write' in PERMISSIONS && 'engines.write' in PERMISSIONS && Object.keys(STARTER).every(r => !can(r, 'engines.write')) && Object.keys(STARTER).every(r => !can(r, 'prices.write')), 'permissions: the 15 of main plus prices.write (owner only) and engines.write (Stage 3 Control Center); no starter role can change prices or engines');
 ok(Object.entries(STARTER).every(([r, p]) => JSON.stringify(ROLES[r]?.permissions) === JSON.stringify(p)), 'the four starter roles have exactly their mapped permissions');
 ok(!('content_editor' in ROLES), 'content_editor is held back until the content module (A-4) exists (default taken, owner may change)');
 ok(Object.values(ROLES).every(r => r.permissions.every(p => p in PERMISSIONS)), 'every role uses only existing permissions');
@@ -40,7 +40,7 @@ const mig = await readFile(new URL('../server/db/migrations/001_init.sql', impor
 ok(/role\s+text NOT NULL,/.test(mig) && !/role\s+text[^,]*CHECK/.test(mig), 'admins.role has no CHECK list, so new roles need no migration');
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const labels = jsx.slice(jsx.indexOf('const ROLE_LABEL = {'), jsx.indexOf('};', jsx.indexOf('const ROLE_LABEL = {')));
-ok(Object.keys(ROLES).every(r => new RegExp(`\\b${r}: '[\\u0600-\\u06FF]`).test(labels)), 'every role has an Arabic label in the console');
+ok(Object.keys(ROLES).every(r => new RegExp(`\\b${r}: '[A-Z]`).test(labels)), 'every role has an English label in the console');
 ok(/\.filter\(\(\[, v\]\) => v !== undefined\)/.test(jsx) && /!d\.kpis\.length\) return null/.test(jsx) && /detail\.orders && /.test(jsx), 'the console hides overview cards, the KPI card and the order list it did not get');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/content_editor` is not shipped yet/.test(doc) && /Default taken, owner may change/.test(doc), 'docs say content_editor is held back (default taken, owner may change)');

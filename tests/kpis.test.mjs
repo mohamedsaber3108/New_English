@@ -84,13 +84,13 @@ ok(/router\.get\('\/admin\/kpis', requireAdmin\('dashboard\.read'\)/.test(admin)
 const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
 const panel = jsx.slice(jsx.indexOf('function KpiPanel('), jsx.indexOf('function Overview('));
 ok(/if \(err\) return [^;]*<Notice kind="error">\{err\}<\/Notice>/.test(panel) && /<KpiPanel onAuthLost=\{onAuthLost\}\/>/.test(jsx), 'the overview shows the KPI panel; a failed load shows the error');
-ok(/الفترة:/.test(panel) && /حُسبت عند:/.test(panel) && !/آخر تحديث/.test(panel) && /المصدر:/.test(panel) && /ar\.def/.test(panel), 'each card shows the period, the last update, the source and the definition');
+ok(/Period:/.test(panel) && /computed at:/.test(panel) && !/last refresh/i.test(panel) && /Source:/.test(panel) && /ar\.def/.test(panel), 'each card shows the period, the last update, the source and the definition');
 ok(/className="ad-kpi-chart" aria-hidden="true"/.test(panel) && /<table className="ad-kpi-table">/.test(panel) && /<caption/.test(panel), 'each chart has a table beside it with the same numbers (the chart is decorative)');
-ok(/<div className="ad-kpi-scroll" role="region" aria-label=\{`جدول \$\{ar\.label\} لكل يوم`\} tabIndex=\{0\}>\s*<table/.test(panel), 'the table scrolls inside a focusable region with an Arabic label (keyboard can scroll it)');
+ok(/<div className="ad-kpi-scroll" role="region" aria-label=\{`Table \$\{ar\.label\} per day`\} tabIndex=\{0\}>\s*<table/.test(panel), 'the table scrolls inside a focusable region with a label (keyboard can scroll it)');
 const css = await readFile(new URL('../client/src/admin.css', import.meta.url), 'utf8');
 ok(/\.ad-kpi-scroll\{max-height:200px;overflow:auto/.test(css) && /\.ad-kpi-scroll:focus-visible\{outline:2px solid/.test(css) && !/\.ad-kpi-table\{[^}]*display:block/.test(css), 'the scroll and a visible focus ring are on the wrapper; the table keeps table display (and its semantics)');
 ok(KPI_DEFS.every(k => /deleted account/.test(k.definition)) && KPI_DEFS.filter(k => /Not a finance ledger/.test(k.definition)).map(k => k.id).join() === 'paidOrders,revenueEGP', 'every definition says it counts surviving accounts; the money ones say they are not a finance ledger');
-ok(/KPI_SURVIVING/.test(panel + jsx) && (jsx.match(/ليست سجلًا ماليًا/g) || []).length === 2, 'the Arabic definitions say the same');
+ok(/KPI_SURVIVING/.test(panel + jsx) && (jsx.match(/This is not a financial record/g) || []).length === 2, 'the definitions say the same');
 ok(/const kpiText = \(v, hidden\) => hidden \? '<5' : v\.toLocaleString\('en-US'\)/.test(jsx) && /kpiText\(p\.value, p\.suppressed\)/.test(panel) && /k\.totalSuppressed \? '—'/.test(panel) && /KPI_SMALL/.test(jsx), 'the screen shows "<5" for a hidden day, "—" for a hidden total, and says why in the definition');
 const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');
 ok(/surviving accounts/.test(ops) && /not a finance ledger/.test(ops), 'docs/ADMIN_OPERATIONS.md says the KPIs count surviving accounts and are not a finance ledger');
