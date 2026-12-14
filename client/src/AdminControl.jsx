@@ -1,0 +1,190 @@
+// Stage 3 Control Center (admin): every learning engine switched and tuned live, automation rules with dry runs,
+// situation content (built-in visibility and custom branching scenes), learner broadcasts, engine insights and a
+// versioned change history with one-click rollback. English UI. Every change sends a written reason (audited).
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {Activity, AudioLines, Award, Bot, Copy, Eye, EyeOff, History, Info, Megaphone, MessagesSquare, Play, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Target, Trash2, Workflow, Zap} from 'lucide-react';
+import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
+import {ErrorState, LoadingState} from './AdminStates.jsx';
+import './adminControl.css';
+
+export const ControlIcon = SlidersHorizontal;
+const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['history', 'History', History]];
+
+export function ControlScreen({perms, onAuthLost}) {
+  const [section, setSection] = useState('engines');
+  const canEngines = perms.includes('engines.write'), canContent = perms.includes('content.write');
+  return <div className="cc" lang="en" dir="ltr">
+    <header className="cc-head"><div><span className="cc-kicker">Stage 3 · Control Center</span><h2>Every engine, one place.</h2><p>Changes apply to learners within seconds, no deploy needed. Each change asks for a reason and lands in the audit log.</p></div></header>
+    <nav className="cc-tabs" role="tablist" aria-label="Control Center sections">{SECTIONS.map(([id, label, I]) => <button key={id} role="tab" aria-selected={section === id} className={section === id ? 'on' : ''} onClick={() => setSection(id)}><I size={15} aria-hidden="true"/>{label}</button>)}</nav>
+    {!canEngines && <Notice kind="info">Your role can view the Control Center. Changing engines needs the engines.write permission (Owner or Administrator).</Notice>}
+    <div className="cc-body" key={section}>
+      {section === 'engines' ? <Engines can={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'automation' ? <Automation can={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'situations' ? <SituationsAdmin can={canContent} canEngines={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'insights' ? <Insights onAuthLost={onAuthLost}/>
+        : <HistoryView can={canEngines} onAuthLost={onAuthLost}/>}
+    </div>
+  </div>;
+}
+
+function useLoad(path, onAuthLost) {
+  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(async () => { setErr(''); try { setD(await adminApi(path)); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [path, onAuthLost]);
+  useEffect(() => { load(); }, [load]);
+  return {d, setD, err, load};
+}
+const Msg = ({act}) => act.msg.text ? <Notice kind={act.msg.kind === 'error' ? 'error' : 'success'}>{act.msg.text}</Notice> : null;
+
+// ---------------------------------------------------------------- engines
+function Field({p, value, onChange, disabled}) {
+  const id = 'f-' + p.key;
+  if (p.type === 'boolean') return <label className="cc-switch"><input type="checkbox" checked={!!value} onChange={e => onChange(e.target.checked)} disabled={disabled}/><span className="knob" aria-hidden="true"/><span>{p.label}</span></label>;
+  if (p.type === 'enum') return <label className="cc-field" htmlFor={id}><span>{p.label}</span><select id={id} value={value} onChange={e => onChange(e.target.value)} disabled={disabled}>{p.options.map(o => <option key={o}>{o}</option>)}</select></label>;
+  if (p.type === 'multi') return <fieldset className="cc-field"><legend>{p.label}</legend><div className="cc-chips">{p.options.map(o => <label key={o} className={'cc-chip ' + (value.includes(o) ? 'on' : '')}><input type="checkbox" checked={value.includes(o)} disabled={disabled} onChange={e => onChange(e.target.checked ? [...value, o] : value.filter(x => x !== o))}/>{o}</label>)}</div></fieldset>;
+  if (p.type === 'number') return <label className="cc-field" htmlFor={id}><span>{p.label} <b>{value}</b></span><input id={id} type="range" min={p.min} max={p.max} step={p.step} value={value} onChange={e => onChange(Number(e.target.value))} disabled={disabled}/><small>{p.min} – {p.max}</small></label>;
+  if (p.type === 'text') return <label className="cc-field wide" htmlFor={id}><span>{p.label}</span><input id={id} value={value} maxLength={p.max} onChange={e => onChange(e.target.value)} disabled={disabled}/></label>;
+  if (p.type === 'list') return <label className="cc-field wide" htmlFor={id}><span>{p.label}</span><input id={id} value={value.join(', ')} onChange={e => onChange(e.target.value.split(',').map(x => x.trim()).filter(Boolean))} disabled={disabled}/><small>Comma-separated ids</small></label>;
+  return null;
+}
+
+function Engines({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control', onAuthLost), act = useAction(onAuthLost), [draft, setDraft] = useState(null);
+  useEffect(() => { if (d) setDraft(JSON.parse(JSON.stringify(d.config.engines))); }, [d]);
+  const changes = useMemo(() => { if (!d || !draft) return {}; const out = {}; for (const [id, vals] of Object.entries(draft)) for (const [k, v] of Object.entries(vals)) if (JSON.stringify(v) !== JSON.stringify(d.config.engines[id][k])) (out[id] ||= {})[k] = v; return out; }, [d, draft]);
+  const count = Object.values(changes).reduce((a, x) => a + Object.keys(x).length, 0);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d || !draft) return <LoadingState/>;
+  const set = (id, k, v) => setDraft(x => ({...x, [id]: {...x[id], [k]: v}}));
+  const save = async () => { if (await act.run(() => adminApi('control/engines', {method: 'PUT', body: {engines: changes}, reasonHint: 'Why are you changing these engines? (recorded in the audit log)'}), r => `Saved as version ${r.config.version}. Learners get it within seconds.`)) load(); };
+  return <>
+    <div className="cc-bar"><span>Version <b>{d.config.version}</b>{d.config.updatedAt && <> · last change {fmtDate(d.config.updatedAt)}{d.config.updatedBy ? ` by ${d.config.updatedBy}` : ''}</>}</span>
+      <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={load}><RefreshCw size={15}/> Reload</button>{can && <><button type="button" className="ad-btn ghost" disabled={!count} onClick={() => setDraft(JSON.parse(JSON.stringify(d.config.engines)))}><RotateCcw size={15}/> Discard</button><button type="button" className="ad-btn" disabled={!count || act.busy} onClick={save}><Save size={15}/> Save {count ? `${count} change${count > 1 ? 's' : ''}` : ''}</button></>}</div></div>
+    <Msg act={act}/>
+    <div className="cc-engines">{d.catalog.map(e => { const I = ENGINE_ICON[e.id] || Zap, vals = draft[e.id], on = vals.enabled ?? (e.id === 'motion' ? vals.level !== 'off' : true); return <section key={e.id} className={'cc-engine c-' + e.color + (on ? '' : ' off') + (changes[e.id] ? ' dirty' : '')}>
+      <header><span className="cc-eicon"><I size={20}/></span><div><h3>{e.name}</h3><p>{e.description}</p></div>{'enabled' in vals && <Badge tone={on ? 'good' : 'warn'}>{on ? 'On' : 'Off'}</Badge>}</header>
+      <div className="cc-params">{e.params.map(p => <Field key={p.key} p={p} value={vals[p.key]} disabled={!can} onChange={v => set(e.id, p.key, v)}/>)}</div>
+      {!e.public && <small className="cc-private">Server-side only: learners never receive these values.</small>}
+    </section>; })}</div>
+  </>;
+}
+
+// ---------------------------------------------------------------- automation
+const blankRule = () => ({id: 'rule-' + Math.random().toString(36).slice(2, 7), name: 'New rule', enabled: false, cooldownDays: 7, conditions: [{field: 'daysInactive', op: 'gte', value: 3}], action: {type: 'message', tone: 'info', title: 'Hi {name}', body: 'Your next lesson is ready.'}});
+function Automation({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control/automation', onAuthLost), act = useAction(onAuthLost), [rules, setRules] = useState(null), [run, setRun] = useState(null), [openId, setOpenId] = useState(null);
+  useEffect(() => { if (d) setRules(JSON.parse(JSON.stringify(d.rules))); }, [d]);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d || !rules) return <LoadingState/>;
+  const dirty = JSON.stringify(rules) !== JSON.stringify(d.rules);
+  const upd = (i, patch) => setRules(rs => rs.map((r, j) => j === i ? {...r, ...patch} : r));
+  const save = async () => { if (await act.run(() => adminApi('control/automation/rules', {method: 'PUT', body: {rules}, reasonHint: 'Why are you changing the automation rules?'}), 'Rules saved. The next scheduled run uses them.')) load(); };
+  const start = async dryRun => { const r = await act.run(() => adminApi('control/automation/run', {method: 'POST', body: {dryRun}, reasonHint: dryRun ? 'Why are you running a dry run?' : 'Why are you running the rules now? Messages and bonuses will be sent.'}), r => dryRun ? `Dry run: ${r.matched} learner matches across ${r.rules} rules. Nothing was sent.` : `Run complete: ${r.acted} actions taken (${r.matched} matches).`); if (r) { setRun(r); load(); } };
+  return <>
+    <div className="cc-bar"><span>{rules.filter(r => r.enabled).length} of {rules.length} rules on · schedule in Engines › Automation engine</span>
+      <div className="cc-actions">{can && <><button type="button" className="ad-btn ghost" onClick={() => { const r = blankRule(); setRules(rs => [...rs, r]); setOpenId(r.id); }}><Plus size={15}/> New rule</button><button type="button" className="ad-btn ghost" disabled={act.busy || dirty} onClick={() => start(true)} title={dirty ? 'Save first' : ''}><Eye size={15}/> Dry run</button><button type="button" className="ad-btn ghost" disabled={act.busy || dirty} onClick={() => start(false)}><Play size={15}/> Run now</button><button type="button" className="ad-btn" disabled={!dirty || act.busy} onClick={save}><Save size={15}/> Save rules</button></>}</div></div>
+    <Msg act={act}/>
+    {run && <div className="x-card cc-run"><h3>{run.trigger === 'dry-run' ? 'Dry run result' : 'Run result'} · {run.learners} learners checked</h3><table className="cc-table"><thead><tr><th>Rule</th><th>Action</th><th>Matched</th><th>Acted</th><th>Sample</th></tr></thead><tbody>{run.detail.rules.map(r => <tr key={r.id}><td>{r.name}</td><td>{r.action}</td><td>{r.matched}</td><td>{r.acted}</td><td>{r.sample.map(x => x.name).join(', ') || '—'}</td></tr>)}</tbody></table></div>}
+    <div className="cc-rules">{rules.map((r, i) => <section key={r.id} className={'cc-rule ' + (r.enabled ? 'on' : '')}>
+      <header onClick={() => setOpenId(openId === r.id ? null : r.id)} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpenId(openId === r.id ? null : r.id)}>
+        <label className="cc-switch" onClick={e => e.stopPropagation()}><input type="checkbox" checked={r.enabled} disabled={!can} onChange={e => upd(i, {enabled: e.target.checked})}/><span className="knob"/></label>
+        <div><b>{r.name}</b><small>When {r.conditions.map(c => `${d.fields[c.field]?.label || c.field} ${d.ops[c.op]} ${c.value}`).join(' and ')} → {d.actions[r.action.type]?.label} · once per {r.cooldownDays} day{r.cooldownDays > 1 ? 's' : ''}</small></div>
+      </header>
+      {openId === r.id && <div className="cc-rule-edit">
+        <div className="cc-grid2"><label className="cc-field"><span>Name</span><input value={r.name} disabled={!can} onChange={e => upd(i, {name: e.target.value})}/></label><label className="cc-field"><span>Id</span><input value={r.id} disabled={!can} onChange={e => upd(i, {id: e.target.value.toLowerCase()})}/></label><label className="cc-field"><span>Cooldown (days)</span><input type="number" min="1" max="3650" value={r.cooldownDays} disabled={!can} onChange={e => upd(i, {cooldownDays: Number(e.target.value)})}/></label></div>
+        <h4>Conditions (all must match)</h4>
+        {r.conditions.map((c, k) => { const f = d.fields[c.field]; return <div key={k} className="cc-cond">
+          <select value={c.field} disabled={!can} onChange={e => { const nf = d.fields[e.target.value]; upd(i, {conditions: r.conditions.map((x, j) => j === k ? {field: e.target.value, op: nf.type === 'enum' ? 'eq' : 'gte', value: nf.type === 'enum' ? nf.options[0] : 1} : x)}); }}>{Object.entries(d.fields).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select>
+          <select value={c.op} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, op: e.target.value} : x)})}>{Object.entries(d.ops).filter(([o]) => f?.type !== 'enum' || ['eq', 'neq'].includes(o)).map(([o, sym]) => <option key={o} value={o}>{sym}</option>)}</select>
+          {f?.type === 'enum' ? <select value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: e.target.value} : x)})}>{f.options.map(o => <option key={o}>{o}</option>)}</select> : <input type="number" min="0" value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: Number(e.target.value)} : x)})}/>}
+          {can && r.conditions.length > 1 && <button type="button" className="ad-icon" aria-label="Remove condition" onClick={() => upd(i, {conditions: r.conditions.filter((_, j) => j !== k)})}><Trash2 size={14}/></button>}
+        </div>; })}
+        {can && r.conditions.length < 8 && <button type="button" className="ad-btn ghost" onClick={() => upd(i, {conditions: [...r.conditions, {field: 'xp', op: 'gte', value: 100}]})}><Plus size={14}/> Add condition</button>}
+        <h4>Action</h4>
+        <div className="cc-grid2"><label className="cc-field"><span>Type</span><select value={r.action.type} disabled={!can} onChange={e => upd(i, {action: e.target.value === 'message' ? {type: 'message', tone: 'info', title: 'Hi {name}', body: 'Message'} : e.target.value === 'bonus_xp' ? {type: 'bonus_xp', amount: 25, title: 'Bonus XP'} : {type: 'admin_digest'}})}>{Object.entries(d.actions).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select></label>
+          {r.action.type === 'message' && <label className="cc-field"><span>Tone</span><select value={r.action.tone} disabled={!can} onChange={e => upd(i, {action: {...r.action, tone: e.target.value}})}>{['info', 'success', 'warning'].map(o => <option key={o}>{o}</option>)}</select></label>}
+          {r.action.type === 'bonus_xp' && <label className="cc-field"><span>XP amount</span><input type="number" min="1" max="500" value={r.action.amount} disabled={!can} onChange={e => upd(i, {action: {...r.action, amount: Number(e.target.value)}})}/></label>}</div>
+        {r.action.type !== 'admin_digest' && <label className="cc-field wide"><span>Title</span><input value={r.action.title} maxLength={100} disabled={!can} onChange={e => upd(i, {action: {...r.action, title: e.target.value}})}/></label>}
+        {r.action.type === 'message' && <label className="cc-field wide"><span>Message ({'{name}'}, {'{streak}'}, {'{xp}'}, {'{weekXp}'} are filled in)</span><textarea rows={3} maxLength={600} value={r.action.body} disabled={!can} onChange={e => upd(i, {action: {...r.action, body: e.target.value}})}/></label>}
+        {can && <button type="button" className="ad-btn danger" onClick={() => setRules(rs => rs.filter((_, j) => j !== i))}><Trash2 size={14}/> Delete rule</button>}
+      </div>}
+    </section>)}</div>
+    <div className="x-card"><h3>Recent runs</h3>{d.runs.length ? <table className="cc-table"><thead><tr><th>When</th><th>Trigger</th><th>By</th><th>Rules</th><th>Matched</th><th>Acted</th></tr></thead><tbody>{d.runs.map(r => <tr key={r.id}><td>{fmtDate(r.startedAt)}</td><td><Badge tone={r.trigger === 'dry-run' ? 'warn' : 'good'}>{r.trigger}</Badge></td><td>{r.actor || 'scheduler'}</td><td>{r.rules}</td><td>{r.matched}</td><td>{r.acted}</td></tr>)}</tbody></table> : <p>No runs yet.</p>}</div>
+  </>;
+}
+
+// ---------------------------------------------------------------- situations
+const TEMPLATE = {id: 'my-scene', title: 'At the pharmacy', level: 'A2', category: 'Health', icon: 'ShieldCheck', color: 'coral', minutes: 5, place: 'City pharmacy', partner: {name: 'Ali', role: 'Pharmacist', mood: 'friendly'}, learnerRole: 'Customer', goal: 'Ask for something for a cold and how to take it.', vocabulary: ['cold', 'tablets', 'twice a day'],
+  goals: [{id: 'ask', label: 'Ask for help'}, {id: 'how', label: 'Ask how to take it'}], start: 'hello',
+  nodes: {hello: {say: 'Hello! How can I help you today?', hint: 'Try: "I have a cold. Do you have something for it?"', intents: [{id: 'cold', label: 'Ask for cold medicine', match: ['cold', 'flu', 'cough', 'medicine'], next: 'how', goal: 'ask'}]},
+    how: {say: 'These tablets will help. Any questions?', hint: 'Ask: "How often should I take them?"', intents: [{id: 'often', label: 'Ask how often', match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: 'Twice a day, after meals.'}]},
+    bye: {say: 'Feel better soon!', end: 'success'}}};
+function SituationsAdmin({can, canEngines, onAuthLost}) {
+  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState('');
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const hidden = new Set(d.hidden || []);
+  const toggleBuiltin = async id => { const next = hidden.has(id) ? [...hidden].filter(x => x !== id) : [...hidden, id]; if (await act.run(() => adminApi('control/engines', {method: 'PUT', body: {engines: {situations: {disabledBuiltins: next}}}, reasonHint: `Why are you ${hidden.has(id) ? 'showing' : 'hiding'} "${id}"?`}), 'Saved.')) load(); };
+  const edit = s => { setText(JSON.stringify(s, null, 2)); setParseErr(''); };
+  const save = async () => { let s; try { s = JSON.parse(text); } catch (e) { setParseErr('This is not valid JSON: ' + e.message); return; } setParseErr(''); if (await act.run(() => adminApi('control/situations/' + encodeURIComponent(s.id), {method: 'PUT', body: {situation: s}, reasonHint: 'Why are you publishing this situation?'}), `"${s.title}" is live for learners.`)) load(); };
+  const del = async id => { if (await act.run(() => adminApi('control/situations/' + encodeURIComponent(id), {method: 'DELETE', body: {}, reasonHint: `Why are you deleting "${id}"?`}), 'Deleted.')) load(); };
+  return <>
+    <Msg act={act}/>
+    <div className="cc-split">
+      <div className="x-card"><h3>Built-in situations ({d.builtin.length})</h3><p className="cc-muted">Hide any scene from learners. Hidden scenes keep their history.</p>
+        <ul className="cc-list">{d.builtin.map(s => <li key={s.id}><div><b>{s.title}</b><small>{s.level} · {s.category} · {Object.keys(s.nodes).length} steps · {s.goals.length} goals</small></div><div className="cc-actions"><button type="button" className="ad-icon" title="Copy as a new custom scene" aria-label={`Copy ${s.title}`} onClick={() => edit({...s, id: s.id + '-custom', title: s.title + ' (custom)'})}><Copy size={14}/></button>{canEngines && <button type="button" className={'ad-btn ' + (hidden.has(s.id) ? '' : 'ghost')} onClick={() => toggleBuiltin(s.id)}>{hidden.has(s.id) ? <><Eye size={14}/> Show</> : <><EyeOff size={14}/> Hide</>}</button>}</div></li>)}</ul>
+        <h3>Custom situations ({d.custom.length})</h3>
+        {d.custom.length ? <ul className="cc-list">{d.custom.map(s => <li key={s.id}><div><b>{s.title}</b><small>{s.id} · {s.level} · {s.enabled === false ? 'draft (hidden)' : 'live'} · updated {fmtDate(s.updatedAt)}</small></div>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(s)}>Edit</button><button type="button" className="ad-icon" aria-label={`Delete ${s.title}`} onClick={() => del(s.id)}><Trash2 size={14}/></button></div>}</li>)}</ul> : <p className="cc-muted">None yet. Start from the template or copy a built-in scene.</p>}
+      </div>
+      <div className="x-card cc-editor"><div className="cc-bar"><h3>Scene editor</h3>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(TEMPLATE)}><Plus size={14}/> Template</button><button type="button" className="ad-btn" disabled={!text.trim() || act.busy} onClick={save}><Save size={14}/> Validate & publish</button></div>}</div>
+        <p className="cc-muted">A scene is a graph: each node is what the partner says plus the intents a learner may answer with (match = phrases or keywords, next = the node it leads to, goal = the goal it ticks). Set <code>"enabled": false</code> to keep it as a hidden draft. The server checks every link before publishing.</p>
+        <textarea className="cc-code" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="Click Template, or copy a built-in scene, to start." disabled={!can} aria-label="Situation JSON"/>
+        {parseErr && <Notice kind="error">{parseErr}</Notice>}
+      </div>
+    </div>
+  </>;
+}
+
+// ---------------------------------------------------------------- broadcast
+function Broadcast({can, onAuthLost}) {
+  const act = useAction(onAuthLost), [f, setF] = useState({title: '', body: '', tone: 'info', audience: 'all'});
+  const send = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/broadcast', {method: 'POST', body: f, reasonHint: 'Why are you sending this message to learners? (password and reason are required)'}), r => `Sent to ${r.sent} learner${r.sent === 1 ? '' : 's'}. It appears in their message inbox.`)) setF({...f, title: '', body: ''}); };
+  return <div className="cc-split">
+    <form className="x-card cc-form" onSubmit={send}><h3><Megaphone size={18}/> Message every learner</h3><p className="cc-muted">Appears in the learner's in-app inbox (the bell). For a banner on every screen, use Engines › Announcements.</p>
+      <label className="cc-field wide"><span>Title</span><input required minLength={3} maxLength={100} value={f.title} onChange={e => setF({...f, title: e.target.value})} disabled={!can}/></label>
+      <label className="cc-field wide"><span>Message</span><textarea required minLength={3} maxLength={600} rows={5} value={f.body} onChange={e => setF({...f, body: e.target.value})} disabled={!can}/></label>
+      <div className="cc-grid2"><label className="cc-field"><span>Tone</span><select value={f.tone} onChange={e => setF({...f, tone: e.target.value})} disabled={!can}>{['info', 'success', 'warning'].map(o => <option key={o}>{o}</option>)}</select></label>
+        <label className="cc-field"><span>Audience</span><select value={f.audience} onChange={e => setF({...f, audience: e.target.value})} disabled={!can}><option value="all">All active accounts</option><option value="active">Practised in the last 14 days</option><option value="subscribers">Current subscribers</option></select></label></div>
+      <Msg act={act}/>
+      {can && <button className="ad-btn" disabled={act.busy || f.title.trim().length < 3 || f.body.trim().length < 3}><Megaphone size={15}/> Send broadcast</button>}
+    </form>
+    <div className="x-card cc-preview"><h3>Preview</h3><div className={'cc-msg t-' + f.tone}><span>From the team</span><b>{f.title || 'Your title'}</b><p>{f.body || 'Your message to learners.'}</p></div></div>
+  </div>;
+}
+
+// ---------------------------------------------------------------- insights
+function Insights({onAuthLost}) {
+  const {d, err, load} = useLoad('control/insights', onAuthLost);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const max = Math.max(1, ...d.byDay.map(x => x.activities));
+  return <>
+    <div className="ad-metrics cc-metrics">{[['Learners', d.totals.users], ['Active in 7 days', d.totals.active7], ['Suspended', d.totals.suspended], ['Voice attempts', d.voice.attempts], ['Avg voice score', d.voice.avgScore ?? '—'], ['Messages sent', d.totals.messages]].map(([k, v]) => <div key={k} className="ad-metric"><small>{k}</small><strong>{v}</strong></div>)}</div>
+    <div className="x-card"><h3>Engine activity · last 14 days</h3>{d.byDay.length ? <div className="cc-chart" role="img" aria-label="Activities per day">{d.byDay.map(x => <div key={x.day} className="col" title={`${x.day}: ${x.activities} activities, ${x.learners} learners`}><div className="stack" style={{height: (x.activities / max * 100) + '%'}}><i className="sit" style={{flex: x.situations}}/><i className="voice" style={{flex: x.voice}}/><i className="ch" style={{flex: x.challenges}}/><i className="other" style={{flex: Math.max(0, x.activities - x.situations - x.voice - x.challenges)}}/></div><small>{x.day.slice(5)}</small></div>)}</div> : <p className="cc-muted">No activity yet.</p>}
+      <div className="cc-legend"><span><i className="sit"/> Situations</span><span><i className="voice"/> Voice</span><span><i className="ch"/> Challenges</span><span><i className="other"/> Other</span></div></div>
+    <div className="x-card"><h3>Most played situations</h3>{d.topSituations.length ? <table className="cc-table"><thead><tr><th>Situation</th><th>Plays</th><th>Average score</th></tr></thead><tbody>{d.topSituations.map(s => <tr key={s.id}><td>{s.id}</td><td>{s.plays}</td><td>{s.avgScore ?? '—'}</td></tr>)}</tbody></table> : <p className="cc-muted">No plays yet.</p>}</div>
+  </>;
+}
+
+// ---------------------------------------------------------------- history
+function HistoryView({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control', onAuthLost), act = useAction(onAuthLost);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const restore = async v => { if (await act.run(() => adminApi('control/rollback', {method: 'POST', body: {version: v}, reasonHint: `Why are you restoring version ${v}?`}), r => `Restored. Now on version ${r.config.version}.`)) load(); };
+  return <>
+    <Msg act={act}/>
+    <div className="x-card"><h3>Version history (last 25)</h3>{d.history.length ? <ol className="cc-history">{d.history.map(h => <li key={h.version}><div><b>Version {h.version}</b><small>{fmtDate(h.at)}{h.by ? ` · ${h.by}` : ''}</small><ul>{h.changes.slice(0, 8).map((c, i) => <li key={i}><code>{c.engine}.{c.key}</code>: {JSON.stringify(c.from)} → <b>{JSON.stringify(c.to)}</b></li>)}{h.changes.length > 8 && <li>…and {h.changes.length - 8} more</li>}</ul></div>{can && h.version !== d.config.version && <button type="button" className="ad-btn ghost" onClick={() => restore(h.version)}><RotateCcw size={14}/> Restore</button>}</li>)}</ol> : <p className="cc-muted">No changes yet. Every saved change appears here and can be restored.</p>}</div>
+  </>;
+}

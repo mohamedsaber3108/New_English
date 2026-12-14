@@ -33,6 +33,8 @@ import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} fr
 import {LANDING_KEY, parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, contentHash, adminView as landingAdminView} from './landing.js';
 import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
 import {currentPrices, parsePriceChange} from './prices.js';
+import {createStage3} from './stage3/service.js';
+import {registerControlRoutes} from './stage3/admin-routes.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
@@ -52,6 +54,7 @@ export const PERMISSIONS = {
   'content.write': 'Edit landing page text as a draft and publish it (reason and audit; publishing needs a step-up)',
   'data.export': 'Download CSV exports (learners or orders, with the matching read permission); step-up, reason, audited',
   'prices.write': 'Change the price book (new prices with an effective date); owner only by default',
+  'engines.write': 'Stage 3 Control Center: tune and switch learning engines, edit automation rules, run automations and send learner broadcasts (reason and audit; broadcasts need a step-up)',
 };
 const ALL = Object.keys(PERMISSIONS);
 export const ROLES = {
@@ -150,9 +153,10 @@ const stepUp = (req, res, next) => {
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
 };
 
-export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry(), aiSwitch = null, aiConfigured = () => false} = {}) {
+export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry(), aiSwitch = null, aiConfigured = () => false, stage3 = null} = {}) {
   const router = express.Router();
   const {repo} = customer;
+  const control = stage3 || createStage3(repo);
   const db = () => customer.db();
   const audit = (q, input) => repo.audit.append(q, input);
   const actorOf = req => req.admin.legacy ? {type: 'legacy-token'} : {type: 'admin', id: req.admin.id, role: req.admin.role};
@@ -592,6 +596,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
 
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
   router.get('/admin/engines', requireAdmin('dashboard.read'), enginesHandler(engines));
+  // Stage 3 Control Center (server/stage3/admin-routes.js): engines, automation, situations, broadcasts, insights.
+  registerControlRoutes(router, {stage3: control, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db});
 
   router.get('/admin/backup-status', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await readBackupStatus()); } catch (e) { fail(res, e); }

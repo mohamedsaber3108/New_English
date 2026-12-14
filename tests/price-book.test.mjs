@@ -211,7 +211,7 @@ const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.ur
 ok(/prices=\{catalog\.prices\}/.test(await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8')) && /prices\?\.\[id\]\?\.\[t\]/.test(mkt), 'the pricing page reads catalog.prices');
 {
   const adm = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-  const screen = adm.slice(adm.indexOf('function PricesScreen'), adm.indexOf('سجل الأسعار'));
+  const screen = adm.slice(adm.indexOf('function PricesScreen'), adm.indexOf('Price history'));
   ok(/<div [^>]*aria-live="polite"[^>]*data-testid="prices-live"[^>]*><Notice kind=\{act\.msg\.kind\} live=\{false\}>/.test(screen), 'the price form result sits in an always-mounted aria-live region (PR 49 low)');
   ok(/role=\{live \?/.test(adm), 'Notice drops its own role inside a live region (no double announcement)');
 }

@@ -9,10 +9,10 @@ let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const row = (name, {enabled = true, error = null, description = name} = {}) => ({name, description, version: '1', enabled, health: {last_ok_at: null, last_error: error}});
 
-ok(engineState(row('scheduler'))[1] === 'يعمل', 'a healthy engine reads يعمل');
-ok(engineState(row('ai', {enabled: false}))[1] === 'متوقف', 'a disabled engine reads متوقف');
-ok(engineState(row('backup', {error: 'timeout'}))[1] === 'متعطل جزئيًا', 'an engine with an error reads متعطل جزئيًا');
-ok(engineState(row('scheduler', {description: 'Preview: SM-2 review scheduler'}))[1] === 'يعمل', 'a "Preview: " description alone no longer makes the badge تجريبي (no text parsing)');
+ok(engineState(row('scheduler'))[1] === 'On', 'a healthy engine reads On');
+ok(engineState(row('ai', {enabled: false}))[1] === 'Stopped', 'a disabled engine reads Stopped');
+ok(engineState(row('backup', {error: 'timeout'}))[1] === 'Partly down', 'an engine with an error reads Partly down');
+ok(engineState(row('scheduler', {description: 'Preview: SM-2 review scheduler'}))[1] === 'On', 'a "Preview: " description alone no longer makes the badge Preview (no text parsing)');
 ok(PREVIEW_ENGINE_IDS.length === 0 && !isPreviewEngine('scheduler'), 'no engine is in preview today');
 
 // The preview list and the registered statuses agree (a preview engine must be listed, and only those).

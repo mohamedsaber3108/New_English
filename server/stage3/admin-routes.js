@@ -1,0 +1,119 @@
+// Stage 3 Control Center admin routes, registered inside the admin router (server/admin.js) so they share its
+// sessions, RBAC, step-up and the audit chain. Every change needs a written reason and is audited.
+//   GET    /admin/control                      engine catalog, current values, version history, runner status
+//   PUT    /admin/control/engines              {engines: {id: {param: value}}, reason}          engines.write
+//   POST   /admin/control/rollback             {version, reason}                                engines.write
+//   GET    /admin/control/automation           rules, field/action schema, recent runs
+//   PUT    /admin/control/automation/rules     {rules: [...], reason}                           engines.write
+//   POST   /admin/control/automation/run       {dryRun, reason}                                 engines.write
+//   GET    /admin/control/situations           built-in and custom situations (full graphs)
+//   PUT    /admin/control/situations/:id       {situation, reason}                              content.write
+//   DELETE /admin/control/situations/:id       {reason}                                         content.write
+//   POST   /admin/control/broadcast            {title, body, tone, audience, reason}            engines.write + step-up
+//   GET    /admin/control/insights             engine usage over 14 days
+import {catalogView} from './control.js';
+import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
+import {BUILTIN_SITUATIONS} from './situations.js';
+
+export const CONTROL_ROUTES = {
+  'GET /admin/control': 'dashboard.read',
+  'PUT /admin/control/engines': 'engines.write',
+  'POST /admin/control/rollback': 'engines.write',
+  'GET /admin/control/automation': 'dashboard.read',
+  'PUT /admin/control/automation/rules': 'engines.write',
+  'POST /admin/control/automation/run': 'engines.write',
+  'GET /admin/control/situations': 'dashboard.read',
+  'PUT /admin/control/situations/:id': 'content.write',
+  'DELETE /admin/control/situations/:id': 'content.write',
+  'POST /admin/control/broadcast': 'engines.write',
+  'GET /admin/control/insights': 'dashboard.read',
+};
+
+export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db}) {
+  const target = id => ({type: 'setting', id});
+  // Step-up only when the request can reach many learners at once (a live run, or rules that message or give XP).
+  const stepUpIf = pred => (req, res, next) => pred(req) ? stepUp(req, res, next) : next();
+  const massRules = req => Array.isArray(req.body?.rules) && req.body.rules.some(r => r && r.enabled !== false && ['message', 'bonus_xp'].includes(r.action?.type));
+  // Read-only admins see run counts only, never learner ids or names.
+  const noSample = run => run && {...run, detail: {...run.detail, rules: (run.detail?.rules || []).map(({sample, ...r}) => r)}};
+  router.get('/admin/control', requireAdmin('dashboard.read'), async (_req, res) => {
+    try {
+      const q = await db();
+      res.json({catalog: catalogView(), config: await stage3.control(q), history: await stage3.history(q), lastRun: noSample((await stage3.runs(q, 1))[0] || null)});
+    } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/control/engines', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const r = await stage3.saveControl(d, req.body?.engines, req.admin);
+      if (r.changes.length) await d.tx(q => audit(q, {event: 'control_engines_changed', actor: actorOf(req), target: target('control_center'), meta: {reason, version: r.config.version, changes: r.changes.slice(0, 40)}}));
+      res.json({config: r.config, changes: r.changes, history: await stage3.history(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/rollback', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const r = await stage3.rollback(d, req.body?.version, req.admin);
+      await d.tx(q => audit(q, {event: 'control_engines_rolled_back', actor: actorOf(req), target: target('control_center'), meta: {reason, to: Number(req.body?.version), version: r.config.version}}));
+      res.json({config: r.config, changes: r.changes, history: await stage3.history(d)});
+    } catch (e) { fail(res, e); }
+  });
+
+  router.get('/admin/control/automation', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { const q = await db(); res.json({rules: await stage3.rules(q), presets: PRESET_RULES, fields: FIELDS, ops: OPS, actions: ACTIONS, runs: (await stage3.runs(q, 15)).map(noSample)}); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/control/automation/rules', requireAdmin('engines.write'), stepUpIf(massRules), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const rules = await stage3.saveRules(d, req.body?.rules);
+      await d.tx(q => audit(q, {event: 'automation_rules_saved', actor: actorOf(req), target: target('automation_rules'), meta: {reason, rules: rules.map(r => ({id: r.id, enabled: r.enabled, action: r.action.type}))}}));
+      res.json({rules});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/automation/run', requireAdmin('engines.write'), stepUpIf(req => req.body?.dryRun === false), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db(), dryRun = req.body?.dryRun !== false;
+      // A live run is audited before it acts, so a failed audit write stops it.
+      if (!dryRun) await d.tx(q => audit(q, {event: 'automation_run_started', actor: actorOf(req), target: target('automation_rules'), meta: {reason}}));
+      const r = await stage3.runAutomation(d, {trigger: 'manual', actor: req.admin?.email || req.admin?.id || null, dryRun});
+      await d.tx(q => audit(q, {event: dryRun ? 'automation_dry_run' : 'automation_run', actor: actorOf(req), target: target('automation_rules'), meta: {reason, matched: r.matched, acted: r.acted}}));
+      res.json(r);
+    } catch (e) { fail(res, e); }
+  });
+
+  router.get('/admin/control/situations', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { const q = await db(), ctl = await stage3.control(q); res.json({builtin: BUILTIN_SITUATIONS, hidden: ctl.engines.situations.disabledBuiltins, custom: await stage3.customSituations(q)}); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/control/situations/:id', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db(), s = req.body?.situation;
+      if (!s || s.id !== req.params.id) return res.status(400).json({error: 'The situation id must match the address.'});
+      const saved = await stage3.saveSituation(d, s);
+      stage3.invalidate();
+      await d.tx(q => audit(q, {event: 'situation_saved', actor: actorOf(req), target: {type: 'situation', id: saved.id}, meta: {reason, nodes: Object.keys(saved.nodes).length, enabled: saved.enabled}}));
+      res.json({situation: saved});
+    } catch (e) { fail(res, Object.assign(e, e.errors ? {message: e.message} : {})); }
+  });
+  router.delete('/admin/control/situations/:id', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      await stage3.deleteSituation(d, String(req.params.id));
+      stage3.invalidate();
+      await d.tx(q => audit(q, {event: 'situation_deleted', actor: actorOf(req), target: {type: 'situation', id: String(req.params.id).slice(0, 40)}, meta: {reason}}));
+      res.json({ok: true});
+    } catch (e) { fail(res, e); }
+  });
+
+  router.post('/admin/control/broadcast', requireAdmin('engines.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db(), b = req.body || {};
+      await d.tx(q => audit(q, {event: 'learner_broadcast_started', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', title: String(b.title || '').slice(0, 100)}}));
+      const r = await stage3.broadcast(d, {title: b.title, body: b.body, tone: b.tone || 'info', audience: b.audience || 'all'});
+      await d.tx(q => audit(q, {event: 'learner_broadcast_sent', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', sent: r.sent, title: String(b.title || '').slice(0, 100)}}));
+      res.json(r);
+    } catch (e) { fail(res, e); }
+  });
+  router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }
+  });
+}

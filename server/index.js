@@ -27,6 +27,8 @@ import {learnerDay,msUntilCairoMidnight} from './learning.js';
 import {scenarios} from '../client/src/data.js';
 import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,eventTurnOf,scenarioEngineEnabled,SCENARIOS as SCENES} from './scenarios/engine.js';
 import {RUBRIC as SCENE_RUBRIC} from './scenarios/schema.js';
+import {createStage3} from './stage3/service.js';
+import {platformRouter} from './stage3/router.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
 const configFindings=checkConfig();
@@ -52,9 +54,11 @@ const AI_PAUSED={en:'Live AI is paused by the team for now. Guided practice is s
 app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method))return next();const origin=req.get('origin');if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Invalid origin'});next()});
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
+// Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
+const stage3=createStage3(customer.repo);app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.
-app.use('/api',adminRouter(customer,{root,leadsFile:process.env.LEADS_FILE||join(root,'data','leads.jsonl'),integrations:()=>({
+app.use('/api',adminRouter(customer,{stage3,root,leadsFile:process.env.LEADS_FILE||join(root,'data','leads.jsonl'),integrations:()=>({
   storage:customer.storageBackend(),
   payments:customer.paymentEnabled()?'configured':'awaiting credentials',
   email:process.env.RESEND_API_KEY&&process.env.EMAIL_FROM?'configured':'awaiting credentials',
@@ -239,6 +243,9 @@ const SW_FILES=new Set(['sw.js','sw-policy.js','offline.html','offline.js']);app
 // Group practice rooms (WebSocket). Coordination is delegated to the room hub: Redis-backed when REDIS_URL is set,
 // so learners connected to different app instances share one room and the 4-person cap holds globally.
 const hub=createRoomHub();
+let stopAutomation=()=>{};
+// Stage 3 engines in the health registry: each check reads the Control Center (one meta row).
+for(const [id,name] of [['voice','Voice & pronunciation engine (Stage 3)'],['situations','Situations role-play engine (Stage 3)'],['gamification','Gamification engine (Stage 3)'],['challenges','Daily challenge engine (Stage 3)'],['automation','Automation engine (Stage 3)']])engines.register({id:'s3_'+id,name,owner:'server/stage3',version:'3',status:'on',health:async()=>{const c=await stage3.control(await customer.db());return c.engines[id].enabled===false?{ok:true,detail:'switched off in Control Center'}:{ok:true,detail:'on'}}});
 registerCoreEngines(engines,{db:customer.db,repo:customer.repo,limiter,hub,aiConfigured,paymentConfigured:customer.paymentEnabled,readBackupStatus});
 const wss=new WebSocketServer({server,path:'/api/rooms',maxPayload:4096});
 const safeName=v=>String(v||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24)||'Learner';
@@ -276,11 +283,11 @@ wss.on('close',()=>clearInterval(roomPing));
 // Open the database (migrations + one-time legacy import) before accepting traffic, so a broken database fails the
 // start instead of the first request. The listener then serves; readiness reflects storage health.
 let shuttingDown=false;
-customer.db().then(()=>server.listen(port,'0.0.0.0',()=>log('info','listening',{port,storage:customer.storageBackend()})))
+customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
   .catch(e=>{log('error','database unavailable at startup',{error:e.message});process.exit(1)});
 // Graceful shutdown (systemd SIGTERM, Ctrl+C, or an IPC 'shutdown' message from a supervising process/test):
 // stop accepting connections, let in-flight requests finish (max 5 s), close sockets, rooms, limiter and the database.
-async function shutdown(reason){
+async function shutdown(reason){try{stopAutomation()}catch{}
   if(shuttingDown)return;shuttingDown=true;
   log('info','shutting down',{reason});
   const force=setTimeout(()=>process.exit(0),5000);force.unref();

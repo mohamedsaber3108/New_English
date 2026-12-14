@@ -38,7 +38,7 @@ const PAGES = [
   ['privacy', 'privacy', 'ar', {selector: '.x-dataflow table'}], // SHC-4: consent choices and the data-flow table
   ['home', 'home-dashboard', 'en', {selector: '.page.dashboard'}],
   ['coach', 'coach', 'en', {selector: '.coach-layout'}],
-  ['admin', 'admin-signin', 'ar', {title: 'التشغيل | USAM Language', selector: 'input[type=password]'}],
+  ['admin', 'admin-signin', 'en', {title: 'Operations | USAM Language', selector: 'input[type=password]'}],
 ];
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -90,7 +90,7 @@ try {
   await page.reload(); // the sign-in page is already open on #admin: reload so the console reads the new session
   await page.waitForFunction(() => !!document.querySelector('.ad-envbar') && !!document.querySelector('.ad-nav-group') && !document.querySelector('[data-state="loading"]'), null, {timeout: 20000});
   await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
-  ok(await page.evaluate(() => document.documentElement.lang) === 'ar', 'admin-console: page language is ar');
+  ok(await page.evaluate(() => document.documentElement.lang) === 'en', 'admin-console: page language is en (Stage 3 English admin)');
   await scan('admin-console');
   // ADM-18: the quick-search dialog open, with a query that lists results
   await page.locator('.ad-pal-open').click();

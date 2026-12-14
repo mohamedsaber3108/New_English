@@ -14,11 +14,11 @@ const viewer = groupTabs(['overview', 'users', 'orders', 'support', 'leads'].map
 ok(viewer.length === 3 && !viewer.some(x => x.id === 'admin'), 'a group with no section for this role is not shown');
 const later = groupTabs([t('overview'), t('kpi-new'), t('ai'), t('settings')]);
 ok(later.find(x => x.id === 'ops').tabs.map(y => y.id).join() === 'overview,ai' && later.at(-1).tabs.map(y => y.id).join() === 'settings,kpi-new', 'sections from other PRs land in their group (ai, settings); an unknown one goes to the last group, never lost');
-ok(NAV_GROUPS.every(x => /[\u0600-\u06FF]/.test(x.label)), 'group labels are Arabic');
+ok(NAV_GROUPS.every(x => /^[A-Z][A-Za-z &]+$/.test(x.label)) && NAV_GROUPS.find(x => x.id === 'engines').ids.includes('control'), 'group labels are English; the Stage 3 Control Center has its own group');
 
-ok(envBadge('production').tone === 'warn' && envBadge('production').production && envBadge('production').label === 'الإنتاج', 'production: highlighted, labelled "الإنتاج" only');
+ok(envBadge('production').tone === 'warn' && envBadge('production').production && envBadge('production').label === 'Production', 'production: highlighted, labelled "Production" only');
 ok(['prod', 'live', 'PRODUCTION', 'eu-1'].every(e => envBadge(e).production && envBadge(e).tone === 'warn') && envBadge('live').label === 'live', 'any other name (prod, live, eu-1) is highlighted too and shown as is');
-ok(['development', 'test', 'staging', 'local', undefined].every(e => !envBadge(e).production && envBadge(e).tone === 'neutral') && envBadge('staging').label === 'نسخة تجريبية' && envBadge(undefined).label === 'بيئة التطوير', 'only development, test, staging and local are plain');
+ok(['development', 'test', 'staging', 'local', undefined].every(e => !envBadge(e).production && envBadge(e).tone === 'neutral') && envBadge('staging').label === 'Staging copy' && envBadge(undefined).label === 'Development', 'only development, test, staging and local are plain');
 
 const now = 1_000_000_000;
 ok(!isStale(0, now) && !isStale(now - STALE_MS, now) && isStale(now - STALE_MS - 1, now) && STALE_MS === 300000, 'data older than 5 minutes is stale; never loaded is not stale');
@@ -27,9 +27,9 @@ const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 
 const states = await readFile(new URL('../client/src/AdminStates.jsx', import.meta.url), 'utf8');
 ok(['LoadingState', 'EmptyState', 'NoPermission', 'ErrorState', 'StaleState'].every(n => new RegExp(`export function ${n}\\(`).test(states)), 'shared state components: loading, empty, no permission, error, stale');
 const fn = n => states.slice(states.indexOf(`export function ${n}(`), states.indexOf('\n}', states.indexOf(`export function ${n}(`)));
-ok(/role="status" aria-live="polite" data-state="loading"/.test(fn('LoadingState')) && /جاري التحميل/.test(fn('LoadingState')), 'loading: a polite status with the words "جاري التحميل"');
-ok(/role="alert" data-state="error"/.test(fn('ErrorState')) && /إعادة المحاولة/.test(fn('ErrorState')) && /onClick=\{onRetry\}/.test(fn('ErrorState')), 'error: an alert with the message and a retry button');
-ok(/role="status" data-state="stale"/.test(fn('StaleState')) && /وقد تكون قديمة/.test(fn('StaleState')) && /onClick=\{onRefresh\}/.test(fn('StaleState')), 'stale: a status saying the data may be old, with a refresh button');
+ok(/role="status" aria-live="polite" data-state="loading"/.test(fn('LoadingState')) && /Loading…/.test(fn('LoadingState')), 'loading: a polite status with the words "جاري التحميل"');
+ok(/role="alert" data-state="error"/.test(fn('ErrorState')) && /Try again/.test(fn('ErrorState')) && /onClick=\{onRetry\}/.test(fn('ErrorState')), 'error: an alert with the message and a retry button');
+ok(/role="status" data-state="stale"/.test(fn('StaleState')) && /may be out of date/.test(fn('StaleState')) && /onClick=\{onRefresh\}/.test(fn('StaleState')), 'stale: a status saying the data may be old, with a refresh button');
 ok(/role="status" data-state="no-permission"/.test(fn('NoPermission')) && /data-state="empty"/.test(fn('EmptyState')), 'no permission and empty states are marked and worded');
 ok(/setErrorStatus\(e\.status === 403 && \(e\.data\?\.stepUp \|\| e\.data\?\.mfaEnrollmentRequired\) \? 0 : e\.status \|\| 0\)/.test(jsx), 'no-permission only for a plain 403 (a 403 asking for step-up or MFA enrolment is shown as an error)');
 const listState = jsx.slice(jsx.indexOf('function ListState('), jsx.indexOf('// ---------------------------------------------------------------- sign-in'));

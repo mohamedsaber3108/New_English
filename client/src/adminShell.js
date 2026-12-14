@@ -4,10 +4,11 @@ import {isProduction} from './environment.js';
 
 // Sections by job. A section id that is not listed (a screen added later) goes to the last group, so it is never lost.
 export const NAV_GROUPS = [
-  {id: 'ops', label: 'التشغيل', ids: ['overview', 'inbox', 'ai']},
-  {id: 'learners', label: 'المتعلمون والمبيعات', ids: ['users', 'learning', 'winback', 'orders', 'prices', 'approvals']},
-  {id: 'contact', label: 'التواصل', ids: ['support', 'leads']},
-  {id: 'admin', label: 'الإدارة والأمان', ids: ['audit', 'admins', 'settings', 'exports', 'landing']},
+  {id: 'ops', label: 'Operations', ids: ['overview', 'inbox', 'ai']},
+  {id: 'engines', label: 'Learning engines', ids: ['control']},
+  {id: 'learners', label: 'Learners & sales', ids: ['users', 'learning', 'winback', 'orders', 'prices', 'approvals']},
+  {id: 'contact', label: 'Contact', ids: ['support', 'leads']},
+  {id: 'admin', label: 'Administration & security', ids: ['audit', 'admins', 'settings', 'exports', 'landing']},
 ];
 
 // tabs: the sections this role may open, in TABS order. Returns non-empty groups only, each keeping that order.
@@ -21,7 +22,7 @@ export function groupTabs(tabs) {
 
 // The environment bar. environment comes from the server (APP_ENV, else NODE_ENV). Only the known test copies are
 // plain; every other name (production, prod, live, eu-1 ...) is highlighted, because it may hold real data.
-const ENV_AR = {production: 'الإنتاج', staging: 'نسخة تجريبية', development: 'بيئة التطوير', test: 'بيئة الاختبار', local: 'نسخة محلية'};
+const ENV_AR = {production: 'Production', staging: 'Staging copy', development: 'Development', test: 'Test', local: 'Local copy'};
 export function envBadge(environment) {
   const e = String(environment || 'development').toLowerCase();
   const production = isProduction(e); // the shared rule (client/src/environment.js), also used for event traffic

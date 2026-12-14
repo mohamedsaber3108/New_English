@@ -22,7 +22,7 @@ for (const page of ['home', 'path', 'coach', 'practice', 'world', 'review', 'pro
 ok(new Set(['home', 'path', 'coach', 'practice', 'world', 'review', 'progress'].map(p => pageMeta(p).title)).size === 7, 'each side-menu page has its own title');
 {
   const titles = WORKSPACE_PAGES.map(p => pageMeta(p).title);
-  ok(WORKSPACE_PAGES.length === 13 && new Set(titles).size === WORKSPACE_PAGES.length, `all ${WORKSPACE_PAGES.length} workspace routes (menu + pronunciation, writing, story, group, settings, engines) have a unique title`);
+  ok(WORKSPACE_PAGES.length === 16 && new Set(titles).size === WORKSPACE_PAGES.length, `all ${WORKSPACE_PAGES.length} workspace routes (menu incl. situations, voice studio, achievements + pronunciation, writing, story, group, settings, engines) have a unique title`);
   ok(WORKSPACE_PAGES.every(p => pageMeta(p).lang === 'en' && pageMeta(p).dir === 'ltr' && !hasArabic(pageMeta(p).title) && !/^Learn English/.test(pageMeta(p).title)), 'no workspace route falls back to the generic title');
   const arabicTitles = [...ARABIC_PAGES.filter(p => !['forgot-password', 'reset-password', 'verify-email', 'payment-result'].includes(p)), 'admin'].map(p => pageMeta(p).title);
   ok(new Set([...titles, ...arabicTitles]).size === titles.length + arabicTitles.length, 'no Arabic page title equals another page title');
