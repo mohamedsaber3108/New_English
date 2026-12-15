@@ -24,7 +24,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'automation' ? <Automation can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'situations' ? <SituationsAdmin can={canContent} canEngines={canEngines} onAuthLost={onAuthLost}/>
         : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
-        : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
+        : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
         : <HistoryView can={canEngines} onAuthLost={onAuthLost}/>}
     </div>
@@ -194,6 +194,17 @@ function Funnel({onAuthLost}) {
     {open && (!one ? <LoadingState/> : one.error ? <Notice kind="error">Could not load the steps.</Notice> : <div className="cc-funnel" id="funnel-detail"><h4>{open}: {one.starts} started · {one.droppedPct == null ? '' : `${one.droppedPct}% did not finish`}</h4>
       <ul className="cc-list">{one.steps.map(x => <li key={x.node}><div><b>{x.node}</b><small>{x.reachedPct ?? '—'} visits per 100 starts ({x.visits})</small></div><div className="cc-bar-mini" aria-hidden="true"><i style={{width: (x.reachedPct || 0) + '%'}}/></div></li>)}
         {Object.entries(one.ends).map(([k, v]) => <li key={k}><div><b>Ended: {k}</b><small>{v}</small></div></li>)}</ul></div>)}
+  </div>;
+}
+
+// ---------------------------------------------------------------- retention cohorts (upgrade 30)
+function Cohorts({onAuthLost}) {
+  const {d, err, load} = useLoad('control/cohorts', onAuthLost);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const cell = v => v == null ? '—' : v + '%';
+  return <div className="x-card"><h3>Who keeps practising · signup weeks</h3><p className="cc-muted">Each row is the learners who signed up that week; each column is the share who practised in their 1st, 2nd, 3rd and 4th week. "—" means that week has not happened yet.</p>
+    <table className="cc-table"><thead><tr><th scope="col">Week starting</th><th scope="col">Signups</th><th scope="col">Week 1</th><th scope="col">Week 2</th><th scope="col">Week 3</th><th scope="col">Week 4</th></tr></thead><tbody>{d.cohorts.map(c => <tr key={c.weekStarting}><td>{c.weekStarting}</td><td>{c.signups}</td>{c.active.map((v, i) => <td key={i}>{cell(v)}</td>)}</tr>)}</tbody></table>
   </div>;
 }
 

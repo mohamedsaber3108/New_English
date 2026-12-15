@@ -369,6 +369,24 @@ export function createStage3(repo) {
     }
     return {passedAttempts: attempts, sounds: [...by.values()].sort((a, b) => b.total - a.total)};
   }
+  // ---------------- retention cohorts (upgrade 30): learners grouped by signup week, and the share who practised in
+  // each of their first weeks. Anonymous counts only; the last 8 signup weeks.
+  async function cohorts(q, {now = Date.now(), weeks = 8} = {}) {
+    const n = Math.max(1, Math.min(12, Number(weeks) || 8)), WEEK = 7 * 86400000;
+    const since = new Date(now - n * WEEK).toISOString();
+    const users = (await q.query('SELECT id, created_at FROM users WHERE created_at > $1::timestamptz', [since])).rows;
+    const acts = (await q.query("SELECT a.user_id, min(a.created_at) AS first, array_agg(DISTINCT floor(extract(epoch FROM (a.created_at - u.created_at)) / 604800)::int) AS wk FROM learning_activities a JOIN users u ON u.id = a.user_id WHERE u.created_at > $1::timestamptz AND a.kind NOT IN ('legacy', 'bonus') GROUP BY a.user_id", [since])).rows;
+    const activeWeeks = new Map(acts.map(r => [r.user_id, new Set((r.wk || []).map(Number))]));
+    const out = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const from = now - (i + 1) * WEEK, to = now - i * WEEK;
+      const members = users.filter(u => { const t = new Date(u.created_at).getTime(); return t > from && t <= to; });
+      const possible = Math.min(4, i + 1); // weeks that have already happened for this cohort
+      const share = w => w >= possible || !members.length ? null : Math.round(100 * members.filter(u => activeWeeks.get(u.id)?.has(w)).length / members.length);
+      out.push({weekStarting: new Date(from).toISOString().slice(0, 10), signups: members.length, active: [0, 1, 2, 3].map(share)});
+    }
+    return out;
+  }
   // ---------------- messages
   async function messages(q, userId) { return (await q.query('SELECT id, source, title, body, tone, created_at, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [userId])).rows.map(r => ({id: r.id, source: r.source.startsWith('automation') ? 'automation' : r.source, title: r.title, body: r.body, tone: r.tone, createdAt: r.created_at, read: !!r.read_at})); }
   // Retention: read messages older than `days`, and any message older than twice that, are deleted, in chunks of
@@ -447,17 +465,25 @@ export function createStage3(repo) {
     return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g)};
   }
   let boardCache = {at: 0, key: '', rows: null};
+  // Monday of the current Cairo week, and how many days are left until the next Monday (1-7).
+  function leagueWeek(now = Date.now()) {
+    const today = learnerDay(now), d = new Date(today + 'T12:00:00Z'), dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+    const start = new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
+    return {start, resetsInDays: 7 - dow};
+  }
   async function leaderboard(q, ctl, meId = null) {
     const g = ctl.engines.gamification;
     if (!g.enabled || !g.leaderboard) return {enabled: false, rows: []};
-    // The league rows are cached for 60 s (one aggregate per minute, not per request); "me" is marked per caller.
-    const key = String(g.leagueSize);
+    // Upgrade 15: the league is the calendar week (Monday to Sunday, Cairo days) and starts again every Monday.
+    // The rows are cached for 60 s (one aggregate per minute, not per request); "me" is marked per caller.
+    const week = leagueWeek();
+    const key = String(g.leagueSize) + ':' + week.start;
     if (!boardCache.rows || boardCache.key !== key || Date.now() - boardCache.at > 60000) boardCache = {at: Date.now(), key, rows: (await q.query(`SELECT u.id, u.name, COALESCE(sum(a.xp), 0) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id
-      WHERE u.status = 'active' AND a.created_at > $1::timestamptz GROUP BY u.id, u.name ORDER BY week_xp DESC LIMIT $2`, [new Date(Date.now() - 7 * 86400000).toISOString(), g.leagueSize])).rows};
+      WHERE u.status = 'active' AND a.day >= $1 GROUP BY u.id, u.name ORDER BY week_xp DESC LIMIT $2`, [week.start, g.leagueSize])).rows};
     const rows = boardCache.rows;
     // Names are free text: drop markup and control characters before showing them to other learners.
     const short = n => { const p = String(n || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/); return (p[0] || 'Learner').slice(0, 16) + (p[1] ? ' ' + p[1][0].toUpperCase() + '.' : ''); };
-    return {enabled: true, rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : 'l' + String(r.id).slice(0, 6), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g)};
+    return {enabled: true, weekStart: week.start, resetsInDays: week.resetsInDays, rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : 'l' + String(r.id).slice(0, 6), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g)};
   }
 
   // ---------------- admin insights
@@ -475,5 +501,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 55% (see the count at the end).**
+**Overall: about 60% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -53,7 +53,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B9 | Pack 4: learner timeline and bulk actions | ✅ | PR 115 (into `english/integration`) |
 | B10 | Pack 5: weak sounds and IPA practice | ✅ | PR 116 (into `english/integration`) |
 | B11 | DEPLOY.md and morning summary | ✅ | PR 117 |
-| B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | this PR |
+| B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | PR 119 |
+| B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -98,7 +99,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D12 | Weak-sounds history | ✅ pack 5 (`GET /platform/me/sounds`, last 8 weeks) |
 | D13 | Sentence library by weak sounds | ✅ pack 5 ("For you" tab) |
 | D14 | Rate limit on scoring | ✅ PR 112 |
-| D15 | Weekly league reset | ❌ |
+| D15 | Weekly league reset | 🟡 pack 7: the league is the calendar week and starts again every Monday; league tiers (promotion between leagues) are not built, and the screen no longer claims them |
 | D16 | Achievements editable by admin | ❌ |
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
@@ -110,15 +111,15 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D24 | Learner timeline | ✅ pack 4 |
 | D25 | Error tracking and traces | ⛔ needs a Sentry or OpenTelemetry endpoint |
 | D26 | Browser e2e for Stage 3 screens | ❌ |
-| D27 | Load test at 100k learners (k6) | ❌ script can be written; running needs a test server |
-| D28 | Partition or archive activities | ❌ |
+| D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js` with pass lines; running it needs a staging copy (not the live site) |
+| D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
 | D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
-| D30 | Retention cohorts and engine effect | ❌ |
+| D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect needs A/B tests (C19) |
 
 ## Count
 
-Done ✅ 41 of 67 rows, partial 🟡 14, blocked ⛔ 10, not started ❌ 12.
-Weighted (✅ 1, 🟡 0.5): (41 + 7) / 67 = 72% of rows; by effort it is about 55%, because most open rows are larger.
+Done ✅ 42 of 68 rows, partial 🟡 18, blocked ⛔ 10, not started ❌ 8.
+Weighted (✅ 1, 🟡 0.5): (42 + 9) / 68 = 75% of rows; by effort it is about 60%, because most open rows are larger.
 
 ## Needs from me (owner)
 

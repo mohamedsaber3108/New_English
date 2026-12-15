@@ -52,9 +52,9 @@ export function TrophyRoom({profile, gamification = {}, refreshKey, go}) {
       <div className="ach-grid s3-stagger">{achievements.map(a => { const I = ICON[a.icon] || Award; return <div key={a.id} className={'ach ' + (a.unlocked ? 'on' : '')}><span className="ach-medal"><I size={26}/></span><b>{a.title}</b><small>{a.desc}</small></div>; })}</div>
     </section>
     {board?.enabled && <section className="s3-card s3-reveal league">
-      <div className="s3-row spread"><h2><Trophy size={22}/> Weekly league</h2><span className="s3-chip">{board.demo ? 'Preview league' : 'Last 7 days'}</span></div>
+      <div className="s3-row spread"><h2><Trophy size={22}/> Weekly league</h2><span className="s3-chip">{board.demo ? 'Preview league' : board.resetsInDays ? `This week · starts again in ${board.resetsInDays} day${board.resetsInDays === 1 ? '' : 's'}` : 'This week'}</span></div>
       <ol className="league-list s3-stagger">{board.rows.map(r => <li key={r.id} className={(r.me ? 'me ' : '') + r.zone}><span className="rank">{r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank}</span><span className="avatar-s">{String(r.name)[0]}</span><span className="nm">{r.me ? 'You' : r.name}</span><span className="xp"><CountUp value={r.weekXp}/> XP</span></li>)}</ol>
-      <p className="s3-muted small">Top of the table moves up a league each week. Only first names and initials are shown.</p>
+      <p className="s3-muted small">XP earned this week (Monday to Sunday). The table starts again every Monday. Only first names and initials are shown.</p>
     </section>}
     {toast}
   </div>;
