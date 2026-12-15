@@ -30,6 +30,7 @@ export const ENGINE_CATALOG = [
       passScore: num(40, 100, DEFAULT_PRONUNCIATION_CONFIG.passScore, 1, 'Pass score', 'Score a learner needs for an attempt to count as passed.'),
       shadowing: bool(true, 'Shadowing mode', 'Plays the model sentence, then records the learner straight after.'),
       listeningDrills: bool(true, 'Listen-and-type drills'),
+      arabicSpeakerTips: bool(true, 'Tips for Arabic speakers', 'Names the sound an Arabic speaker most likely swapped (p/b, v/f, th, ch/sh, short vowels, clusters) and how to fix it.'),
     }},
   {id: 'situations', name: 'Situations role-play engine', icon: 'MessagesSquare', color: 'mint', public: true,
     description: 'Branching real-life conversations with goals, hints, mood and a scored summary.',
@@ -88,6 +89,7 @@ export const ENGINE_CATALOG = [
       enabled: bool(true, 'Engine on'),
       intervalMinutes: num(5, 1440, 60, 5, 'Run every (minutes)'),
       maxActionsPerRun: num(1, 5000, 500, 1, 'Safety cap: actions per run'),
+      messageRetentionDays: num(7, 730, 90, 1, 'Delete read inbox messages after (days); unread after twice that'),
     }},
 ];
 

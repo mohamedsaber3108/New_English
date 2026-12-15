@@ -45,16 +45,15 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   router.put('/admin/control/engines', requireAdmin('engines.write'), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      const r = await stage3.saveControl(d, req.body?.engines, req.admin);
-      if (r.changes.length) await d.tx(q => audit(q, {event: 'control_engines_changed', actor: actorOf(req), target: target('control_center'), meta: {reason, version: r.config.version, changes: r.changes.slice(0, 40)}}));
+      // The audit row is written in the same transaction as the change: both commit or neither does.
+      const r = await stage3.saveControl(d, req.body?.engines, req.admin, (q, x) => audit(q, {event: 'control_engines_changed', actor: actorOf(req), target: target('control_center'), meta: {reason, version: x.config.version, changes: x.changes.slice(0, 40)}}));
       res.json({config: r.config, changes: r.changes, history: await stage3.history(d)});
     } catch (e) { fail(res, e); }
   });
   router.post('/admin/control/rollback', requireAdmin('engines.write'), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      const r = await stage3.rollback(d, req.body?.version, req.admin);
-      await d.tx(q => audit(q, {event: 'control_engines_rolled_back', actor: actorOf(req), target: target('control_center'), meta: {reason, to: Number(req.body?.version), version: r.config.version}}));
+      const r = await stage3.rollback(d, req.body?.version, req.admin, (q, x) => audit(q, {event: 'control_engines_rolled_back', actor: actorOf(req), target: target('control_center'), meta: {reason, to: Number(req.body?.version), version: x.config.version}}));
       res.json({config: r.config, changes: r.changes, history: await stage3.history(d)});
     } catch (e) { fail(res, e); }
   });
@@ -65,8 +64,7 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   router.put('/admin/control/automation/rules', requireAdmin('engines.write'), stepUpIf(massRules), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      const rules = await stage3.saveRules(d, req.body?.rules);
-      await d.tx(q => audit(q, {event: 'automation_rules_saved', actor: actorOf(req), target: target('automation_rules'), meta: {reason, rules: rules.map(r => ({id: r.id, enabled: r.enabled, action: r.action.type}))}}));
+      const rules = await stage3.saveRules(d, req.body?.rules, (q, list) => audit(q, {event: 'automation_rules_saved', actor: actorOf(req), target: target('automation_rules'), meta: {reason, rules: list.map(r => ({id: r.id, enabled: r.enabled, action: r.action.type}))}}));
       res.json({rules});
     } catch (e) { fail(res, e); }
   });
@@ -88,18 +86,16 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
     try {
       const reason = reasonOf(req), d = await db(), s = req.body?.situation;
       if (!s || s.id !== req.params.id) return res.status(400).json({error: 'The situation id must match the address.'});
-      const saved = await stage3.saveSituation(d, s);
+      const saved = await stage3.saveSituation(d, s, (q, x) => audit(q, {event: 'situation_saved', actor: actorOf(req), target: {type: 'situation', id: x.id}, meta: {reason, nodes: Object.keys(x.nodes).length, enabled: x.enabled}}));
       stage3.invalidate();
-      await d.tx(q => audit(q, {event: 'situation_saved', actor: actorOf(req), target: {type: 'situation', id: saved.id}, meta: {reason, nodes: Object.keys(saved.nodes).length, enabled: saved.enabled}}));
       res.json({situation: saved});
     } catch (e) { fail(res, Object.assign(e, e.errors ? {message: e.message} : {})); }
   });
   router.delete('/admin/control/situations/:id', requireAdmin('content.write'), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      await stage3.deleteSituation(d, String(req.params.id));
+      await stage3.deleteSituation(d, String(req.params.id), q => audit(q, {event: 'situation_deleted', actor: actorOf(req), target: {type: 'situation', id: String(req.params.id).slice(0, 40)}, meta: {reason}}));
       stage3.invalidate();
-      await d.tx(q => audit(q, {event: 'situation_deleted', actor: actorOf(req), target: {type: 'situation', id: String(req.params.id).slice(0, 40)}, meta: {reason}}));
       res.json({ok: true});
     } catch (e) { fail(res, e); }
   });

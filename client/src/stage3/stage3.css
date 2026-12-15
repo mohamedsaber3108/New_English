@@ -154,3 +154,7 @@
 .launch svg{color:var(--mint)}.launch.sit svg{color:var(--gold)}
 .launch small{color:var(--muted)}
 .s3-chip.t-success{color:var(--mint)}.s3-chip.t-warning{color:var(--gold)}.s3-chip.t-info{color:var(--blue)}
+
+.sound-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sound-chip{font-size:.82rem;padding:6px 10px;border-radius:999px;background:color-mix(in srgb,var(--coral) 16%,var(--surface2));border:1px solid color-mix(in srgb,var(--coral) 40%,var(--border));animation:s3-pop .4s ease both}
+.sound-chip b{color:var(--coral);margin-right:4px}

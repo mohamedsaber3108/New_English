@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {freePort, stopServer, PROVIDER_SECRETS} from './helpers.mjs';
-import {scorePronunciation, normalise, soundKey, wordSimilarity} from '../server/stage3/pronounce.js';
+import {scorePronunciation, normalise, soundKey, wordSimilarity, arabicSpeakerHints} from '../server/stage3/pronounce.js';
 import {startSituation, roleplayTurn, summarise, validateSituation, situationCard} from '../server/stage3/roleplay.js';
 import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
 import {levelFromXp, achievements, leagueTable, dailyRing, newlyUnlocked} from '../server/stage3/gamify.js';
@@ -61,6 +61,15 @@ for (const s of BUILTIN_SITUATIONS) {
   let st = startSituation(s), guard = 0;
   while (st.status === 'ongoing' && guard++ < 25) { const it = s.nodes[st.node].intents[0]; st = roleplayTurn(s, st, `Well, ${it.match[0]}, please.`); }
   ok(st.status === 'success' && summarise(s, st).stars >= 1, `${s.id}: reachable end (${st.turn} turns, ${summarise(s, st).score} points)`);
+}
+{
+  const ids = (t, h, config) => scorePronunciation({target: t, transcript: h, config}).sounds.map(x => x.id).join(',');
+  ok(ids('I want to park the very big car', 'i want to bark the fery big car') === 'p-b,v-f', 'Arabic-speaker tips: p/b and v/f swaps are named');
+  ok(ids('I think this is the ship', 'i sink zis is the sheep') === 'th-s,th-z,i-ee', 'Arabic-speaker tips: th and short-vowel swaps are named (exact rewrite wins)');
+  ok(ids('Take the street', 'take the estreet') === 'cluster', 'Arabic-speaker tips: a vowel added before a consonant cluster is named');
+  ok(ids('hello there', 'hello there') === '' && ids('I want to park', 'i want to bark', {l1Tips: false}) === '', 'no hints for a clean read, and none when the switch is off');
+  const r = scorePronunciation({target: 'Three days', transcript: 'tree days'});
+  ok(/\/θ\/ \(th\) in "three" \(we heard "tree"\)/.test(r.tips[0]) && arabicSpeakerHints([{word: 'x', heard: null}]).length === 0, 'the sound tip comes first and names the word and what was heard');
 }
 const cafe = BUILTIN_SITUATIONS.find(s => s.id === 'cafe-order');
 let st = roleplayTurn(cafe, startSituation(cafe), 'blah blah blah blah', {hintsAfterMisses: 1});

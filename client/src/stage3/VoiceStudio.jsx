@@ -95,6 +95,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
             {[['Accuracy', result.accuracy, Gauge], ['Completeness', result.completeness, Wand2], ...(result.fluency != null ? [['Fluency', result.fluency, AudioLines]] : [])].map(([k, v, I]) => <div key={k} className="meter"><span><I size={14}/> {k}</span><div className="bar"><i style={{width: v + '%'}}/></div><b><CountUp value={v}/></b></div>)}
             <div className="word-chips">{result.words.filter(w => w.word).map((w, i) => <button key={i} className={'s3-chip w-' + tone(w.status)} onClick={() => speak(w.word, {rate: slow, accent})} title={w.heard ? `Heard: ${w.heard}` : 'Not heard'}>{w.word}</button>)}</div>
             <ul className="tips">{result.tips.map(t => <li key={t}>{t}</li>)}</ul>
+            {result.sounds?.length > 0 && <div className="sound-chips" role="group" aria-label="Sounds to practise">{result.sounds.map(x => <span key={x.id} className="sound-chip" title={x.tip}><b>{x.sound}</b> {x.word} → {x.heard}</span>)}</div>}
             <button className="s3-btn ghost" onClick={() => { setResult(null); setInterim(''); setTyped(''); }}><RotateCcw size={16}/> Try again</button>
           </div>
         </div>}
