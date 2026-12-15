@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 60% (see the count at the end).**
+**Overall: about 71% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -56,7 +56,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | PR 119 |
 | B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | PR 120 |
 | B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | PR 121 |
-| B15 | Pack 9: adaptive hints, hidden achievements | ✅ | this PR |
+| B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
+| B16 | Pack 10: AI scene drafts, grammar checks | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -66,9 +67,9 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | C2 | Tips for Arabic speakers | ✅ | PR 110 |
 | C3 | Whisper fallback (Safari, Firefox) | ⛔ | needs a CPU server |
 | C4 | Live AI conversation partner by voice | ⛔ | needs an AI key and voice hosting |
-| C5 | AI drafts a new situation | ❌ | buildable behind a flag with the existing AI adapter |
+| C5 | AI drafts a new situation | ✅ code / ⛔ needs `OPENAI_API_KEY` | pack 10: Control Center > Situations > "Draft with AI"; the draft is hidden until an admin saves it; audited; tested with a fake provider |
 | C6 | Graded reader, tap a word | ✅ | pack 2: `client/src/Reader.jsx`, 6 texts A1-B1, meanings in English and Arabic, saved words go to review; unit and browser tests |
-| C7 | Grammar feedback (LanguageTool) | ⛔ | needs a LanguageTool server; client can be built behind an env URL |
+| C7 | Grammar feedback (LanguageTool) | ✅ code / ⛔ needs a LanguageTool server | pack 10: "Check grammar" in the writing studio when `LANGUAGETOOL_URL` is set; tested with a fake server |
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
 | C9 | Review timing fitted per learner | ❌ | FSRS-6 is built; per-learner fitting is not |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
@@ -120,8 +121,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 76. Done ✅ 42, partial 🟡 19, blocked ⛔ 8, not started ❌ 7.
-Weighted (✅ 1, 🟡 0.5): 68% of rows. By effort it is lower (about 60%), because most open rows are larger.
+Rows: 77. Done ✅ 45, partial 🟡 19, blocked ⛔ 7, not started ❌ 6.
+Weighted (✅ 1, 🟡 0.5): 71% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
@@ -129,8 +130,8 @@ Weighted (✅ 1, 🟡 0.5): 68% of rows. By effort it is lower (about 60%), beca
 |---|---|---|
 | Bank test merchant, gateway host, integration password, notification secret | B5 payments (`docs/PAYMENTS_MPGS.md`) | values for `MPGS_*` in `/etc/usam-language.env` |
 | Privacy policy and terms naming the Mastercard Gateway and Bank of Alexandria | B5 | approved text (legal) |
-| AI provider key and a monthly spend limit | A4, C4, C5 | `OPENAI_API_KEY` (or chosen provider) and a number |
-| A small CPU server, or yes to run Whisper on this one | C3, C7 | decision |
+| AI provider key and a monthly spend limit | A4, C4, C5 (scene drafts are built and wait for the key) | `OPENAI_API_KEY` (or chosen provider) and a number |
+| A small CPU server, or yes to run Whisper and LanguageTool on this one | C3, C7 (grammar checks are built and wait for `LANGUAGETOOL_URL`) | decision |
 | Push notification keys (VAPID) | C12, D6 | yes to generate them on the server |
 | Email service for password reset and channels | D6 | provider choice |
 | Error tracking endpoint | D25 | Sentry DSN or OTLP URL |

@@ -14,6 +14,8 @@
 import {catalogView} from './control.js';
 import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
+import {chat as aiChat, aiConfigured} from '../ai.js';
+import {cleanBrief, draftMessages, parseDraft} from './aidraft.js';
 
 export const CONTROL_ROUTES = {
   'GET /admin/control': 'dashboard.read',
@@ -26,6 +28,7 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'POST /admin/control/situations/draft': 'content.write',
   'GET /admin/control/cohorts': 'dashboard.read',
   'GET /admin/control/schedule': 'dashboard.read',
   'POST /admin/control/schedule': 'engines.write',
@@ -167,6 +170,19 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   // Upgrade 30: weekly signup cohorts and how many practised in each of their first four weeks.
   router.get('/admin/control/cohorts', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json({cohorts: await stage3.cohorts(await db(), {weeks: req.query.weeks})}); } catch (e) { fail(res, e); }
+  });
+  // Feature 5: the AI drafts a scene from a one-line brief. It is returned as a hidden draft for the editor; nothing
+  // is saved or shown to learners until an admin reviews it and saves it. Needs OPENAI_API_KEY.
+  router.post('/admin/control/situations/draft', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const brief = cleanBrief(req.body || {});
+      if (!aiConfigured()) return res.status(503).json({error: 'AI drafting needs an AI key on the server (OPENAI_API_KEY). Write the scene by hand, or ask the owner to add the key.', needs: 'OPENAI_API_KEY'});
+      const reason = reasonOf(req), d = await db();
+      const out = await aiChat({messages: draftMessages(brief), temperature: 0.4, feature: 'scene_draft', userId: null});
+      const {situation, errors} = parseDraft(out?.text, brief);
+      await d.tx(q => audit(q, {event: 'situation_ai_drafted', actor: actorOf(req), target: {type: 'situation', id: situation?.id || 'none'}, meta: {reason, topic: brief.topic, level: brief.level, valid: !errors.length}}));
+      res.json({situation, errors});
+    } catch (e) { fail(res, e.kind ? Object.assign(e, {status: 503, message: 'The AI could not draft a scene right now. Try again later.'}) : e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }

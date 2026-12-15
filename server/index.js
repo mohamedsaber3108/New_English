@@ -62,7 +62,7 @@ app.use('/api',operationsRouter(customer,{root}));
 const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
 const practiceLimit=limiter.middleware({name:'practice',limit:Number(process.env.PRACTICE_RATE_LIMIT_PER_MIN||40),windowMs:60000});
-app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds'],practiceLimit);
+app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds','/api/platform/grammar'],practiceLimit);
 app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.

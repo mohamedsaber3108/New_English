@@ -132,7 +132,7 @@ const TEMPLATE = {id: 'my-scene', title: 'At the pharmacy', level: 'A2', categor
     how: {say: 'These tablets will help. Any questions?', hint: 'Ask: "How often should I take them?"', intents: [{id: 'often', label: 'Ask how often', match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: 'Twice a day, after meals.'}]},
     bye: {say: 'Feel better soon!', end: 'success'}}};
 function SituationsAdmin({can, canEngines, onAuthLost}) {
-  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState('');
+  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState(''), [brief, setBrief] = useState({topic: '', level: 'A2'}), [draftErr, setDraftErr] = useState([]);
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   const hidden = new Set(d.hidden || []);
@@ -142,6 +142,8 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
   // Upgrade 9: export every custom scene as one JSON file; import a file of scenes (all are checked before any is saved).
   const exportAll = () => { const blob = new Blob([JSON.stringify(d.custom.map(({updatedAt, ...x}) => x), null, 2)], {type: 'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'usam-scenes.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   const importFile = async file => { if (!file) return; let list; try { const j = JSON.parse(await file.text()); list = Array.isArray(j) ? j : [j]; } catch (e) { setImportErr('This file is not valid JSON: ' + e.message); return; } setImportErr(''); if (await act.run(() => adminApi('control/situations/import', {method: 'POST', body: {situations: list}, reasonHint: `Why are you importing ${list.length} scene${list.length === 1 ? '' : 's'}?`}), r => `Imported ${r.imported.length}: ${r.imported.join(', ')}.`)) load(); };
+  // Feature 5: the AI drafts a hidden scene from a one-line brief; it lands in the editor for review, never live.
+  const draft = async () => { setDraftErr([]); const r = await act.run(() => adminApi('control/situations/draft', {method: 'POST', body: brief, reasonHint: 'Why are you drafting this scene with AI?'}), r => r.errors?.length ? 'Draft ready, but it needs fixes before it can be saved (see the list).' : 'Draft ready in the editor. It is hidden; review it, then Validate & publish.'); if (r?.situation) { setText(JSON.stringify(r.situation, null, 2)); setDraftErr(r.errors || []); } };
   const del = async id => { if (await act.run(() => adminApi('control/situations/' + encodeURIComponent(id), {method: 'DELETE', body: {}, reasonHint: `Why are you deleting "${id}"?`}), 'Deleted.')) load(); };
   return <>
     <Msg act={act}/>
@@ -154,6 +156,8 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
       </div>
       <div className="x-card cc-editor"><div className="cc-bar"><h3>Scene editor</h3>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(TEMPLATE)}><Plus size={14}/> Template</button><button type="button" className="ad-btn" disabled={!text.trim() || act.busy} onClick={save}><Save size={14}/> Validate & publish</button></div>}</div>
         <p className="cc-muted">A scene is a graph: each node is what the partner says plus the intents a learner may answer with (match = phrases or keywords, next = the node it leads to, goal = the goal it ticks). Set <code>"enabled": false</code> to keep it as a hidden draft. The server checks every link before publishing.</p>
+        {can && <div className="cc-grid2 cc-draft"><label className="cc-field"><span>Draft with AI: describe the scene</span><input value={brief.topic} maxLength={200} placeholder="At the pharmacy, ask for something for a cold" onChange={e => setBrief({...brief, topic: e.target.value})}/></label><label className="cc-field"><span>Level</span><select value={brief.level} onChange={e => setBrief({...brief, level: e.target.value})}>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l}>{l}</option>)}</select></label><button type="button" className="ad-btn ghost" disabled={act.busy || brief.topic.trim().length < 5} onClick={draft}><Sparkles size={14}/> Draft with AI</button></div>}
+        {draftErr.length > 0 && <Notice kind="error"><b>Fix before saving:</b> {draftErr.slice(0, 5).join(' ')}</Notice>}
         <textarea className="cc-code" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="Click Template, or copy a built-in scene, to start." disabled={!can} aria-label="Situation JSON"/>
         {parseErr && <Notice kind="error">{parseErr}</Notice>}
       </div>
