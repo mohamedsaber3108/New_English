@@ -58,7 +58,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | PR 121 |
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
-| B17 | Pack 11: per-learner FSRS review timing | ✅ | this PR |
+| B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
 
 ## C. New features (owner list of 20)
 

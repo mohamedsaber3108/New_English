@@ -90,13 +90,18 @@ try {
   const autoRow = await repo.learning.fsrsParams(db, 'u-auto');
   ok(autoRow && autoRow.reviewCount === MIN_FIT_REVIEWS && autoRow.fittedAt > 0 && (autoRow.fitted === false || F.validParams(autoRow.params)), `the ${MIN_FIT_REVIEWS}th review fits automatically (row stored; fitted=${autoRow?.fitted})`);
   ok(fitStatus(autoRow).enabled === true && fitStatus({...autoRow, fitted: true}, {}).enabled === false, 'fit status reports FSRS and the fit, not the weights');
+  await db.tx(q => repo.users.create(q, {id: 'u-claim', email: 'claim@example.com', name: 'Claim', password: 'x'}));
+  const claim1 = await db.tx(q => repo.learning.claimFsrsFit(q, 'u-claim', T0, 3600000));
+  const claim2 = await db.tx(q => repo.learning.claimFsrsFit(q, 'u-claim', T0 + 1000, 3600000));
+  const claim3 = await db.tx(q => repo.learning.claimFsrsFit(q, 'u-claim', T0 + 3600001, 3600000));
+  ok(claim1 === true && claim2 === false && claim3 === true, 'the fit slot is claimed atomically: parallel requests cannot both fit, and the next hour opens one slot');
   // event cap
   for (let i = 0; i < 50; i++) await db.tx(q => repo.learning.insertReviewEvent(q, {userId: 'u-auto', word: 'x', reviewedAt: T0 + i, rating: 3, quality: GOOD, elapsedDays: 1, prev: {}}));
   await db.tx(q => repo.learning.pruneReviewEvents(q, 'u-auto', 20));
   ok(await repo.learning.reviewEventCount(db, 'u-auto') === 20, 'review history can be capped for one learner');
 } finally {
   if (saved === undefined) delete process.env.SCHEDULER; else process.env.SCHEDULER = saved;
-  await db.tx(q => q.query("DELETE FROM users WHERE id IN ('u-fit','u-other','u-auto')"));
+  await db.tx(q => q.query("DELETE FROM users WHERE id IN ('u-fit','u-other','u-auto','u-claim')"));
 }
 
 console.log('-- migration 023 down');

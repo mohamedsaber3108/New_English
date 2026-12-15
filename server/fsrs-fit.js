@@ -50,7 +50,11 @@ export function scoreHistory(events, params, from = 0, wantValidation = false) {
   for (const rows of byWord.values()) {
     let card = null;
     for (const {e, i} of rows) {
+      // Reseed after a gap (scheduler switched to SM-2 and back, or history was pruned): the stored last review is
+      // newer than the replayed chain, so the replay must continue from what the learner actually had.
+      const storedLast = Number(e.prev?.lastReviewed);
       if (!card) card = {...newCard(e.word, e.reviewedAt), ...e.prev, word: e.word};
+      else if (Number.isFinite(storedLast) && storedLast > 0 && storedLast !== card.lastReviewed) card = {...newCard(e.word, e.reviewedAt), ...e.prev, word: e.word};
       if (i >= start && i < end && Number.isFinite(card.stability) && card.stability > 0) {
         const last = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? card.lastReviewed : null;
         const days = last !== null ? Math.max(0, (e.reviewedAt - last) / DAY) : (Number.isFinite(e.elapsedDays) ? e.elapsedDays : card.interval || 0);

@@ -234,6 +234,8 @@ export function customerRouter() {
   }));
   router.post('/customer/learning/fsrs/fit', requireLearningAccess, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
+    const rl = await authLimiter.consume(`fsrs-fit:${req.customer.id}`, 4, 3600000);
+    if (!rl.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((rl.retryAfterMs || 1000) / 1000)))); return res.status(429).json({error: 'A fit was run recently. Try again later.'}); }
     res.json(await learning.fitReviewTiming(await getDb(), req.customer.id));
   }));
   // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
@@ -298,6 +300,8 @@ export function customerRouter() {
       progress: await learning.progress(db, u),
       activities: all,
       reviewCards: await repo.learning.cards(db, u.id),
+      reviewEvents: await repo.learning.reviewEvents(db, u.id, 2000),
+      reviewTiming: await repo.learning.fsrsParams(db, u.id),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),

@@ -160,14 +160,18 @@ export function createLearning(repo) {
 
   // C9: fits this learner's FSRS weights from their own review history and stores them. It never reads another
   // learner's reviews. With fewer than 60 reviews, or no held-out improvement, the row keeps the FSRS-6 defaults.
-  async function fitReviewTiming(db, userId, {now = Date.now(), force = false} = {}) {
+  async function fitReviewTiming(db, userId, {now = Date.now()} = {}) {
     if (schedulerName() !== 'fsrs') return fitStatus(null);
-    const before = await L.fsrsParams(db, userId);
-    if (!force && before && now - before.fittedAt < FIT_MIN_INTERVAL_MS) return {...fitStatus(before), reviewCount: before.reviewCount, reviewsUsed: 0, fresh: false};
+    // One fit per learner per hour, claimed atomically: parallel requests cannot all run a fit.
+    const claimed = await L.claimFsrsFit(db, userId, now, FIT_MIN_INTERVAL_MS);
+    if (!claimed) {
+      const current = await L.fsrsParams(db, userId);
+      return {...fitStatus(current), reviewCount: current?.reviewCount || 0, reviewsUsed: 0, fresh: false};
+    }
     const total = await L.reviewEventCount(db, userId);
     const events = await L.reviewEvents(db, userId, MAX_FIT_HISTORY);
     const result = fitParams(events);
-    const row = {userId, params: result.params, fitted: result.fitted, fittedAt: now, reviewCount: total,
+    const row = {userId, params: result.params, fitted: result.fitted, fittedAt: now, reviewCount: Math.min(total, 1000),
       baselineLoss: result.baselineLoss, fittedLoss: result.fittedLoss};
     await L.saveFsrsParams(db, row);
     if (total > 1000) await L.pruneReviewEvents(db, userId, 1000);
@@ -177,7 +181,10 @@ export function createLearning(repo) {
   // After 60 reviews, and then every 25 reviews (at most weekly), refresh the learner's fit after a review.
   async function maybeFitFSRS(db, userId, {now, row, count}) {
     if (count < MIN_FIT_REVIEWS || schedulerName() !== 'fsrs') return null;
-    if (row && (count - row.reviewCount < FIT_EVERY_REVIEWS || now - row.fittedAt < FIT_REFRESH_DAYS * 86400000)) return null;
+    // The first fit happens at the threshold even if the learner asked for one early; later fits are every
+    // FIT_EVERY_REVIEWS and at most weekly.
+    const firstFit = !row || row.reviewCount < MIN_FIT_REVIEWS;
+    if (!firstFit && (count - row.reviewCount < FIT_EVERY_REVIEWS || now - row.fittedAt < FIT_REFRESH_DAYS * 86400000)) return null;
     try { return await fitReviewTiming(db, userId, {now}); } catch { return null; } // a fit never breaks a review
   }
 

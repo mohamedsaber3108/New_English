@@ -455,6 +455,14 @@ export const learning = {
     const params = typeof x.params === 'string' ? JSON.parse(x.params) : x.params;
     return {params, fitted: !!x.fitted, fittedAt: num(x.fitted_at), reviewCount: Number(x.review_count), baselineLoss: x.baseline_loss == null ? null : Number(x.baseline_loss), fittedLoss: x.fitted_loss == null ? null : Number(x.fitted_loss)};
   },
+  // Atomic fit slot: only one caller can claim a learner's fit for the interval. The row is created if needed, and
+  // its fitted_at is moved only when the previous attempt is older than minIntervalMs. Returns true when claimed.
+  async claimFsrsFit(q, userId, now, minIntervalMs) {
+    const r = await q.query(`INSERT INTO fsrs_params (user_id, params, fitted, fitted_at, review_count) VALUES ($1, '[]'::jsonb, false, $2, 0)
+      ON CONFLICT (user_id) DO UPDATE SET fitted_at = EXCLUDED.fitted_at
+      WHERE fsrs_params.fitted_at < $2 - $3 RETURNING user_id`, [userId, now, minIntervalMs]);
+    return r.rowCount > 0;
+  },
   async saveFsrsParams(q, p) {
     await q.query(`INSERT INTO fsrs_params (user_id, params, fitted, fitted_at, review_count, baseline_loss, fitted_loss) VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7)
       ON CONFLICT (user_id) DO UPDATE SET params = EXCLUDED.params, fitted = EXCLUDED.fitted, fitted_at = EXCLUDED.fitted_at, review_count = EXCLUDED.review_count, baseline_loss = EXCLUDED.baseline_loss, fitted_loss = EXCLUDED.fitted_loss`,
