@@ -50,6 +50,8 @@ export const platform = {
     if (STATIC) { const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification)}; }
     try { return await call('me'); } catch (e) { if (e.status !== 401) throw e; const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification), local: true}; }
   },
+  async recordSounds(sounds) { if (STATIC || !sounds?.length) return null; try { return await call('me/sounds', {sounds}); } catch { return null; } },
+  async mySounds() { if (STATIC) return null; try { return await call('me/sounds'); } catch (e) { if (e.status === 401) return null; throw e; } },
   async leaderboard(profile) {
     if (STATIC) { const me = {id: 'me', name: (profile?.name || 'You').split(' ')[0], weekXp: profile?.xp || 0, me: true}; const demo = ['Nour', 'Karim', 'Salma', 'Youssef', 'Hana', 'Omar', 'Laila', 'Ziad', 'Farah', 'Adam'].map((n, i) => ({id: 'd' + i, name: n + ' ' + 'ABCDEFGHIJ'[i] + '.', weekXp: 40 + ((i * 37) % 260)})); return {enabled: true, demo: true, rows: leagueTable([...demo, me])}; }
     return call('leaderboard');
