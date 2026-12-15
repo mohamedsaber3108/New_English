@@ -27,6 +27,7 @@ export const ROUTE_TABLE = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'GET /admin/control/cohorts': 'dashboard.read',
   'GET /admin/control/schedule': 'dashboard.read',
   'POST /admin/control/schedule': 'engines.write',
   'DELETE /admin/control/schedule/:id': 'engines.write',

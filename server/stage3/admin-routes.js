@@ -26,6 +26,7 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'GET /admin/control/cohorts': 'dashboard.read',
   'GET /admin/control/schedule': 'dashboard.read',
   'POST /admin/control/schedule': 'engines.write',
   'DELETE /admin/control/schedule/:id': 'engines.write',
@@ -162,6 +163,10 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       await stage3.cancelScheduled(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
       res.json({items: await stage3.scheduled(d)});
     } catch (e) { fail(res, e); }
+  });
+  // Upgrade 30: weekly signup cohorts and how many practised in each of their first four weeks.
+  router.get('/admin/control/cohorts', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({cohorts: await stage3.cohorts(await db(), {weeks: req.query.weeks})}); } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }
