@@ -6,6 +6,8 @@ import {Ring, CountUp, confetti} from './motion.jsx';
 import './stage3.css';
 import {ArHelp, ArHelpToggle, AR_HELP} from '../arHelp.jsx';
 import {focusSentences, ipaFor, cleanSounds} from '../../../server/stage3/soundlib.js';
+import {capturePitch} from './pitch.js';
+import PitchOverlay from './PitchOverlay.jsx';
 
 export const SENTENCE_LIBRARY = {
   Everyday: [['A1', 'Could I have a glass of water, please?'], ['A1', 'What time does the shop open?'], ['A2', 'I am looking for the nearest pharmacy.'], ['A2', 'Would you mind speaking a little slower?'], ['B1', 'I have been living here for about three years.']],
@@ -23,14 +25,15 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
   const [mode, setMode] = useState('repeat'), [cat, setCat] = useState('Everyday'), [target, setTarget] = useState(challenge?.kind === 'speak' || challenge?.kind === 'listen' ? challenge.target : SENTENCE_LIBRARY.Everyday[0][1]);
   const [custom, setCustom] = useState(''), [speaking, setSpeaking] = useState(-1), [recording, setRecording] = useState(false), [interim, setInterim] = useState('');
   const [levels, setLevels] = useState(Array(24).fill(.2)), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [typed, setTyped] = useState(''), [history, setHistory] = useState([]), [error, setError] = useState('');
-  const stopRec = useRef(null), stopMeter = useRef(null), startedAt = useRef(0);
+  const stopRec = useRef(null), stopMeter = useRef(null), pitchStop = useRef(null), startedAt = useRef(0);
   // Upgrades 12 and 13: the learner's weak sounds (signed in) and sentences that practise them.
   const [weak, setWeak] = useState(null), [soundsTick, setSoundsTick] = useState(0);
+  const [pitch, setPitch] = useState(null);
   useEffect(() => { let live = true; platform.mySounds?.().then(d => { if (live) setWeak(d); }).catch(() => {}); return () => { live = false; }; }, [soundsTick]);
   const forYou = focusSentences((weak?.sounds || []).map(s => s.id));
   const words = target.split(/\s+/);
-  useEffect(() => () => { stopRec.current?.(); stopMeter.current?.(); globalThis.speechSynthesis?.cancel(); }, []);
-  useEffect(() => { setResult(null); setInterim(''); setTyped(''); }, [target, mode]);
+  useEffect(() => () => { stopRec.current?.(); stopMeter.current?.(); pitchStop.current?.stop(); globalThis.speechSynthesis?.cancel(); }, []);
+  useEffect(() => { setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; }, [target, mode]);
   if (config.enabled === false) return <div className="page"><div className="s3-card s3-off"><AudioLines size={34}/><h2>The Voice Studio is resting</h2><p>The team has switched it off for a moment. Situations and the rest of your space are still open.</p></div></div>;
 
   // map a character index from the speech engine to the word being spoken (for the karaoke highlight)
@@ -55,13 +58,16 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
     setBusy(false);
   };
 
+  const finishPitch = async () => { const cap = pitchStop.current; pitchStop.current = null; if (cap) setPitch(await cap.stop()); };
   const record = async () => {
-    if (recording) { stopRec.current?.(); return; }
+    if (recording) { stopRec.current?.(); finishPitch(); return; }
     setError(''); setResult(null); setInterim('');
     if (!support.stt) { setError('Speech recognition needs Chrome or Edge with microphone access on HTTPS. You can still use "Listen & type".'); return; }
     startedAt.current = Date.now();
     stopMeter.current = await micMeter(setLevels);
-    const stop = recognise({accent, onInterim: setInterim, onFinal: (text, conf) => { if (text) score(text, conf); else setError('We did not catch that. Check the microphone and try again.'); }, onEnd: () => { setRecording(false); stopMeter.current?.(); setLevels(Array(24).fill(.2)); }});
+    // C11: shadowing also records the pitch contour locally, for the overlay. It is never uploaded.
+    if (mode === 'shadow') { setPitch(null); pitchStop.current = await capturePitch(); }
+    const stop = recognise({accent, onInterim: setInterim, onFinal: (text, conf) => { if (text) score(text, conf); else setError('We did not catch that. Check the microphone and try again.'); }, onEnd: () => { setRecording(false); stopMeter.current?.(); setLevels(Array(24).fill(.2)); finishPitch(); }});
     if (!stop) { stopMeter.current?.(); setError('The microphone could not start. Allow microphone access and try again.'); return; }
     stopRec.current = stop; setRecording(true);
   };
@@ -97,6 +103,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
           <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type what you hear…" aria-label="What you heard" autoComplete="off"/>
           <button className="s3-btn" disabled={!typed.trim() || busy}>Check</button>
         </form>}
+        {mode === 'shadow' && <PitchOverlay text={target} capture={pitch}/>}
         {busy && <div className="s3-shimmer" style={{height: 90, marginTop: 16}}/>}
         {error && <p className="s3-error s3-shake" role="alert">{error}</p>}
         {result && !busy && <div className="voice-result s3-pop">
@@ -106,7 +113,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
             <div className="word-chips">{result.words.filter(w => w.word).map((w, i) => <button key={i} className={'s3-chip w-' + tone(w.status)} onClick={() => speak(w.word, {rate: slow, accent})} title={w.heard ? `Heard: ${w.heard}` : 'Not heard'}>{w.word}</button>)}</div>
             <ul className="tips">{result.tips.map(t => <li key={t}>{t}</li>)}</ul>
             {result.sounds?.length > 0 && <div className="sound-chips" role="group" aria-label="Sounds to practise">{result.sounds.map(x => <span key={x.id} className="sound-chip" title={x.tip}><b>{x.sound}</b> {x.word} → {x.heard}</span>)}</div>}
-            <button className="s3-btn ghost" onClick={() => { setResult(null); setInterim(''); setTyped(''); }}><RotateCcw size={16}/> Try again</button>
+            <button className="s3-btn ghost" onClick={() => { setResult(null); setInterim(''); setTyped(''); setPitch(null); }}><RotateCcw size={16}/> Try again</button>
           </div>
         </div>}
       </section>

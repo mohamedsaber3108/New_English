@@ -16,7 +16,8 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 8: Arabic help for beginners, Stage 3 browser tests | PR 121 | none |
 | Pack 9: adaptive hints in scenes, hidden achievements | PR 122 | none |
 | Pack 10: AI scene drafts (needs a key), grammar checks for signed-in learners (needs LanguageTool) | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) | none |
-| Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | pack 11 PR | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
+| Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
+| Pack 12: shadowing with a pitch overlay | pack 12 PR | none (pitch is measured in the browser; no audio is uploaded) |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-5 are on the branch `english/integration`.
 All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off.
