@@ -86,7 +86,8 @@ export const sessions = {
 
 // ---------------------------------------------------------------- orders
 const ORDER_MAP = {userId: 'user_id', language: 'language', plan: 'plan', term: 'term', amount: 'amount', status: 'status', createdAt: 'created_at', paidAt: 'paid_at', expiresAt: 'expires_at',
-  paymobOrderId: 'paymob_order_id', intentionId: 'intention_id', transactionId: 'transaction_id', manualPaymentReference: 'manual_payment_reference', activatedBy: 'activated_by', refundedAt: 'refunded_at', refundedBy: 'refunded_by', currency: 'currency'};
+  paymobOrderId: 'paymob_order_id', intentionId: 'intention_id', transactionId: 'transaction_id', manualPaymentReference: 'manual_payment_reference', activatedBy: 'activated_by', refundedAt: 'refunded_at', refundedBy: 'refunded_by', currency: 'currency',
+  paymentProvider: 'payment_provider', gatewaySessionId: 'gateway_session_id'};
 function toOrder(r) {
   if (!r) return null;
   const o = {reference: r.reference};
