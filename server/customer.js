@@ -17,6 +17,7 @@ import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactiv
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 import {exportRows as pointsExport} from './points.js';
 import {currentPrices, PLANS, TERMS} from './prices.js';
+import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
 import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, verifyUrl as certificateVerifyUrl} from './certificates.js';
 
 const learning = createLearning(repo);
@@ -100,7 +101,38 @@ function hmacTransaction(obj) {
   const vals = [obj.amount_cents, obj.created_at, obj.currency, obj.error_occured, obj.has_parent_transaction, obj.id, obj.integration_id, obj.is_3d_secure, obj.is_auth, obj.is_capture, obj.is_refunded, obj.is_standalone_payment, obj.is_voided, obj.order?.id, obj.owner, obj.pending, obj.source_data?.pan, obj.source_data?.sub_type, obj.source_data?.type, obj.success];
   return createHmac('sha512', process.env.PAYMOB_HMAC_SECRET).update(vals.map(x => String(x ?? '')).join('')).digest('hex');
 }
-const paymentEnabled = () => !!(process.env.PAYMOB_SECRET_KEY && process.env.PAYMOB_PUBLIC_KEY && process.env.PAYMOB_INTEGRATION_IDS && process.env.PAYMOB_HMAC_SECRET && process.env.SITE_ORIGIN?.startsWith('https://'));
+const paymobEnabled = () => !!(process.env.PAYMOB_SECRET_KEY && process.env.PAYMOB_PUBLIC_KEY && process.env.PAYMOB_INTEGRATION_IDS && process.env.PAYMOB_HMAC_SECRET && process.env.SITE_ORIGIN?.startsWith('https://'));
+// Online checkout: Mastercard Gateway (MPGS, server/mpgs.js) when PAYMENT_PROVIDER=mpgs is fully set, else Paymob.
+// PAYMENT_PROVIDER=mpgs selects the bank gateway only: Paymob keys left in the file never open checkout then.
+const paymentEnabled = () => process.env.PAYMENT_PROVIDER === 'mpgs' ? mpgsEnabled() : paymobEnabled();
+// One verified gateway state applied to one order, inside the caller's transaction (order and user rows locked).
+// Shared by every provider, so paid, failed and refunded behave the same: never pay twice, never pay a refunded order,
+// a late failure never downgrades a paid order, a refund removes the entitlement this order gave.
+async function applyVerified(q, reference, state, transactionId) {
+  const o = await repo.orders.byRef(q, reference, {lock: true});
+  const u = o?.userId && await repo.users.lockById(q, o.userId);
+  if (!o || !u) return 'unmatched';
+  if (state === 'refunded' || state === 'voided') {
+    await repo.orders.update(q, o.reference, {status: 'refunded'});
+    await repo.entitlements.removeIfOrder(q, u.id, o.language, o.reference);
+    return 'applied';
+  }
+  if (state === 'success') {
+    if (o.status === 'paid' || o.status === 'refunded') return 'ignored';
+    const now = Date.now(), prior = u.entitlements[o.language];
+    const d = new Date(prior?.expiresAt > now ? prior.expiresAt : now);
+    d.setUTCMonth(d.getUTCMonth() + (o.term === 'yearly' ? 12 : 1));
+    await repo.orders.update(q, o.reference, {status: 'paid', paidAt: new Date(now).toISOString(), expiresAt: d.getTime(), transactionId});
+    await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'payment'});
+    return 'applied';
+  }
+  if (state === 'failed') {
+    if (o.status === 'paid' || o.status === 'refunded') return 'ignored';
+    await repo.orders.update(q, o.reference, {status: 'failed', transactionId});
+    return 'applied';
+  }
+  return 'ignored'; // pending: nothing to do yet
+}
 // Access enforcement is decoupled from payment configuration (security: fail closed).
 // ACCESS_ENFORCEMENT=open -> learning content open to everyone (explicit free/preview deployments only).
 // ACCESS_ENFORCEMENT=enforced|auto (default) -> a valid entitlement is required; absence of Paymob keys never opens content.
@@ -126,7 +158,7 @@ export function customerRouter() {
     try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
     res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
       priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
-      checkoutAvailable: paymentEnabled(), accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'});
+      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'});
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
@@ -307,9 +339,10 @@ export function customerRouter() {
   router.get('/customer/orders', requireUser, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const list = await repo.orders.listForUser(await getDb(), req.customer.id);
-    res.json({orders: list.map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt}))});
+    res.json({orders: list.map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})}))});
   });
 
+  const mpgs = createMpgsClient();
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
@@ -326,6 +359,18 @@ export function customerRouter() {
     const order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
     if (!paymentEnabled()) return res.status(201).json({reference: order.reference, status: order.status, message: 'طلب الاشتراك اتسجل. لا يوجد تحصيل إلكتروني مفعل؛ تواصل معنا لتأكيد الدفع والتفعيل.'});
+    if (process.env.PAYMENT_PROVIDER === 'mpgs') {
+      const cfg = mpgsConfig();
+      try {
+        const s = await mpgs.initiateCheckout(cfg, {reference: order.reference, amount, description: `USAM Language English ${plan} ${term}`});
+        await repo.orders.update(db, order.reference, {paymentProvider: 'mpgs', gatewaySessionId: s.sessionId});
+        return res.status(201).json({reference: order.reference, status: 'pending_payment', provider: 'mpgs', mpgs: {sessionId: s.sessionId, scriptUrl: `${cfg.base}/static/checkout/checkout.min.js`}});
+      } catch (e) {
+        log('warn', 'mpgs checkout could not start', {order: order.reference, error: String(e?.message || e).slice(0, 120)});
+        await repo.orders.update(db, order.reference, {status: 'checkout_error', paymentProvider: 'mpgs'}).catch(() => {});
+        return res.status(502).json({error: 'تعذر بدء الدفع الآن. لم يتم خصم أي مبلغ؛ حاول لاحقًا.'});
+      }
+    }
     try {
       const origin = process.env.SITE_ORIGIN.replace(/\/$/, '');
       const names = req.customer.name.split(/\s+/), total = amount * 100;
@@ -372,29 +417,7 @@ export function customerRouter() {
         if (!matched) return done(200, 'unmatched');
         const valid = Number(obj.amount_cents) === matched.amount * 100 && obj.currency === (matched.currency || 'EGP') && String(obj.integration_id) && process.env.PAYMOB_INTEGRATION_IDS.split(',').map(x => x.trim()).includes(String(obj.integration_id));
         if (!valid) return done(400, 'rejected');
-        const o = await repo.orders.byRef(q, matched.reference, {lock: true});
-        const u = o?.userId && await repo.users.lockById(q, o.userId);
-        if (!o || !u) return done(200, 'unmatched');
-        if (state === 'refunded' || state === 'voided') {
-          await repo.orders.update(q, o.reference, {status: 'refunded'});
-          await repo.entitlements.removeIfOrder(q, u.id, o.language, o.reference);
-          return done(200, 'applied');
-        }
-        if (state === 'success') {
-          if (o.status === 'paid' || o.status === 'refunded') return done(200, 'ignored'); // never pay twice, never pay a refunded order
-          const now = Date.now(), prior = u.entitlements[o.language];
-          const d = new Date(prior?.expiresAt > now ? prior.expiresAt : now);
-          d.setUTCMonth(d.getUTCMonth() + (o.term === 'yearly' ? 12 : 1));
-          await repo.orders.update(q, o.reference, {status: 'paid', paidAt: new Date(now).toISOString(), expiresAt: d.getTime(), transactionId: String(obj.id)});
-          await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'payment'});
-          return done(200, 'applied');
-        }
-        if (state === 'failed') {
-          if (o.status === 'paid' || o.status === 'refunded') return done(200, 'ignored'); // a late failure never downgrades a paid or refunded order
-          await repo.orders.update(q, o.reference, {status: 'failed', transactionId: String(obj.id)});
-          return done(200, 'applied');
-        }
-        return done(200, 'ignored'); // pending: nothing to do yet
+        return done(200, await applyVerified(q, matched.reference, state, String(obj.id)));
       });
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
@@ -405,6 +428,115 @@ export function customerRouter() {
     }
     if (outcome.status !== 200) return res.sendStatus(outcome.status);
     res.json({ok: true});
+  });
+
+  // ---------------- Mastercard Gateway (MPGS): the order is always read back from the gateway, never from the browser.
+  // Returns 'paid' | 'pending' | 'failed' | 'refunded' | 'review' | 'unknown'. Safe to call many times (events are
+  // idempotent). Works while new checkouts are switched off, so refunds and late captures are still seen.
+  // One gateway read per order per 5 s (per instance): extra calls in that window get the last answer.
+  const mpgsRecent = new Map();
+  // force: skip the cooldown (a notification means something changed) but still share a read already in flight.
+  function syncMpgs(reference, {force = false} = {}) {
+    const hit = mpgsRecent.get(reference);
+    const cooldown = Number.isFinite(Number(process.env.MPGS_SYNC_COOLDOWN_MS)) ? Number(process.env.MPGS_SYNC_COOLDOWN_MS) : 5000;
+    if (hit && (hit.pending || (!force && Date.now() - hit.at < cooldown))) return hit.promise;
+    const promise = syncMpgsNow(reference).finally(() => { const h = mpgsRecent.get(reference); if (h) h.pending = false; });
+    mpgsRecent.set(reference, {at: Date.now(), pending: true, promise});
+    if (mpgsRecent.size > 5000) for (const [k, v] of mpgsRecent) { if (!v.pending && Date.now() - v.at > 5000) mpgsRecent.delete(k); }
+    return promise;
+  }
+  async function syncMpgsNow(reference) {
+    const cfg = mpgsConfig();
+    if (!validRef(reference) || !cfg.readable) return 'unknown';
+    const db = await getDb(), order = await repo.orders.byRef(db, reference);
+    if (!order || order.paymentProvider !== 'mpgs') return 'unknown';
+    if (order.status === 'refunded') return 'refunded'; // paid orders are still read back, so a later refund is seen
+    let gw; try { gw = await mpgs.retrieveOrder(cfg, reference); } catch (e) {
+      // The gateway answered "no such order" (400/404): the learner never paid on this session, so nothing was charged.
+      if (e?.gateway && e.notFound) return order.status === 'paid' ? 'paid' : 'open';
+      log('warn', 'mpgs retrieve order failed', {order: reference, error: String(e?.message || e).slice(0, 120)});
+      return order.status === 'paid' ? 'paid' : 'unreadable';
+    }
+    const st = mpgsOrderState(gw, order);
+    // A cancel or void on an order that was never paid is a failed attempt, not a refund.
+    const state = st.state === 'refunded' && order.status !== 'paid' ? 'failed' : st.state;
+    const eventId = `${reference}:${state}:${st.transactionId}`;
+    const rawBody = JSON.stringify({id: gw?.id, status: gw?.status, result: gw?.result, amount: gw?.amount, currency: gw?.currency, totalCapturedAmount: gw?.totalCapturedAmount, totalRefundedAmount: gw?.totalRefundedAmount});
+    let review = false;
+    try {
+      await db.tx(async q => {
+        const ev = await repo.paymentEvents.claim(q, {provider: 'mpgs', eventId, orderRef: reference, rawBody, signatureVerified: true});
+        if (ev.replay) return;
+        if (!st.valid || state === 'review') {
+          review = true;
+          log('warn', 'mpgs payment needs review', {order: reference}); // gateway status is in payment_events.raw_body
+          return repo.paymentEvents.setOutcome(q, ev.id, 'rejected', reference);
+        }
+        await repo.paymentEvents.setOutcome(q, ev.id, await applyVerified(q, reference, state, st.transactionId), reference);
+      });
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      review = true;
+      log('warn', 'mpgs: provider transaction id already belongs to another order', {order: reference});
+      await repo.paymentEvents.markRejected(db, {provider: 'mpgs', eventId, orderRef: reference, rawBody});
+    }
+    if (review || (!st.valid || state === 'review')) return 'review';
+    const now = await repo.orders.byRef(db, reference);
+    // Nothing captured and not even authorized: the only case a cancel can honestly say "nothing was charged".
+    if (now?.status !== 'paid' && st.state === 'pending' && !Number(gw?.totalCapturedAmount || 0) && String(gw?.status || '').toUpperCase() !== 'AUTHORIZED') return 'open';
+    return now?.status === 'paid' ? 'paid' : now?.status === 'refunded' ? 'refunded' : now?.status === 'failed' ? 'failed' : 'pending';
+  }
+  // Safety net for learners who paid and closed the tab, and for refunds when notifications are not set up: every
+  // 10 minutes, re-read MPGS orders still waiting (5 minutes to 48 hours old) and paid orders from the last 30 days.
+  // At most 40 orders a run, oldest check first. Idempotent, so several instances running it is harmless.
+  let sweeping = false;
+  async function runMpgsSweep() {
+    if (sweeping || !mpgsConfig().readable) return 0;
+    sweeping = true;
+    try {
+      const db = await getDb();
+      // Waiting orders first, newest first; then paid orders, the ones read least recently first (no starvation).
+      const waiting = (await db.query(`SELECT reference FROM orders WHERE payment_provider = 'mpgs' AND status IN ('pending_payment', 'checkout_error')
+          AND created_at < now() - interval '5 minutes' AND created_at > now() - interval '48 hours' ORDER BY created_at DESC LIMIT 40`)).rows;
+      const paid = (await db.query(`SELECT o.reference FROM orders o WHERE o.payment_provider = 'mpgs' AND o.status = 'paid' AND o.paid_at > now() - interval '30 days'
+          ORDER BY random() LIMIT 20`)).rows; // a random 20 each run: over a day every recent paid order is read many times
+      let n = 0;
+      for (const r of [...waiting, ...paid]) { await syncMpgs(r.reference).catch(() => {}); n++; }
+      return n;
+    } catch (e) { log('warn', 'mpgs sweep failed', {error: String(e?.message || e).slice(0, 120)}); return 0; }
+    finally { sweeping = false; }
+  }
+  // Safety net for learners who paid and closed the tab, and for refunds when notifications are not set up: every
+  // 10 minutes, re-read waiting MPGS orders (5 minutes to 48 hours old) and paid orders from the last 30 days.
+  function startMpgsSweep({everyMs = 10 * 60 * 1000} = {}) {
+    if (!mpgsConfig().readable) return () => {};
+    const run = () => runMpgsSweep();
+    const t = setInterval(run, everyMs); t.unref?.();
+    return () => clearInterval(t);
+  }
+  // The learner comes back from the gateway's page here. The result in the address is never trusted.
+  router.get('/mpgs/return', async (req, res) => {
+    const ref = String(req.query.ref || '');
+    let result = 'unknown'; try { result = await syncMpgs(ref); } catch (e) { log('error', 'mpgs return failed', {error: String(e?.message || e).slice(0, 120)}); }
+    if (result === 'open') result = req.query.cancel === '1' ? 'cancelled' : 'pending';
+    if (result === 'unreadable') result = 'pending';
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(303, `/#account?payment=${encodeURIComponent(result)}${validRef(ref) ? '&ref=' + encodeURIComponent(ref) : ''}`);
+  });
+  // Gateway notification (webhook). Checked by the notification secret header; the body only names the order.
+  router.post('/mpgs/webhook', async (req, res) => {
+    const cfg = mpgsConfig(), secret = cfg.webhookSecret;
+    if (!secret || !cfg.readable) return res.sendStatus(503);
+    if (!safeEq(String(req.get('x-notification-secret') || ''), secret)) return res.sendStatus(403);
+    const ref = String(req.body?.order?.id || '');
+    if (!validRef(ref)) return res.sendStatus(200);
+    try { await syncMpgs(ref, {force: true}); res.json({ok: true}); } catch { res.sendStatus(500); }
+  });
+  // The learner's own order: re-check with the gateway (used after the return page, or by a "check again" button).
+  router.post('/customer/orders/:ref/check', requireUser, async (req, res) => {
+    const ref = String(req.params.ref || ''), order = validRef(ref) && await repo.orders.byRef(await getDb(), ref);
+    if (!order || order.userId !== req.customer.id) return res.status(404).json({error: 'الطلب غير موجود.'});
+    try { const r = await syncMpgs(ref); res.json({reference: ref, result: r === 'open' || r === 'unreadable' ? 'pending' : r}); } catch { res.status(503).json({error: 'تعذر التحقق من الدفع الآن. حاول بعد قليل.'}); }
   });
 
   router.get('/customer/access', requireUser, (req, res) => res.json({english: active(req.customer), plus: active(req.customer, 'English', 'plus')}));
@@ -432,7 +564,7 @@ export function customerRouter() {
 
   return {
     router, throttle, rateLimitStatus: () => authLimiter.status(), requireUser, active, sessionFromRequest, db: getDb, repo, learning,
-    publicUser, clean, hash, passwordHash, checkPassword, paymentEnabled, accessMode, enforcementEnabled,
+    publicUser, clean, hash, passwordHash, checkPassword, paymentEnabled, startMpgsSweep, runMpgsSweep, accessMode, enforcementEnabled,
     storageBackend: () => backendName, storageHealth: async () => (await getDb()).health(), storageClose: async () => { if (dbPromise) await (await dbPromise).close(); },
     hasAccess: async req => { if (!enforcementEnabled()) return true; const found = await sessionFromRequest(req); return active(found?.user); },
   };

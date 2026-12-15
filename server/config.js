@@ -1,3 +1,4 @@
+import {mpgsConfig} from './mpgs.js';
 import {SOURCES} from './sources.js';
 
 // Production configuration check. Run at startup; each finding is logged once and shown to administrators in the
@@ -22,6 +23,12 @@ export function checkConfig(env = process.env, sources = SOURCES) {
   if (env.REQUIRE_VERIFIED_EMAIL === 'true' && !(env.RESEND_API_KEY && env.EMAIL_FROM)) add('warn', 'RESEND_API_KEY', 'REQUIRE_VERIFIED_EMAIL=true but email delivery is not configured: learners cannot verify their email and therefore cannot pay.');
   const paymob = ['PAYMOB_SECRET_KEY', 'PAYMOB_PUBLIC_KEY', 'PAYMOB_INTEGRATION_IDS', 'PAYMOB_HMAC_SECRET'].filter(k => env[k]);
   if (paymob.length && paymob.length < 4) add('warn', 'PAYMOB', 'Paymob is partially configured; online checkout stays disabled until all four PAYMOB_* values are set.');
+  if (env.PAYMENT_PROVIDER === 'mpgs') {
+    const c = mpgsConfig(env);
+    if (!c.complete) add('warn', 'MPGS', 'PAYMENT_PROVIDER=mpgs but MPGS_MERCHANT_ID, MPGS_API_PASSWORD or MPGS_GATEWAY_HOST (a *.mastercard.com host) is missing or invalid; online checkout stays disabled.');
+    else if (env.PAYMENTS_ENABLED !== 'true') add('info', 'MPGS', 'Mastercard Gateway is configured but PAYMENTS_ENABLED is not true; online checkout stays disabled.');
+    if (c.complete && !c.webhookSecret) add(env.PAYMENTS_ENABLED === 'true' ? 'warn' : 'info', 'MPGS', 'MPGS_WEBHOOK_SECRET is not set: gateway notifications are refused. Payments are still confirmed on the return page, by the learner\'s "check again" and by the 10-minute sweep, but set it before going live.');
+  }
   // FEA-8: the FSRS credit shows only for a registry row that is in use, so turning FSRS on needs that row updated.
   const fsrsRow = sources.find(s => s.id === 'fsrs-6');
   if (env.SCHEDULER === 'fsrs' && fsrsRow?.status !== 'in use') add('warn', 'SCHEDULER', `SCHEDULER=fsrs but the fsrs-6 row in server/sources.js says "${fsrsRow?.status}": set it to "in use" (and rebuild the credits) so the MIT credit for FSRS is shown.`);

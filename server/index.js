@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import {mpgsCspHost} from './mpgs.js';
 import express from 'express';
 import {createServer} from 'node:http';
 import {WebSocketServer} from 'ws';
@@ -36,11 +37,14 @@ for(const f of configFindings)log(f.level==='fatal'?'error':'warn','configuratio
 if(configFindings.some(f=>f.level==='fatal')){log('error','refusing to start: fix the fatal configuration findings above');process.exit(1)}
 const app=express();app.set('trust proxy','loopback');const server=createServer(app);const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 // SEC-6: deployed git sha (REVISION written by scripts/deploy.sh, or APP_REVISION), read once; 'unknown' when absent.
-const revision=readRevision({root});const port=Number(process.env.PORT||4100);
+const revision=readRevision({root});const MPGS_HOST=mpgsCspHost();const port=Number(process.env.PORT||4100);
 app.disable('x-powered-by');app.use(requestMiddleware());app.post('/api/events',requireAnalyticsConsent);app.use(express.json({limit:'96kb',verify:(req,_res,buf)=>{if(req.url.startsWith('/api/paymob/webhook'))req.rawBody=buf.toString('utf8')}}));app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), geolocation=(), payment=()');res.setHeader('Cross-Origin-Opener-Policy','same-origin');
 // CSP: scripts only from this origin (no inline/eval) — the main XSS defence. Inline style attributes are needed by
 // React style props (progress bars). Fonts are self-hosted. Paymob checkout is a top-level navigation (not framed).
-res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:","worker-src 'self'","manifest-src 'self'","frame-ancestors 'none'","base-uri 'self'","form-action 'self'","object-src 'none'"].join('; '));
+// Mastercard Gateway (MPGS): only when it is switched on, the bank's gateway host is added for its checkout.js (script),
+// its API calls (connect), its payment page form and 3-D Secure frames. Nothing else is opened.
+const gw=MPGS_HOST?' '+MPGS_HOST:'';
+res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'"+gw,"style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:"+gw,"worker-src 'self'","manifest-src 'self'","frame-src 'self'"+gw,"frame-ancestors 'none'","base-uri 'self'","form-action 'self'"+gw,"object-src 'none'"].join('; '));
 res.setHeader('X-Frame-Options','DENY');next()});
 // Shared rate limiting (Redis when REDIS_URL is set, otherwise per-process memory). 120 req/min/IP on the API.
 const limiter=createRateLimiter();
@@ -283,7 +287,7 @@ wss.on('close',()=>clearInterval(roomPing));
 // Open the database (migrations + one-time legacy import) before accepting traffic, so a broken database fails the
 // start instead of the first request. The listener then serves; readiness reflects storage health.
 let shuttingDown=false;
-customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
+customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
   .catch(e=>{log('error','database unavailable at startup',{error:e.message});process.exit(1)});
 // Graceful shutdown (systemd SIGTERM, Ctrl+C, or an IPC 'shutdown' message from a supervising process/test):
 // stop accepting connections, let in-flight requests finish (max 5 s), close sockets, rooms, limiter and the database.
