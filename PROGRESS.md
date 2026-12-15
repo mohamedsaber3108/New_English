@@ -5,6 +5,23 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 
 **Overall: about 50% (see the count at the end).**
 
+## Morning summary (2026-12-15)
+
+**Done overnight** (each with its own branch, review, tests and green CI, merged into `english/integration`):
+- Pack 2 (PR 113): graded reader, listening with a clickable transcript, keyboard-friendly.
+- Pack 3 (PR 114): where learners stop in each scene, challenge calendar, scene import/export, message preview.
+- Pack 4 (PR 115): full learner timeline, bulk suspend / reactivate / message (up to 100, step-up, audited).
+- Pack 5 (PR 116): weak-sounds history, "For you" practice sentences, IPA for practice sentences.
+- `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
+
+**Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
+grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
+
+**Not started yet** (no blocker, just time): rows marked ❌ below, for example teacher mode, friends and duels, the
+visual scene editor, A/B tests, per-learner review timing, scheduled settings changes, the audience builder.
+
+**What you need to do:** merge the PR `english/integration` → `main`, then run `DEPLOY.md` steps 2-6.
+
 ## A. Audit request (2026-12-10)
 
 | # | Task | Status | Evidence |
