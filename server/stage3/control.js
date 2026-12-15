@@ -55,6 +55,7 @@ export const ENGINE_CATALOG = [
       leagueSize: num(5, 100, DEFAULT_GAMIFY_CONFIG.leagueSize, 1, 'League size'),
       promote: num(0, 20, DEFAULT_GAMIFY_CONFIG.promote, 1, 'Promoted per week'),
       demote: num(0, 20, DEFAULT_GAMIFY_CONFIG.demote, 1, 'Demoted per week'),
+      streakFreezes: num(0, 3, 1, 1, 'Streak freezes per 30 days', 'A missed day inside a streak is covered automatically. 0 turns freezes off.'),
       leaderboard: bool(true, 'Public weekly leaderboard', 'Shows first names and initials only.'),
       achievementsOn: bool(true, 'Achievements'),
       confetti: bool(true, 'Celebrations'),
@@ -89,6 +90,7 @@ export const ENGINE_CATALOG = [
       enabled: bool(true, 'Engine on'),
       intervalMinutes: num(5, 1440, 60, 5, 'Run every (minutes)'),
       maxActionsPerRun: num(1, 5000, 500, 1, 'Safety cap: actions per run'),
+      maxMessagesPerWeek: num(0, 14, 3, 1, 'At most this many automatic messages per learner per 7 days (0 = no limit)'),
       messageRetentionDays: num(7, 730, 90, 1, 'Delete read inbox messages after (days); unread after twice that'),
     }},
 ];

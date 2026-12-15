@@ -6,7 +6,7 @@ import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
-import {learnerDay, streakFrom} from '../learning.js';
+import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
 export const RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
 const bad = (status, msg) => Object.assign(Error(msg), {status});
@@ -17,7 +17,8 @@ export function createStage3(repo) {
   let cache = null, cacheAt = 0;
   const CACHE_MS = 5000;
 
-  async function control(q) { return mergeControl(await repo.meta.get(q, CONTROL_KEY)); }
+  // Every read of the settings also sets the streak freeze rule used by the whole app (learning.js).
+  async function control(q) { const c = mergeControl(await repo.meta.get(q, CONTROL_KEY)); const g = c.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); return c; }
   async function controlCached(getDb) {
     if (cache && Date.now() - cacheAt < CACHE_MS) return cache;
     cache = await control(await getDb()); cacheAt = Date.now(); return cache;
@@ -34,6 +35,7 @@ export function createStage3(repo) {
       const hist = (await repo.meta.get(q, CONTROL_HISTORY_KEY))?.items || [];
       await repo.meta.set(q, CONTROL_HISTORY_KEY, {items: [{version: next.version, at: next.updatedAt, by: next.updatedBy, changes, engines}, ...hist].slice(0, HISTORY_LIMIT)});
       const result = {config: mergeControl(next), changes};
+      { const g = result.config.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); }
       if (onSaved) await onSaved(q, result); // audit row commits or rolls back with the change
       return result;
     });
@@ -150,6 +152,9 @@ export function createStage3(repo) {
     if (!dryRun) for (const st of state) st.already = new Set((st.rule.action.type === 'message'
       ? await db.query('SELECT user_id FROM learner_messages WHERE period_key = $1', [st.key])
       : st.rule.action.type === 'bonus_xp' ? await db.query('SELECT user_id FROM learning_activities WHERE client_id = $1', [st.clientId]) : {rows: []}).rows.map(r => r.user_id));
+    // Upgrade 5: automatic messages each learner got in the last 7 days (broadcasts do not count).
+    const weekCap = Number(cfg.maxMessagesPerWeek ?? 3), weekCount = new Map();
+    if (weekCap > 0) for (const r of (await db.query("SELECT user_id, count(*) AS n FROM learner_messages WHERE source LIKE 'automation:%' AND created_at > $1::timestamptz GROUP BY user_id", [new Date(now - 7 * 86400000).toISOString()])).rows) weekCount.set(r.user_id, Number(r.n));
     for await (const page of learnerPages(db, {now, pageSize: Math.min(5000, Math.max(100, Number(opts.pageSize) || FACTS_PAGE))})) {
       learners += page.length;
       for (const st of state) {
@@ -157,15 +162,20 @@ export function createStage3(repo) {
         const hits = page.filter(f => matchRule(rule, f));
         st.matched += hits.length; matched += hits.length;
         for (const f of hits) if (st.sample.length < 8) st.sample.push({id: f.id, name: f.firstName});
-        if (dryRun) continue;
+        if (dryRun) {
+          // A dry run applies the weekly cap too, so it reports what a real run would send.
+          if (rule.action.type === 'message' && weekCap > 0) for (const f of hits) { if (!f.reminders || st.already?.has?.(f.id)) continue; const n = weekCount.get(f.id) || 0; if (n < weekCap) { weekCount.set(f.id, n + 1); st.wouldSend = (st.wouldSend || 0) + 1; } }
+          continue;
+        }
         for (const f of hits) {
           if (acted >= cfg.maxActionsPerRun) break;
           if (st.already.has(f.id)) continue;
           if (rule.action.type === 'message') {
             if (!f.reminders) continue; // the learner turned learning reminders off (account preferences)
+            if (weekCap > 0 && (weekCount.get(f.id) || 0) >= weekCap) continue; // weekly cap reached
             const r = await db.query(`INSERT INTO learner_messages (id, user_id, source, period_key, title, body, tone) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
               [randomUUID(), f.id, `automation:${rule.id}`, key, fillTemplate(rule.action.title, f).slice(0, 120), fillTemplate(rule.action.body, f).slice(0, 700), rule.action.tone]);
-            if (r.rows.length) { st.done++; acted++; }
+            if (r.rows.length) { st.done++; acted++; weekCount.set(f.id, (weekCount.get(f.id) || 0) + 1); }
           } else if (rule.action.type === 'bonus_xp') {
             const r = await db.query(`INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at)
               VALUES ($1,$2,$3,'bonus','bonus',$4,'Functional English','[]'::jsonb,$5,$6::jsonb,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
@@ -175,7 +185,7 @@ export function createStage3(repo) {
         }
       }
     }
-    for (const st of state) detail.rules.push({id: st.rule.id, name: st.rule.name, action: st.rule.action.type, matched: st.matched, acted: st.done, sample: st.sample});
+    for (const st of state) detail.rules.push({id: st.rule.id, name: st.rule.name, action: st.rule.action.type, matched: st.matched, acted: st.done, ...(dryRun && st.wouldSend != null ? {wouldSend: st.wouldSend} : {}), sample: st.sample});
     const keepKeyedDays = (await rules(db)).filter(r => r.action?.type === 'message').reduce((m, r) => Math.max(m, Number(r.cooldownDays) || 0), 0);
     const pruned = dryRun ? 0 : await pruneMessages(db, {now, days: cfg.messageRetentionDays, keepKeyedDays});
     if (pruned) detail.pruned = pruned;
@@ -233,14 +243,26 @@ export function createStage3(repo) {
     return total;
   }
   async function markRead(q, userId, id) { await q.query('UPDATE learner_messages SET read_at = now() WHERE user_id = $1 AND id = $2 AND read_at IS NULL', [userId, id]); }
+  // The broadcast audience as SQL (constant text) plus its one parameter ($5 in broadcast, $1 in the preview).
+  function audienceSql(audience, n = 5) {
+    const where = audience === 'subscribers' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = users.id AND e.expires_at > ${'$' + n})`
+      : audience === 'active' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM learning_activities a WHERE a.user_id = users.id AND a.created_at > ${'$' + n}::timestamptz)` : `WHERE status = 'active' AND ${'$' + n}::text IS NOT NULL`;
+    if (!['all', 'active', 'subscribers'].includes(audience)) throw bad(400, 'audience: all, active or subscribers.');
+    const param = audience === 'subscribers' ? Date.now() : audience === 'active' ? new Date(Date.now() - 14 * 86400000).toISOString() : 'x';
+    return {where, param};
+  }
+  // Upgrade 2: how many learners a broadcast would reach now, and (for admins who may see learners) a few first names.
+  async function broadcastPreview(q, {audience = 'all', withSample = false} = {}) {
+    const {where, param} = audienceSql(audience, 1);
+    const n = Number((await q.query(`SELECT count(*) AS n FROM users ${where}`, [param])).rows[0].n);
+    const sample = withSample ? (await q.query(`SELECT name FROM users ${where} ORDER BY created_at DESC LIMIT 5`, [param])).rows.map(r => (String(r.name || '').trim().split(/\s+/)[0] || 'Learner').slice(0, 16)) : [];
+    return {audience, count: n, sample};
+  }
   async function broadcast(db, {title, body, tone = 'info', audience = 'all'}) {
     const t = String(title || '').trim().slice(0, 100), b = String(body || '').trim().slice(0, 600);
     if (t.length < 3 || b.length < 3) throw bad(400, 'A broadcast needs a title and a message.');
     if (!['info', 'success', 'warning'].includes(tone)) throw bad(400, 'tone: info, success or warning.');
-    const where = audience === 'subscribers' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = users.id AND e.expires_at > $5)`
-      : audience === 'active' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM learning_activities a WHERE a.user_id = users.id AND a.created_at > $5::timestamptz)` : `WHERE status = 'active' AND $5::text IS NOT NULL`;
-    if (!['all', 'active', 'subscribers'].includes(audience)) throw bad(400, 'audience: all, active or subscribers.');
-    const param = audience === 'subscribers' ? Date.now() : audience === 'active' ? new Date(Date.now() - 14 * 86400000).toISOString() : 'x';
+    const {where, param} = audienceSql(audience);
     // Same text, tone and audience on the same UTC day = the same broadcast key. A retry, a double click or a failure
     // after some batches sends only to learners who do not have it yet (unique (user_id, period_key) and the id).
     const key = 'broadcast:' + createHash('sha256').update(JSON.stringify([t, b, tone, audience, new Date().toISOString().slice(0, 10)])).digest('hex').slice(0, 32);
@@ -274,7 +296,8 @@ export function createStage3(repo) {
       FROM learning_activities WHERE user_id = $1`, [userId, learnerDay(), new Date(Date.now() - 7 * 86400000).toISOString()])).rows[0];
     const reviews = num((await q.query('SELECT COALESCE(sum(reps), 0) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0]?.n);
     const days = (await q.query("SELECT DISTINCT day FROM learning_activities WHERE user_id = $1 AND kind NOT IN ('legacy', 'bonus') ORDER BY day DESC LIMIT 400", [userId])).rows.map(x => x.day);
-    const stats = {xp: num(r.xp), streak: streakFrom(days), sessions: num(r.sessions), situationsDone: num(r.situations), situationStars3: num(r.stars3), pronunciationAttempts: num(r.pron), pronunciationBest: num(r.pron_best), reviewsDone: reviews, challengesDone: num(r.challenges), todayXp: num(r.today_xp), weekXp: num(r.week_xp)};
+    const si = streakInfo(days);
+    const stats = {xp: num(r.xp), streak: si.streak, freezesLeft: si.freezesLeft, frozenDays: si.frozen.length, sessions: num(r.sessions), situationsDone: num(r.situations), situationStars3: num(r.stars3), pronunciationAttempts: num(r.pron), pronunciationBest: num(r.pron_best), reviewsDone: reviews, challengesDone: num(r.challenges), todayXp: num(r.today_xp), weekXp: num(r.week_xp)};
     const g = ctl.engines.gamification;
     return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g)};
   }
@@ -307,5 +330,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

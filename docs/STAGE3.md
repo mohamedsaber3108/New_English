@@ -62,3 +62,11 @@ An independent security review asked for changes. All were fixed before merge:
 * Retention keeps automation messages while the longest message rule cooldown lasts, because they are the record that a rule already reached a learner.
 * Retention deletes in chunks of 5,000 (at most 200 chunks a run). Migration `018_stage3_followups.sql` adds an index on `learner_messages(created_at)` for it. Additive.
 * Automation page size is clamped to 100-5,000.
+
+## Pack 1: engagement (2026-12-15)
+* Streak freeze (feature 13): one missed day inside a streak is covered automatically, up to `gamification.streakFreezes` per 30 days of the streak (Control Center, default 1, 0 = off). The dashboard, the Trophy room and automation rules count the same streak. The Trophy room shows the freezes left.
+* Broadcast reach preview (upgrade 2): the Broadcast screen shows how many learners the chosen audience reaches before sending; first names only for admins with `users.read`. After sending it also says how many already had the message.
+* Weekly cap (upgrade 5): `automation.maxMessagesPerWeek` (default 3, 0 = no limit) limits automatic messages per learner per 7 days. Broadcasts do not count.
+* Practice rate limit (upgrade 14): pronunciation scoring and scene turns have their own limit per IP (`PRACTICE_RATE_LIMIT_PER_MIN`, default 40). Only the POST routes are limited; lists and catalogs are not.
+* Light devices (upgrade 18): with data saver, a 2G/3G connection, or 2 GB of memory or less, full motion drops to subtle and the ambient canvas does not start.
+* Tests: `tests/pack1.test.mjs`.

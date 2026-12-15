@@ -148,8 +148,10 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
 
 // ---------------------------------------------------------------- broadcast
 function Broadcast({can, onAuthLost}) {
-  const act = useAction(onAuthLost), [f, setF] = useState({title: '', body: '', tone: 'info', audience: 'all'});
-  const send = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/broadcast', {method: 'POST', body: f, reasonHint: 'Why are you sending this message to learners? (password and reason are required)'}), r => `Sent to ${r.sent} learner${r.sent === 1 ? '' : 's'}. It appears in their message inbox.`)) setF({...f, title: '', body: ''}); };
+  const act = useAction(onAuthLost), [f, setF] = useState({title: '', body: '', tone: 'info', audience: 'all'}), [reach, setReach] = useState(null);
+  // Upgrade 2: the number of learners this audience reaches now, read before sending (and after each audience change).
+  useEffect(() => { if (!can) return; let live = true; setReach(null); adminApi('control/broadcast/preview?audience=' + encodeURIComponent(f.audience)).then(r => { if (live) setReach(r); }).catch(() => { if (live) setReach({error: true}); }); return () => { live = false; }; }, [f.audience, can]);
+  const send = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/broadcast', {method: 'POST', body: f, reasonHint: 'Why are you sending this message to learners? (password and reason are required)'}), r => `Sent to ${r.sent} learner${r.sent === 1 ? "" : "s"}${r.reached > r.sent ? ` (${r.reached - r.sent} already had it)` : ""}. It appears in their message inbox.`)) setF({...f, title: '', body: ''}); };
   return <div className="cc-split">
     <form className="x-card cc-form" onSubmit={send}><h3><Megaphone size={18}/> Message every learner</h3><p className="cc-muted">Appears in the learner's in-app inbox (the bell). For a banner on every screen, use Engines › Announcements.</p>
       <label className="cc-field wide"><span>Title</span><input required minLength={3} maxLength={100} value={f.title} onChange={e => setF({...f, title: e.target.value})} disabled={!can}/></label>
@@ -159,7 +161,9 @@ function Broadcast({can, onAuthLost}) {
       <Msg act={act}/>
       {can && <button className="ad-btn" disabled={act.busy || f.title.trim().length < 3 || f.body.trim().length < 3}><Megaphone size={15}/> Send broadcast</button>}
     </form>
-    <div className="x-card cc-preview"><h3>Preview</h3><div className={'cc-msg t-' + f.tone}><span>From the team</span><b>{f.title || 'Your title'}</b><p>{f.body || 'Your message to learners.'}</p></div></div>
+    <div className="x-card cc-preview"><h3>Preview</h3>
+      <p className="cc-muted" aria-live="polite" data-testid="broadcast-reach">{!can ? 'Sending needs the engines.write permission.' : !reach ? 'Counting learners…' : reach.error ? 'Could not count learners right now.' : `Reaches ${reach.count} learner${reach.count === 1 ? '' : 's'} now${reach.sample?.length ? ` (for example ${reach.sample.join(', ')})` : ''}.`}</p>
+      <div className={'cc-msg t-' + f.tone}><span>From the team</span><b>{f.title || 'Your title'}</b><p>{f.body || 'Your message to learners.'}</p></div></div>
   </div>;
 }
 
