@@ -747,11 +747,14 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   });
   // Upgrade 22: bulk actions on up to 100 learners. Step-up and a reason, one audit row per learner (status) or one
   // for the whole message. Everything runs in one transaction: either all change or none does.
+  // Ids are checked as given (strings of 1-64 characters, at most 100) and sorted, so overlapping bulk runs always
+  // lock rows in the same order (no deadlock).
   const bulkIds = req => {
-    const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(x => clean(x, 64)).filter(Boolean))] : [];
-    if (!ids.length) throw httpError(400, 'Choose at least one learner.');
-    if (ids.length > 100) throw httpError(400, 'At most 100 learners at a time.');
-    return ids;
+    const raw = req.body?.ids;
+    if (!Array.isArray(raw) || !raw.length) throw httpError(400, 'Choose at least one learner.');
+    if (raw.length > 100) throw httpError(400, 'At most 100 learners at a time.');
+    if (!raw.every(x => typeof x === 'string' && x.length >= 1 && x.length <= 64)) throw httpError(400, 'Each learner id must be text of 1-64 characters.');
+    return [...new Set(raw)].sort();
   };
   router.post('/admin/users/bulk/status', requireAdmin('users.write'), stepUp, async (req, res) => {
     try {
@@ -780,9 +783,11 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       if (title.length < 3 || body.length < 3) throw httpError(400, 'A message needs a title and a text.');
       if (!['info', 'success', 'warning'].includes(tone)) throw httpError(400, 'tone: info, success or warning.');
       const sent = await (await db()).tx(async q => {
-        const found = (await q.query("SELECT id FROM users WHERE id = ANY($1::text[]) AND status = 'active'", [ids])).rows.map(r => r.id);
-        for (const id of found) await q.query("INSERT INTO learner_messages (id, user_id, source, title, body, tone) VALUES ($1,$2,'admin',$3,$4,$5)", [randomUUID(), id, title, body, tone]);
-        await audit(q, {event: 'learner_bulk_message_sent', actor: actorOf(req), target: {type: 'learner_messages', id: 'bulk'}, meta: {reason, sent: found.length, chosen: ids.length, title}});
+        // Unknown or suspended learners are skipped (reported), unlike the status change, which refuses the batch.
+        const found = (await q.query("SELECT id FROM users WHERE id = ANY($1::text[]) AND status = 'active' ORDER BY id", [ids])).rows.map(r => r.id);
+        if (found.length) await q.query("INSERT INTO learner_messages (id, user_id, source, title, body, tone) SELECT md5(random()::text || u), u, 'admin', $2, $3, $4 FROM unnest($1::text[]) AS u", [found, title, body, tone]);
+        const skipped = ids.filter(id => !found.includes(id));
+        await audit(q, {event: 'learner_bulk_message_sent', actor: actorOf(req), target: {type: 'learner_messages', id: 'bulk'}, meta: {reason, title, bodySha256: createHash('sha256').update(body).digest('hex'), recipients: found, skipped}});
         return found.length;
       });
       res.json({sent, skipped: ids.length - sent});

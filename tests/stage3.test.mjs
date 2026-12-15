@@ -220,8 +220,13 @@ try {
   ok(bm.status === 200 && bm.data.sent === 1 && (await call('/platform/messages', {cookie: lc})).data.messages.some(m => m.title === 'Hello Mona'), 'a bulk message reaches the chosen learner');
   const bs = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'suspended', reason: 'bulk test'}});
   ok(bs.status === 200 && bs.data.changed === 1 && (await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'suspended' && (await call('/platform/me', {cookie: lc})).status === 401, 'bulk suspend changes the status and ends the learner\'s sessions');
-  const auditRows = await call('/admin/audit?q=user_status_changed', {cookie: owner});
-  ok(auditRows.status !== 200 || JSON.stringify(auditRows.data).includes('user_status_changed'), 'the bulk change is in the audit log');
+  const auditRows = await call('/admin/audit?event=user_status_changed', {cookie: owner});
+  ok(auditRows.status === 200 && JSON.stringify(auditRows.data).includes('"bulk":true') && JSON.stringify(auditRows.data).includes('bulk test'), 'the bulk change is in the audit log with its reason');
+  const msgAudit = await call('/admin/audit?event=learner_bulk_message_sent', {cookie: owner});
+  ok(msgAudit.status === 200 && JSON.stringify(msgAudit.data).includes(learnerId) && JSON.stringify(msgAudit.data).includes('bodySha256'), 'the bulk message audit lists the recipients and a hash of the text');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'gone', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [], status: 'active', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [{a: 1}], status: 'active', reason: 'x test'}})).status === 400, 'bad status, an empty list and non-text ids are 400');
+  const re = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, learnerId], status: 'active', reason: 'bulk reactivate'}});
+  ok(re.status === 200 && re.data.changed === 1 && re.data.unchanged === 0, 'reactivation works and duplicate ids count once');
   const engines = await call('/admin/engines', {cookie: owner});
   ok(engines.status === 200 && JSON.stringify(engines.data).includes('s3_situations'), 'stage 3 engines show in the health registry');
 } catch (e) { ok(false, 'live server: ' + e.stack); }
