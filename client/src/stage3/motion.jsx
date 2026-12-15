@@ -62,11 +62,14 @@ export function Ambient({on = true}) {
       for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) { const a = pts[i], b = pts[j], dd = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h); if (dd < 120) { ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.stroke(); } }
       raf = requestAnimationFrame(frame);
     };
-    size(); frame();
+    // Upgrade 19: start drawing only when the browser is idle (after the page is usable), at most 1.5 s later.
+    let started = false;
+    const start = () => { if (started) return; started = true; size(); frame(); };
+    const idle = window.requestIdleCallback ? window.requestIdleCallback(start, {timeout: 1500}) : setTimeout(start, 300);
     addEventListener('resize', size); addEventListener('pointermove', move);
-    const vis = () => { if (document.hidden) cancelAnimationFrame(raf); else frame(); };
+    const vis = () => { if (document.hidden) cancelAnimationFrame(raf); else if (started) frame(); };
     document.addEventListener('visibilitychange', vis);
-    return () => { cancelAnimationFrame(raf); removeEventListener('resize', size); removeEventListener('pointermove', move); document.removeEventListener('visibilitychange', vis); };
+    return () => { if (window.cancelIdleCallback && window.requestIdleCallback) window.cancelIdleCallback(idle); else clearTimeout(idle); cancelAnimationFrame(raf); removeEventListener('resize', size); removeEventListener('pointermove', move); document.removeEventListener('visibilitychange', vis); };
   }, [on]);
   if (!on) return null;
   return <div className="s3-ambient" aria-hidden="true"><i/><i/><i/><canvas ref={canvas}/></div>;

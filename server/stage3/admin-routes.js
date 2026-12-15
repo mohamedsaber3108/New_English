@@ -26,6 +26,9 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'GET /admin/control/schedule': 'dashboard.read',
+  'POST /admin/control/schedule': 'engines.write',
+  'DELETE /admin/control/schedule/:id': 'engines.write',
   'GET /admin/control/funnel': 'dashboard.read',
   'GET /admin/control/funnel/:id': 'dashboard.read',
   'GET /admin/control/challenges/calendar': 'dashboard.read',
@@ -140,6 +143,24 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       const saved = await stage3.importSituations(d, req.body?.situations, (q, list) => audit(q, {event: 'situations_imported', actor: actorOf(req), target: {type: 'situation', id: 'import'}, meta: {reason, ids: list.map(s => s.id).slice(0, 20)}}));
       stage3.invalidate();
       res.json({imported: saved.map(s => s.id)});
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 1: schedule a settings change for a future time (for example a weekend XP boost and its end).
+  router.get('/admin/control/schedule', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.json({items: await stage3.scheduled(await db())}); } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/schedule', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.scheduleChange(d, {engines: req.body?.engines, at: req.body?.at, by: req.admin?.email || req.admin?.id || null, reason, actor: actorOf(req)});
+      res.json({item, items: await stage3.scheduled(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.delete('/admin/control/schedule/:id', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      await stage3.cancelScheduled(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
+      res.json({items: await stage3.scheduled(d)});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
