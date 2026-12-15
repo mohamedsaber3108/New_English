@@ -34,6 +34,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   const router = express.Router();
   const getDb = () => customer.db();
   const fail = (res, e) => { if (!e.status) log('error', 'platform route failed', {error: String(e?.message || e).slice(0, 300)}); res.status(e.status || 503).json({error: e.status ? e.message : 'This service is not available right now. Please try again.'}); };
+  // Scene funnel counts (anonymous) are written after the answer, and a failure never affects the learner.
+  const countAsync = (id, node) => { getDb().then(q => stage3.countStep(q, id, node)).catch(e => log('warn', 'scene count failed', {error: String(e?.message || e).slice(0, 120)})); };
   const optionalUser = async req => { try { return (await customer.sessionFromRequest(req))?.user || null; } catch { return null; } };
 
   router.get('/platform/config', async (_req, res) => {
@@ -93,7 +95,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     return {s, cfg: ctl.engines.situations};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {
-    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
+    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); countAsync(x.s.id, 'start'); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
   });
   router.post('/platform/situations/:id/turn', async (req, res) => {
     try {
@@ -103,6 +105,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
       const reply = String(req.body?.reply || '').slice(0, 500);
       if (!reply.trim()) return res.status(400).json({error: 'Type or say a reply first.'});
       const out = roleplayTurn(x.s, state, reply, x.cfg);
+      if (out.status !== 'ongoing') countAsync(x.s.id, '_end:' + out.status); else if (out.node && out.node !== state.node) countAsync(x.s.id, out.node);
       if (!x.cfg.showSuggestions) out.suggestions = [];
       res.json({...out, summary: out.status !== 'ongoing' ? summarise(x.s, out) : null});
     } catch (e) { fail(res, e); }

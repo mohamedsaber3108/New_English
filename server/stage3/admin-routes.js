@@ -26,6 +26,10 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'GET /admin/control/funnel': 'dashboard.read',
+  'GET /admin/control/funnel/:id': 'dashboard.read',
+  'GET /admin/control/challenges/calendar': 'dashboard.read',
+  'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
   'GET /admin/control/insights': 'dashboard.read',
 };
@@ -116,6 +120,26 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       const r = await stage3.broadcast(d, {title: b.title, body: b.body, tone: b.tone || 'info', audience: b.audience || 'all'});
       await d.tx(q => audit(q, {event: 'learner_broadcast_sent', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', sent: r.sent, title: String(b.title || '').slice(0, 100)}}));
       res.json(r);
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 10: anonymous scene funnel (no learner ids): starts, finishes, and how far learners get.
+  router.get('/admin/control/funnel', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({scenes: await stage3.funnelSummary(await db(), {days: req.query.days})}); } catch (e) { fail(res, e); }
+  });
+  router.get('/admin/control/funnel/:id', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json(await stage3.funnel(await db(), String(req.params.id).slice(0, 40), {days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+  // Upgrade 17: the challenge each learner gets on each of the next days (same rule as the learner side).
+  router.get('/admin/control/challenges/calendar', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json({days: await stage3.challengeCalendar(await db(), {days: req.query.days})}); } catch (e) { fail(res, e); }
+  });
+  // Upgrade 9: import scenes from a file (all checked first; one audit row lists them).
+  router.post('/admin/control/situations/import', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const saved = await stage3.importSituations(d, req.body?.situations, (q, list) => audit(q, {event: 'situations_imported', actor: actorOf(req), target: {type: 'situation', id: 'import'}, meta: {reason, ids: list.map(s => s.id).slice(0, 20)}}));
+      stage3.invalidate();
+      res.json({imported: saved.map(s => s.id)});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {

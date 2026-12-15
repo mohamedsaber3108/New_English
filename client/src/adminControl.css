@@ -97,3 +97,8 @@
 @keyframes cc-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 @media (prefers-reduced-motion:reduce){.cc *,.cc-head::after{animation:none!important;transition:none!important}}
 .marketing.admin-en{font-family:'IBM Plex Sans','IBM Plex Sans Arabic',sans-serif;overflow:visible}.marketing.admin-en .x-page{padding-top:28px}
+
+.cc-file{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.cc-bar-mini{width:120px;height:8px;border-radius:4px;background:var(--border);overflow:hidden}
+.cc-bar-mini i{display:block;height:100%;background:var(--mint)}
+.ad-btn:focus-within{outline:2px solid var(--mint);outline-offset:2px}

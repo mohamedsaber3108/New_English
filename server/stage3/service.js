@@ -5,6 +5,7 @@ import {CONTROL_KEY, CONTROL_HISTORY_KEY, HISTORY_LIMIT, mergeControl, validateC
 import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
+import {challengeFor} from './challenges.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
@@ -224,6 +225,63 @@ export function createStage3(repo) {
     return () => clearInterval(t);
   }
 
+  // ---------------- scene funnel (upgrade 10): anonymous counts of how far learners get in each scene
+  async function countStep(q, situationId, node) {
+    const id = String(situationId || '').slice(0, 40), n = String(node || '').slice(0, 60);
+    if (!id || !n) return;
+    await q.query('INSERT INTO situation_funnel (situation_id, node, day, visits) VALUES ($1,$2,$3,1) ON CONFLICT (situation_id, node, day) DO UPDATE SET visits = situation_funnel.visits + 1', [id, n, learnerDay()]);
+    // Retention: about once per 500 counts, rows older than 400 days are removed (counts only; no learner data).
+    if (Math.random() < 0.002) await q.query('DELETE FROM situation_funnel WHERE day < $1', [learnerDay(Date.now() - 400 * 86400000)]);
+  }
+  const sinceDay = days => learnerDay(Date.now() - Math.max(1, Math.min(365, Number(days) || 30)) * 86400000);
+  // One scene: starts, finishes by outcome, and how many starts reached each step (most visited first).
+  async function funnel(q, situationId, {days = 30} = {}) {
+    const rows = (await q.query('SELECT node, sum(visits) AS n FROM situation_funnel WHERE situation_id = $1 AND day >= $2 GROUP BY node', [String(situationId).slice(0, 40), sinceDay(days)])).rows.map(r => ({node: r.node, visits: num(r.n)}));
+    const starts = rows.find(r => r.node === 'start')?.visits || 0;
+    const steps = rows.filter(r => r.node !== 'start' && !r.node.startsWith('_end:')).sort((a, b) => b.visits - a.visits);
+    const ends = Object.fromEntries(rows.filter(r => r.node.startsWith('_end:')).map(r => [r.node.slice(5), r.visits]));
+    const finished = Object.values(ends).reduce((a, b) => a + b, 0);
+    const pct = n => (starts ? Math.min(100, Math.round(100 * n / starts)) : null);
+    return {situationId, days, starts, finished, finishedPct: pct(finished), droppedPct: starts ? Math.max(0, 100 - pct(finished)) : null, ends, steps: steps.map(x => ({...x, reachedPct: pct(x.visits)}))};
+  }
+  // All scenes: starts and finishes, most started first.
+  async function funnelSummary(q, {days = 30} = {}) {
+    const rows = (await q.query(`SELECT situation_id, COALESCE(sum(visits) FILTER (WHERE node = 'start'), 0) AS starts, COALESCE(sum(visits) FILTER (WHERE left(node, 5) = '_end:'), 0) AS finished
+      FROM situation_funnel WHERE day >= $1 GROUP BY situation_id ORDER BY 2 DESC LIMIT 50`, [sinceDay(days)])).rows;
+    return rows.map(r => ({situationId: r.situation_id, starts: num(r.starts), finished: num(r.finished), finishedPct: num(r.starts) ? Math.min(100, Math.round(100 * num(r.finished) / num(r.starts))) : null}));
+  }
+  // ---------------- challenge calendar (upgrade 17): the next days' challenges, from the same rule learners get
+  async function challengeCalendar(q, {days = 30} = {}) {
+    const ctl = await control(q), n = Math.max(1, Math.min(60, Number(days) || 30));
+    const situations = ctl.engines.situations.enabled ? await allSituations(q, ctl) : [];
+    const out = [];
+    for (let i = 0; i < n; i++) { const day = learnerDay(Date.now() + i * 86400000); out.push({day, challenge: challengeFor(day, ctl.engines.challenges, situations)}); }
+    return out;
+  }
+  // ---------------- import scenes (upgrade 9): every scene is checked first; nothing is saved unless all are valid
+  async function importSituations(db, list, onSaved) {
+    if (!Array.isArray(list) || !list.length) throw bad(400, 'Send a list of situations.');
+    if (list.length > 20) throw bad(400, 'Import at most 20 situations at a time.');
+    const ids = list.map(s => s?.id);
+    if (new Set(ids).size !== ids.length) throw bad(400, 'Two situations in the file have the same id.');
+    const problems = [];
+    for (const s of list) {
+      const e = validateSituation({...s, enabled: s?.enabled !== false});
+      if (e.length) problems.push(`${String(s?.id || '?').slice(0, 40)}: ${e[0]}`);
+      else if (BUILTIN_SITUATIONS.some(b => b.id === s.id)) problems.push(`${s.id}: that id belongs to a built-in situation.`);
+      else if (JSON.stringify(s).length > 40000) problems.push(`${s.id}: too large (40 KB at most).`);
+    }
+    if (problems.length) throw Object.assign(bad(400, problems.slice(0, 5).join(' ')), {errors: problems});
+    return db.tx(async q => {
+      await repo.lockMeta(q, SITUATIONS_KEY);
+      const now = new Date().toISOString(), incoming = list.map(s => ({...s, enabled: s.enabled !== false, updatedAt: now}));
+      const items = (await customSituations(q)).filter(x => !ids.includes(x.id));
+      if (items.length + incoming.length > 100) throw bad(400, 'At most 100 custom situations.');
+      await repo.meta.set(q, SITUATIONS_KEY, {items: [...items, ...incoming]});
+      if (onSaved) await onSaved(q, incoming);
+      return incoming;
+    });
+  }
   // ---------------- messages
   async function messages(q, userId) { return (await q.query('SELECT id, source, title, body, tone, created_at, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [userId])).rows.map(r => ({id: r.id, source: r.source.startsWith('automation') ? 'automation' : r.source, title: r.title, body: r.body, tone: r.tone, createdAt: r.created_at, read: !!r.read_at})); }
   // Retention: read messages older than `days`, and any message older than twice that, are deleted, in chunks of
@@ -330,5 +388,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }
