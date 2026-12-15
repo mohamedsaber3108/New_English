@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 74% (see the count at the end).**
+**Overall: about 73% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -59,7 +59,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
-| B18 | Pack 12: shadowing with a pitch overlay | ✅ | this PR |
+| B18 | Pack 12: shadowing with a pitch overlay | 🟡 | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) open; review requested changes |
 
 ## C. New features (owner list of 20)
 
@@ -75,7 +75,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
 | C9 | Review timing fitted per learner | ✅ | pack 11: each learner's FSRS-6 weights fit their own review history (after 60 reviews, weekly after that), kept only when they beat the defaults on held-out reviews; runs with `SCHEDULER=fsrs` |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
-| C11 | Shadowing with pitch overlay | ✅ | pack 12: Voice Studio > Shadowing shows a model melody and the learner's own pitch line (semitones around each voice's median), with a match score. Pitch is measured in the browser; no audio is uploaded. The model is a guide, not a teacher's recording | |
+| C11 | Shadowing with pitch overlay | 🟡 | pack 12: the overlay is built but not verified. Review found the direction score stays 0, a microphone stream can leak on a failed start, and wh-questions get the wrong melody. Needs fixes and re-review |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ❌ | |
@@ -123,8 +123,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 79. Done ✅ 49, partial 🟡 19, blocked ⛔ 7, not started ❌ 4.
-Weighted (✅ 1, 🟡 0.5): 74% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 79. Done ✅ 47, partial 🟡 21, blocked ⛔ 7, not started ❌ 4.
+Weighted (✅ 1, 🟡 0.5): 73% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
