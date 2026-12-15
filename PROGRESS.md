@@ -55,7 +55,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B11 | DEPLOY.md and morning summary | ✅ | PR 117 |
 | B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | PR 119 |
 | B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | PR 120 |
-| B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | this PR |
+| B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | PR 121 |
+| B15 | Pack 9: adaptive hints, hidden achievements | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -96,12 +97,12 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D8 | Visual scene editor | ❌ |
 | D9 | Import and export scenes | ✅ pack 3 (all checked before any is saved, audited) |
 | D10 | Scene drop-off report | ✅ pack 3 (anonymous counts, migration 020) |
-| D11 | Adaptive hints in scenes | ❌ |
+| D11 | Adaptive hints in scenes | ✅ pack 9 (after 3 misses in a scene the next hint shows at once; Control Center switch) |
 | D12 | Weak-sounds history | ✅ pack 5 (`GET /platform/me/sounds`, last 8 weeks) |
 | D13 | Sentence library by weak sounds | ✅ pack 5 ("For you" tab) |
 | D14 | Rate limit on scoring | ✅ PR 112 |
 | D15 | Weekly league reset | 🟡 pack 7: the league is the calendar week and starts again every Monday; league tiers (promotion between leagues) are not built, and the screen no longer claims them |
-| D16 | Achievements editable by admin | ❌ |
+| D16 | Achievements editable by admin | 🟡 pack 9: the team can hide any achievement; changing titles or targets is not built |
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
 | D19 | Ambient canvas only when idle | ✅ pack 6 |
@@ -119,8 +120,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 75. Done ✅ 40, partial 🟡 18, blocked ⛔ 8, not started ❌ 9.
-Weighted (✅ 1, 🟡 0.5): 65% of rows. By effort it is lower (about 60%), because most open rows are larger.
+Rows: 76. Done ✅ 42, partial 🟡 19, blocked ⛔ 8, not started ❌ 7.
+Weighted (✅ 1, 🟡 0.5): 68% of rows. By effort it is lower (about 60%), because most open rows are larger.
 
 ## Needs from me (owner)
 

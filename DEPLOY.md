@@ -13,7 +13,8 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 5: weak-sounds history, sound practice with IPA | PR 116 | `021_voice_sounds` (new table) |
 | Pack 6: scheduled settings changes, OR groups in rules, idle-start canvas | PR 119 | none |
 | Pack 7: calendar-week league, retention cohorts, load script, archive plan | PR 120 | `022_activity_day_index` (new index) |
-| Pack 8: Arabic help for beginners, Stage 3 browser tests | pack 8 PR | none |
+| Pack 8: Arabic help for beginners, Stage 3 browser tests | PR 121 | none |
+| Pack 9: adaptive hints in scenes, hidden achievements | pack 9 PR | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-5 are on the branch `english/integration`.
 All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off.
