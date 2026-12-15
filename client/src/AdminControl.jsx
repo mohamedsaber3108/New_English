@@ -6,6 +6,7 @@ import {Activity, AudioLines, Award, Bot, CalendarDays, Copy, Download, Upload, 
 import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
 import {ErrorState, LoadingState} from './AdminStates.jsx';
 import './adminControl.css';
+import {fillPreview} from './fillPreview.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
@@ -108,7 +109,7 @@ function Automation({can, onAuthLost}) {
           {r.action.type === 'bonus_xp' && <label className="cc-field"><span>XP amount</span><input type="number" min="1" max="500" value={r.action.amount} disabled={!can} onChange={e => upd(i, {action: {...r.action, amount: Number(e.target.value)}})}/></label>}</div>
         {r.action.type !== 'admin_digest' && <label className="cc-field wide"><span>Title</span><input value={r.action.title} maxLength={100} disabled={!can} onChange={e => upd(i, {action: {...r.action, title: e.target.value}})}/></label>}
         {r.action.type === 'message' && <label className="cc-field wide"><span>Message ({'{name}'}, {'{streak}'}, {'{xp}'}, {'{weekXp}'} are filled in)</span><textarea rows={3} maxLength={600} value={r.action.body} disabled={!can} onChange={e => upd(i, {action: {...r.action, body: e.target.value}})}/></label>}
-        {r.action.type === 'message' && <div className="cc-preview" aria-live="polite"><small className="cc-muted">Preview for a sample learner (Mona, 5-day streak, 320 XP)</small><div className={'cc-msg t-' + r.action.tone}><span>From the team</span><b>{fillPreview(r.action.title)}</b><p>{fillPreview(r.action.body)}</p></div></div>}
+        {r.action.type === 'message' && <div className="cc-preview"><small className="cc-muted">Preview for a sample learner (Mona, 5-day streak, 320 XP)</small><div className={'cc-msg t-' + r.action.tone}><span>From the team</span><b>{fillPreview(r.action.title)}</b><p>{fillPreview(r.action.body)}</p></div></div>}
         {can && <button type="button" className="ad-btn danger" onClick={() => setRules(rs => rs.filter((_, j) => j !== i))}><Trash2 size={14}/> Delete rule</button>}
       </div>}
     </section>)}</div>
@@ -123,7 +124,7 @@ const TEMPLATE = {id: 'my-scene', title: 'At the pharmacy', level: 'A2', categor
     how: {say: 'These tablets will help. Any questions?', hint: 'Ask: "How often should I take them?"', intents: [{id: 'often', label: 'Ask how often', match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: 'Twice a day, after meals.'}]},
     bye: {say: 'Feel better soon!', end: 'success'}}};
 function SituationsAdmin({can, canEngines, onAuthLost}) {
-  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState('');
+  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState('');
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   const hidden = new Set(d.hidden || []);
@@ -132,7 +133,7 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
   const save = async () => { let s; try { s = JSON.parse(text); } catch (e) { setParseErr('This is not valid JSON: ' + e.message); return; } setParseErr(''); if (await act.run(() => adminApi('control/situations/' + encodeURIComponent(s.id), {method: 'PUT', body: {situation: s}, reasonHint: 'Why are you publishing this situation?'}), `"${s.title}" is live for learners.`)) load(); };
   // Upgrade 9: export every custom scene as one JSON file; import a file of scenes (all are checked before any is saved).
   const exportAll = () => { const blob = new Blob([JSON.stringify(d.custom.map(({updatedAt, ...x}) => x), null, 2)], {type: 'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'usam-scenes.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  const importFile = async file => { if (!file) return; let list; try { const j = JSON.parse(await file.text()); list = Array.isArray(j) ? j : [j]; } catch (e) { setParseErr('This file is not valid JSON: ' + e.message); return; } setParseErr(''); if (await act.run(() => adminApi('control/situations/import', {method: 'POST', body: {situations: list}, reasonHint: `Why are you importing ${list.length} scene${list.length === 1 ? '' : 's'}?`}), r => `Imported ${r.imported.length}: ${r.imported.join(', ')}.`)) load(); };
+  const importFile = async file => { if (!file) return; let list; try { const j = JSON.parse(await file.text()); list = Array.isArray(j) ? j : [j]; } catch (e) { setImportErr('This file is not valid JSON: ' + e.message); return; } setImportErr(''); if (await act.run(() => adminApi('control/situations/import', {method: 'POST', body: {situations: list}, reasonHint: `Why are you importing ${list.length} scene${list.length === 1 ? '' : 's'}?`}), r => `Imported ${r.imported.length}: ${r.imported.join(', ')}.`)) load(); };
   const del = async id => { if (await act.run(() => adminApi('control/situations/' + encodeURIComponent(id), {method: 'DELETE', body: {}, reasonHint: `Why are you deleting "${id}"?`}), 'Deleted.')) load(); };
   return <>
     <Msg act={act}/>
@@ -140,6 +141,7 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
       <div className="x-card"><h3>Built-in situations ({d.builtin.length})</h3><p className="cc-muted">Hide any scene from learners. Hidden scenes keep their history.</p>
         <ul className="cc-list">{d.builtin.map(s => <li key={s.id}><div><b>{s.title}</b><small>{s.level} · {s.category} · {Object.keys(s.nodes).length} steps · {s.goals.length} goals</small></div><div className="cc-actions"><button type="button" className="ad-icon" title="Copy as a new custom scene" aria-label={`Copy ${s.title}`} onClick={() => edit({...s, id: s.id + '-custom', title: s.title + ' (custom)'})}><Copy size={14}/></button>{canEngines && <button type="button" className={'ad-btn ' + (hidden.has(s.id) ? '' : 'ghost')} onClick={() => toggleBuiltin(s.id)}>{hidden.has(s.id) ? <><Eye size={14}/> Show</> : <><EyeOff size={14}/> Hide</>}</button>}</div></li>)}</ul>
         <div className="cc-bar"><h3>Custom situations ({d.custom.length})</h3><div className="cc-actions"><button type="button" className="ad-btn ghost" disabled={!d.custom.length} onClick={exportAll}><Download size={14}/> Export</button>{can && <label className="ad-btn ghost"><Upload size={14}/> Import<input type="file" accept="application/json,.json" className="cc-file" onChange={e => { importFile(e.target.files?.[0]); e.target.value = ''; }}/></label>}</div></div>
+        {importErr && <Notice kind="error">{importErr}</Notice>}
         {d.custom.length ? <ul className="cc-list">{d.custom.map(s => <li key={s.id}><div><b>{s.title}</b><small>{s.id} · {s.level} · {s.enabled === false ? 'draft (hidden)' : 'live'} · updated {fmtDate(s.updatedAt)}</small></div>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(s)}>Edit</button><button type="button" className="ad-icon" aria-label={`Delete ${s.title}`} onClick={() => del(s.id)}><Trash2 size={14}/></button></div>}</li>)}</ul> : <p className="cc-muted">None yet. Start from the template or copy a built-in scene.</p>}
       </div>
       <div className="x-card cc-editor"><div className="cc-bar"><h3>Scene editor</h3>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(TEMPLATE)}><Plus size={14}/> Template</button><button type="button" className="ad-btn" disabled={!text.trim() || act.busy} onClick={save}><Save size={14}/> Validate & publish</button></div>}</div>
@@ -176,13 +178,13 @@ function Broadcast({can, onAuthLost}) {
 // ---------------------------------------------------------------- scene funnel (upgrade 10)
 function Funnel({onAuthLost}) {
   const {d, err, load} = useLoad('control/funnel', onAuthLost), [open, setOpen] = useState(null), [one, setOne] = useState(null);
-  useEffect(() => { if (!open) { setOne(null); return; } let live = true; adminApi('control/funnel/' + encodeURIComponent(open)).then(r => { if (live) setOne(r); }).catch(() => { if (live) setOne({error: true}); }); return () => { live = false; }; }, [open]);
+  useEffect(() => { setOne(null); if (!open) return; let live = true; adminApi('control/funnel/' + encodeURIComponent(open)).then(r => { if (live) setOne(r); }).catch(() => { if (live) setOne({error: true}); }); return () => { live = false; }; }, [open]);
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   return <div className="x-card"><h3>Where learners stop · last 30 days</h3><p className="cc-muted">Anonymous counts: how many scenes were started and finished, and how far learners got. No learner is identified.</p>
-    {d.scenes.length ? <table className="cc-table"><thead><tr><th>Scene</th><th>Started</th><th>Finished</th><th>Finish rate</th><th/></tr></thead><tbody>{d.scenes.map(s => <tr key={s.situationId}><td>{s.situationId}</td><td>{s.starts}</td><td>{s.finished}</td><td>{s.finishedPct == null ? '—' : s.finishedPct + '%'}</td><td><button type="button" className="ad-btn ghost" aria-expanded={open === s.situationId} onClick={() => setOpen(open === s.situationId ? null : s.situationId)}>{open === s.situationId ? 'Hide steps' : 'Show steps'}</button></td></tr>)}</tbody></table> : <p>No scene has been started yet.</p>}
-    {open && (!one ? <LoadingState/> : one.error ? <Notice kind="error">Could not load the steps.</Notice> : <div className="cc-funnel" aria-live="polite"><h4>{open}: {one.starts} started · {one.droppedPct == null ? '' : `${one.droppedPct}% did not finish`}</h4>
-      <ul className="cc-list">{one.steps.map(x => <li key={x.node}><div><b>{x.node}</b><small>reached by {x.reachedPct ?? '—'}% of starts ({x.visits})</small></div><div className="cc-bar-mini" aria-hidden="true"><i style={{width: (x.reachedPct || 0) + '%'}}/></div></li>)}
+    {d.scenes.length ? <table className="cc-table"><thead><tr><th scope="col">Scene</th><th scope="col">Started</th><th scope="col">Finished</th><th scope="col">Finish rate</th><th scope="col"><span className="cc-file">Steps</span></th></tr></thead><tbody>{d.scenes.map(s => <tr key={s.situationId}><td>{s.situationId}</td><td>{s.starts}</td><td>{s.finished}</td><td>{s.finishedPct == null ? '—' : s.finishedPct + '%'}</td><td><button type="button" className="ad-btn ghost" aria-expanded={open === s.situationId} aria-controls="funnel-detail" onClick={() => setOpen(open === s.situationId ? null : s.situationId)}>{open === s.situationId ? 'Hide steps' : 'Show steps'}</button></td></tr>)}</tbody></table> : <p>No scene has been started yet.</p>}
+    {open && (!one ? <LoadingState/> : one.error ? <Notice kind="error">Could not load the steps.</Notice> : <div className="cc-funnel" id="funnel-detail"><h4>{open}: {one.starts} started · {one.droppedPct == null ? '' : `${one.droppedPct}% did not finish`}</h4>
+      <ul className="cc-list">{one.steps.map(x => <li key={x.node}><div><b>{x.node}</b><small>{x.reachedPct ?? '—'} visits per 100 starts ({x.visits})</small></div><div className="cc-bar-mini" aria-hidden="true"><i style={{width: (x.reachedPct || 0) + '%'}}/></div></li>)}
         {Object.entries(one.ends).map(([k, v]) => <li key={k}><div><b>Ended: {k}</b><small>{v}</small></div></li>)}</ul></div>)}
   </div>;
 }
@@ -193,13 +195,10 @@ function Calendar({onAuthLost}) {
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   return <div className="x-card"><h3>Daily challenges · next 30 days</h3><p className="cc-muted">Every learner gets the same challenge on the same day. Change the kinds and the reward in Engines › Daily challenge engine; this calendar follows at once.</p>
-    <table className="cc-table"><thead><tr><th>Day</th><th>Kind</th><th>Challenge</th><th>Reward</th></tr></thead><tbody>{d.days.map(x => <tr key={x.day}><td>{x.day}</td><td>{x.challenge?.kind || '—'}</td><td>{x.challenge ? <><b>{x.challenge.title}</b><br/><small>{x.challenge.desc}</small></> : 'Challenges are off'}</td><td>{x.challenge ? x.challenge.rewardXp + ' XP' : ''}</td></tr>)}</tbody></table>
+    <table className="cc-table"><thead><tr><th scope="col">Day</th><th scope="col">Kind</th><th scope="col">Challenge</th><th scope="col">Reward</th></tr></thead><tbody>{d.days.map(x => <tr key={x.day}><td>{x.day}</td><td>{x.challenge?.kind || '—'}</td><td>{x.challenge ? <><b>{x.challenge.title}</b><br/><small>{x.challenge.desc}</small></> : 'Challenges are off'}</td><td>{x.challenge ? x.challenge.rewardXp + ' XP' : ''}</td></tr>)}</tbody></table>
   </div>;
 }
 
-// Upgrade 7: the message as one learner would see it (sample values; the real run fills each learner's own).
-const SAMPLE = {name: 'Mona', streak: 5, xp: 320, weekXp: 60};
-export const fillPreview = (s, v = SAMPLE) => String(s || '').replace(/\{(name|streak|xp|weekXp)\}/g, (_, k) => String(v[k] ?? ''));
 
 function Insights({onAuthLost}) {
   const {d, err, load} = useLoad('control/insights', onAuthLost);

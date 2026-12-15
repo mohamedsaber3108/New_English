@@ -48,8 +48,10 @@ let audited = null;
 const imp = await s3.importSituations(db, [scene('imp-one'), scene('imp-two')], async (q, list) => { audited = list.map(x => x.id); });
 ok(imp.length === 2 && audited.join() === 'imp-one,imp-two' && (await s3.customSituations(db)).length === 2, 'valid scenes are imported together and audited once');
 const bad = {...scene('imp-bad'), start: 'nowhere'};
-let e1 = null; try { await s3.importSituations(db, [scene('imp-three'), bad]); } catch (e) { e1 = e; }
-ok(e1?.status === 400 && /imp-bad/.test(e1.message) && !(await s3.customSituations(db)).some(x => x.id === 'imp-three'), 'one bad scene: nothing is saved, and the error names it');
+let e1 = null, auditedBad = false; try { await s3.importSituations(db, [scene('imp-three'), bad], async () => { auditedBad = true; }); } catch (e) { e1 = e; }
+ok(e1?.status === 400 && /imp-bad/.test(e1.message) && e1.errors?.length === 1 && !auditedBad && !(await s3.customSituations(db)).some(x => x.id === 'imp-three'), 'one bad scene: nothing is saved, nothing is audited, and the error names only it');
+let e5 = null; try { await s3.importSituations(db, [{...scene('imp-long'), nodes: {['x'.repeat(61)]: {say: 'Hi', end: 'success'}}, start: 'x'.repeat(61)}]); } catch (e) { e5 = e; }
+ok(e5?.status === 400, 'node names longer than 60 characters are refused (the funnel stores them whole)');
 let e2 = null; try { await s3.importSituations(db, [scene('dup'), scene('dup')]); } catch (e) { e2 = e; }
 let e3 = null; try { await s3.importSituations(db, [scene(base.id)]); } catch (e) { e3 = e; }
 let e4 = null; try { await s3.importSituations(db, Array.from({length: 21}, (_, i) => scene('m' + i))); } catch (e) { e4 = e; }
@@ -61,8 +63,8 @@ console.log('-- wiring');
 const routes = await src('server/stage3/admin-routes.js'), router = await src('server/stage3/router.js'), ui = await src('client/src/AdminControl.jsx');
 ok(/'GET \/admin\/control\/funnel': 'dashboard\.read'/.test(routes) && /'POST \/admin\/control\/situations\/import': 'content\.write'/.test(routes) && /event: 'situations_imported'/.test(routes), 'routes are in the permission table; import needs content.write and is audited');
 ok(/countAsync\(x\.s\.id, 'start'\)/.test(router) && /countAsync\(x\.s\.id, '_end:' \+ out\.status\)/.test(router) && /\.catch\(e => log\('warn', 'scene count failed'/.test(router), 'scene starts, steps and ends are counted after the answer, and a failed count never breaks the scene');
-ok(/export const fillPreview = /.test(ui) && /fillPreview\(r\.action\.body\)/.test(ui) && /<Calendar /.test(ui) && /<Funnel /.test(ui) && /control\/situations\/import/.test(ui), 'the UI shows the template preview, the funnel, the calendar and import/export');
-const fp = new Function('return ' + /export const fillPreview = ([^\n]+);/.exec(ui)[1].replace('v = SAMPLE', "v = {name: 'Mona', streak: 5, xp: 320, weekXp: 60}"))();
+ok(ui.includes('{fillPreview} from ' + String.fromCharCode(39) + './fillPreview.js') && /fillPreview\(r\.action\.body\)/.test(ui) && /<Calendar /.test(ui) && /<Funnel /.test(ui) && /control\/situations\/import/.test(ui), 'the UI shows the template preview, the funnel, the calendar and import/export');
+const {fillPreview: fp} = await import('../client/src/fillPreview.js');
 ok(fp('Hi {name}, {streak} days and {xp} XP ({weekXp} this week) {other}') === 'Hi Mona, 5 days and 320 XP (60 this week) {other}', 'the preview fills the same four placeholders as the real run');
 
 await db.close?.();

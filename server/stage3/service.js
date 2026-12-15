@@ -230,6 +230,8 @@ export function createStage3(repo) {
     const id = String(situationId || '').slice(0, 40), n = String(node || '').slice(0, 60);
     if (!id || !n) return;
     await q.query('INSERT INTO situation_funnel (situation_id, node, day, visits) VALUES ($1,$2,$3,1) ON CONFLICT (situation_id, node, day) DO UPDATE SET visits = situation_funnel.visits + 1', [id, n, learnerDay()]);
+    // Retention: about once per 500 counts, rows older than 400 days are removed (counts only; no learner data).
+    if (Math.random() < 0.002) await q.query('DELETE FROM situation_funnel WHERE day < $1', [learnerDay(Date.now() - 400 * 86400000)]);
   }
   const sinceDay = days => learnerDay(Date.now() - Math.max(1, Math.min(365, Number(days) || 30)) * 86400000);
   // One scene: starts, finishes by outcome, and how many starts reached each step (most visited first).

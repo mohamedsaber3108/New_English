@@ -101,3 +101,4 @@
 .cc-file{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .cc-bar-mini{width:120px;height:8px;border-radius:4px;background:var(--border);overflow:hidden}
 .cc-bar-mini i{display:block;height:100%;background:var(--mint)}
+.ad-btn:focus-within{outline:2px solid var(--mint);outline-offset:2px}

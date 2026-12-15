@@ -51,6 +51,7 @@ export function validateSituation(s) {
   else {
     if (!Object.hasOwn(nodes, s.start ?? '') || !nodes[s.start]) errors.push('start: must name a node.');
     if (Object.keys(nodes).length > L.nodes) errors.push(`nodes: at most ${L.nodes}.`);
+    if (Object.keys(nodes).some(k => !/^[A-Za-z0-9_-]{1,60}$/.test(k))) errors.push('nodes: each node name is 1-60 letters, digits, - or _.');
     for (const [id, n] of Object.entries(nodes)) {
       if (!n || typeof n !== 'object') { errors.push(`nodes.${id}: must be an object.`); continue; }
       if (!str(n.say, L.say)) errors.push(`nodes.${id}.say: required, up to ${L.say} characters.`);
