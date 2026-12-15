@@ -52,8 +52,8 @@ export function validateRule(input) {
     if (!f) throw bad(`conditions[${i}].field: unknown field.`);
     if (!Object.hasOwn(OPS, c.op ?? '')) throw bad(`conditions[${i}].op: one of ${Object.keys(OPS).join(', ')}.`);
     // group (upgrade 4): conditions in the same group must all match; the rule matches when any group matches.
-    const group = c.group === undefined ? 0 : Number(c.group);
-    if (!Number.isInteger(group) || group < 0 || group > 3) throw bad(`conditions[${i}].group: 0 to 3.`);
+    const group = c.group === undefined ? 0 : c.group;
+    if (typeof group !== 'number' || !Number.isInteger(group) || group < 0 || group > 3) throw bad(`conditions[${i}].group: 0 to 3.`);
     const g = group ? {group} : {};
     if (f.type === 'number') { const v = Number(c.value); if (!Number.isFinite(v) || v < 0 || v > 1e7) throw bad(`conditions[${i}].value: a number from 0.`); return {field: c.field, op: c.op, value: v, ...g}; }
     if (!f.options.includes(c.value) || !['eq', 'neq'].includes(c.op)) throw bad(`conditions[${i}]: use = or ≠ with ${f.options.join(' or ')}.`);
@@ -81,6 +81,7 @@ const test = (c, facts) => {
 };
 // Conditions without a group are group 0. All conditions of one group must match (AND); any group may match (OR).
 export function matchRule(rule, facts) {
+  if (!rule.conditions?.length) return false; // a rule must say who it is for (old rules always had conditions)
   const groups = new Map();
   for (const c of rule.conditions) { const k = c.group || 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
   for (const list of groups.values()) if (list.every(c => test(c, facts))) return true;

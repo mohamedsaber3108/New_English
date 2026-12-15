@@ -21,59 +21,75 @@ export function createStage3(repo) {
 
   // Every read of the settings also sets the streak freeze rule used by the whole app (learning.js).
   async function control(q) { const c = mergeControl(await repo.meta.get(q, CONTROL_KEY)); const g = c.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); return c; }
+  // One settings read at a time per instance (requests arriving during a refresh share it).
+  let inflight = null;
   async function controlCached(getDb) {
     if (cache && Date.now() - cacheAt < CACHE_MS) return cache;
-    const db = await getDb();
-    await applyDue(db).catch(e => onScheduleError?.(e));
-    cache = await control(db); cacheAt = Date.now(); return cache;
+    if (inflight) return inflight;
+    inflight = (async () => {
+      const db = await getDb();
+      try { await applyDue(db); } catch (e) { scheduleLog('warn', 'scheduled settings change could not be applied; it stays scheduled', {error: String(e?.message || e).slice(0, 120)}); }
+      cache = await control(db); cacheAt = Date.now(); return cache;
+    })().finally(() => { inflight = null; });
+    return inflight;
   }
-  // ---------------- scheduled settings changes (upgrade 1): a patch with a time; applied on the first settings read
-  // after that time (within seconds), as one new version, audited through the hook the admin routes register.
-  let onScheduleApplied = null, onScheduleError = null;
-  const setScheduleHooks = ({applied, error} = {}) => { onScheduleApplied = applied || null; onScheduleError = error || null; };
+  // ---------------- scheduled settings changes (upgrade 1): a patch with a time, applied on the first settings read
+  // after that time (within seconds) as one new version. Applying, removing and auditing happen in one transaction:
+  // a database error leaves the change scheduled (tried again on the next read); a patch that is no longer valid is
+  // removed and its failure audited. Audits are written here, so no caller can forget them.
+  const SCHEDULER = {type: 'system', id: 'scheduler'};
+  let scheduleLog = () => {};
+  const setScheduleLog = fn => { scheduleLog = typeof fn === 'function' ? fn : () => {}; };
   async function scheduled(q) { return (await repo.meta.get(q, SCHEDULE_KEY))?.items || []; }
-  async function scheduleChange(db, {engines, at, by, reason}) {
+  async function scheduleChange(db, {engines, at, by, reason, actor}) {
     const when = new Date(at).getTime();
     if (!Number.isFinite(when) || when < Date.now() + 60000 || when > Date.now() + 90 * 86400000) throw bad(400, 'at: a time from one minute to 90 days from now.');
-    validateControl(await control(db), engines); // the patch must be valid now (it is checked again when applied)
+    validateControl(await control(db), engines); // must be valid now; checked again when applied
     return db.tx(async q => {
       await repo.lockMeta(q, SCHEDULE_KEY);
       const items = await scheduled(q);
       if (items.length >= 20) throw bad(400, 'At most 20 scheduled changes.');
       const item = {id: randomUUID(), at: new Date(when).toISOString(), engines, by: by || null, reason: String(reason || '').slice(0, 300), createdAt: new Date().toISOString()};
       await repo.meta.set(q, SCHEDULE_KEY, {items: [...items, item].sort((a, b) => (a.at < b.at ? -1 : 1))});
+      await repo.audit.append(q, {event: 'control_change_scheduled', actor: actor || null, target: {type: 'setting', id: 'control_center'}, meta: {reason: item.reason, id: item.id, at: item.at, engines}});
       return item;
     });
   }
-  async function cancelScheduled(db, id) {
+  async function cancelScheduled(db, id, {reason = '', actor = null} = {}) {
     return db.tx(async q => {
       await repo.lockMeta(q, SCHEDULE_KEY);
-      const items = await scheduled(q), left = items.filter(x => x.id !== id);
-      if (left.length === items.length) throw bad(404, 'No scheduled change with that id.');
-      await repo.meta.set(q, SCHEDULE_KEY, {items: left});
-      return items.find(x => x.id === id);
+      const items = await scheduled(q), item = items.find(x => x.id === id);
+      if (!item) throw bad(404, 'No scheduled change with that id.');
+      await repo.meta.set(q, SCHEDULE_KEY, {items: items.filter(x => x.id !== id)});
+      await repo.audit.append(q, {event: 'control_change_unscheduled', actor, target: {type: 'setting', id: 'control_center'}, meta: {reason: String(reason).slice(0, 300), id: item.id, at: item.at, engines: item.engines}});
+      return item;
     });
   }
   async function applyDue(db, now = Date.now()) {
-    const items = await scheduled(db);
-    if (!items.some(x => new Date(x.at).getTime() <= now)) return 0;
-    // Take the due items under the lock (one instance applies each), then apply them in time order.
-    const due = await db.tx(async q => {
+    if (!(await scheduled(db)).some(x => new Date(x.at).getTime() <= now)) return 0;
+    const n = await db.tx(async q => {
       await repo.lockMeta(q, SCHEDULE_KEY);
       const all = await scheduled(q), ready = all.filter(x => new Date(x.at).getTime() <= now);
+      for (const item of ready) {
+        try {
+          await saveControlTx(q, item.engines, {email: 'scheduler'}, (q2, r) => r.changes.length ? repo.audit.append(q2, {event: 'control_engines_changed', actor: SCHEDULER, target: {type: 'setting', id: 'control_center'}, meta: {reason: `scheduled: ${item.reason}`, version: r.config.version, changes: r.changes.slice(0, 40), scheduledId: item.id, scheduledBy: item.by}}) : null);
+        } catch (e) {
+          if (!(e.status >= 400 && e.status < 500)) throw e; // database or other error: roll back, keep everything scheduled
+          await repo.audit.append(q, {event: 'control_scheduled_change_failed', actor: SCHEDULER, target: {type: 'setting', id: 'control_center'}, meta: {id: item.id, at: item.at, error: String(e.message).slice(0, 200), scheduledBy: item.by}});
+          scheduleLog('warn', 'scheduled settings change was not valid any more and was removed', {id: item.id});
+        }
+      }
       if (ready.length) await repo.meta.set(q, SCHEDULE_KEY, {items: all.filter(x => !ready.includes(x))});
-      return ready;
+      return ready.length;
     });
-    for (const item of due) {
-      try { await saveControl(db, item.engines, {email: 'schedule' + (item.by ? ` (set by ${item.by})` : '')}, (q, r) => onScheduleApplied?.(q, item, r)); }
-      catch (e) { onScheduleError?.(Object.assign(e, {scheduled: item.id})); }
-    }
-    return due.length;
+    if (n) invalidate();
+    return n;
   }
   const invalidate = () => { cache = null; };
 
-  async function saveControl(db, patch, actor, onSaved) {
-    const out = await db.tx(async q => {
+  // The change itself, inside the caller's transaction (used by saves and by scheduled changes).
+  async function saveControlTx(q, patch, actor, onSaved) {
+    {
       await repo.lockMeta(q, CONTROL_KEY);
       const before = await control(q), engines = validateControl(before, patch), changes = diffControl(before.engines, engines);
       if (!changes.length) return {config: before, changes};
@@ -85,7 +101,10 @@ export function createStage3(repo) {
       { const g = result.config.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); }
       if (onSaved) await onSaved(q, result); // audit row commits or rolls back with the change
       return result;
-    });
+    }
+  }
+  async function saveControl(db, patch, actor, onSaved) {
+    const out = await db.tx(q => saveControlTx(q, patch, actor, onSaved));
     invalidate();
     return out;
   }
@@ -456,5 +475,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleHooks, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

@@ -39,11 +39,6 @@ export const CONTROL_ROUTES = {
 
 export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can = () => false}) {
   const target = id => ({type: 'setting', id});
-  // Scheduled changes are applied by the service on a settings read; it audits them here, in the same transaction.
-  stage3.setScheduleHooks?.({
-    applied: (q, item, r) => r.changes.length ? audit(q, {event: 'control_engines_changed', actor: {type: 'schedule', id: item.id}, target: target('control_center'), meta: {reason: `scheduled: ${item.reason}`, version: r.config.version, changes: r.changes.slice(0, 40), scheduledBy: item.by}}) : null,
-    error: () => {},
-  });
   // Step-up only when the request can reach many learners at once (a live run, or rules that message or give XP).
   const stepUpIf = pred => (req, res, next) => pred(req) ? stepUp(req, res, next) : next();
   const massRules = req => Array.isArray(req.body?.rules) && req.body.rules.some(r => r && r.enabled !== false && ['message', 'bonus_xp'].includes(r.action?.type));
@@ -157,16 +152,14 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   router.post('/admin/control/schedule', requireAdmin('engines.write'), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      const item = await stage3.scheduleChange(d, {engines: req.body?.engines, at: req.body?.at, by: req.admin?.email || req.admin?.id || null, reason});
-      await d.tx(q => audit(q, {event: 'control_change_scheduled', actor: actorOf(req), target: target('control_center'), meta: {reason, id: item.id, at: item.at}}));
+      const item = await stage3.scheduleChange(d, {engines: req.body?.engines, at: req.body?.at, by: req.admin?.email || req.admin?.id || null, reason, actor: actorOf(req)});
       res.json({item, items: await stage3.scheduled(d)});
     } catch (e) { fail(res, e); }
   });
   router.delete('/admin/control/schedule/:id', requireAdmin('engines.write'), async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db();
-      const item = await stage3.cancelScheduled(d, String(req.params.id).slice(0, 64));
-      await d.tx(q => audit(q, {event: 'control_change_unscheduled', actor: actorOf(req), target: target('control_center'), meta: {reason, id: item.id, at: item.at}}));
+      await stage3.cancelScheduled(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
       res.json({items: await stage3.scheduled(d)});
     } catch (e) { fail(res, e); }
   });

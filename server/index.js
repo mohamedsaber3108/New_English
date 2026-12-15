@@ -59,7 +59,7 @@ app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method)
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
-const stage3=createStage3(customer.repo);
+const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
 const practiceLimit=limiter.middleware({name:'practice',limit:Number(process.env.PRACTICE_RATE_LIMIT_PER_MIN||40),windowMs:60000});
 app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds'],practiceLimit);
