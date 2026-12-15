@@ -54,7 +54,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B10 | Pack 5: weak sounds and IPA practice | ✅ | PR 116 (into `english/integration`) |
 | B11 | DEPLOY.md and morning summary | ✅ | PR 117 |
 | B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | PR 119 |
-| B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | this PR |
+| B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | PR 120 |
+| B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -79,7 +80,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
 | C18 | Listening lessons with clickable transcript | ✅ | pack 2: each sentence plays on click, "listen to all" marks the current sentence |
 | C19 | A/B tests on engine settings | ❌ | |
-| C20 | Arabic help toggle for beginners | ❌ | |
+| C20 | Arabic help toggle for beginners | ✅ | pack 8: Voice Studio, Situations and the reader; off by default; remembered in the browser |
 
 ## D. Upgrades (owner list of 30)
 
@@ -110,7 +111,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D23 | View as learner (read-only) | 🟡 pack 4 timeline shows what the learner did and received; no screen-by-screen view |
 | D24 | Learner timeline | ✅ pack 4 |
 | D25 | Error tracking and traces | ⛔ needs a Sentry or OpenTelemetry endpoint |
-| D26 | Browser e2e for Stage 3 screens | ❌ |
+| D26 | Browser e2e for Stage 3 screens | ✅ pack 8 (`tests/e2e/stage3.e2e.mjs`, in CI) |
 | D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js`, a smoke and load test of the public learner routes at N virtual users, with pass lines; running it needs a staging copy (not the live site); 100k-learner data is not simulated |
 | D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
 | D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
@@ -118,8 +119,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 74. Done ✅ 37, partial 🟡 18, blocked ⛔ 8, not started ❌ 11.
-Weighted (✅ 1, 🟡 0.5): 62% of rows. By effort it is lower (about 60%), because most open rows are larger.
+Rows: 75. Done ✅ 40, partial 🟡 18, blocked ⛔ 8, not started ❌ 9.
+Weighted (✅ 1, 🟡 0.5): 65% of rows. By effort it is lower (about 60%), because most open rows are larger.
 
 ## Needs from me (owner)
 

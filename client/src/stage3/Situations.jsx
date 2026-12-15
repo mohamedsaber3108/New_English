@@ -5,6 +5,7 @@ const Icons = {ArrowLeft,ArrowRight,Award,BookMarked,BriefcaseBusiness,Building2
 import {platform, speak, recognise, speechSupport} from './platform.js';
 import {confetti, CountUp} from './motion.jsx';
 import './stage3.css';
+import {ArHelp, ArHelpToggle, AR_HELP} from '../arHelp.jsx';
 
 const Icon = ({name, size = 20}) => { const C = Icons[name] || Icons.MessagesSquare; return <C size={size}/>; };
 const MOOD_FACE = {cheerful: '😊', happy: '😄', friendly: '🙂', professional: '🧑‍💼', calm: '😌', helpful: '🙂', concerned: '😟', apologetic: '😔', busy: '😅', curious: '🤔', surprised: '😮', determined: '😤', relaxed: '😎', scripted: '🎧', conciliatory: '🤝'};
@@ -19,7 +20,7 @@ export default function Situations({config = {}, voice = {}, situations = [], aw
   const list = situations.filter(s => (level === 'All' || s.level === level) && (cat === 'All' || (s.category || 'Custom') === cat));
   return <div className="page situations">
     <header className="s3-hero s3-rise">
-      <div><span className="s3-eyebrow">Situations engine</span><h1>Live the moment <span className="s3-gradient-text">before it happens.</span></h1><p className="s3-muted">Real conversations that branch with what you say. Reach every goal, use the key words, and earn up to three stars.</p></div>
+      <div><span className="s3-eyebrow">Situations engine</span><h1>Live the moment <span className="s3-gradient-text">before it happens.</span></h1><p className="s3-muted">Real conversations that branch with what you say. Reach every goal, use the key words, and earn up to three stars.</p><ArHelpToggle/><ArHelp>{AR_HELP.situations}</ArHelp></div>
       <div className="s3-hero-orb s3-float" aria-hidden="true"><Icons.MessagesSquare size={44}/><span/><span/><span/></div>
     </header>
     <div className="s3-filters s3-rise">
