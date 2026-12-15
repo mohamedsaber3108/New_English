@@ -23,7 +23,7 @@ export function cleanState(s, situation) {
   if (!s || typeof s !== 'object' || JSON.stringify(s).length > 24000) return null;
   if (s.situationId !== situation.id || typeof s.node !== 'string' || !Object.hasOwn(situation.nodes, s.node)) return null;
   const arr = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
-  return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)),
+  return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)), struggles: Math.max(0, Math.min(99, Number(s.struggles) || 0)),
     goals: arr(s.goals, 20).filter(g => situation.goals.some(x => x.id === g)), xp: Math.max(0, Math.min(2000, Number(s.xp) || 0)),
     vocabularyUsed: arr(s.vocabularyUsed, 30).filter(v => (situation.vocabulary || []).includes(v)), polite: Math.max(0, Math.min(99, Number(s.polite) || 0)),
     questions: Math.max(0, Math.min(99, Number(s.questions) || 0)), status: ['ongoing', 'success', 'failed'].includes(s.status) ? s.status : 'ongoing',

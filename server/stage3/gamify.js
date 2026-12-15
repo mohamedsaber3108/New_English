@@ -33,7 +33,9 @@ export function achievements(stats = {}, config = {}) {
   const c = {...DEFAULT_GAMIFY_CONFIG, ...config};
   if (!c.achievementsOn) return [];
   const s = Object.fromEntries(['xp', 'streak', 'sessions', 'situationsDone', 'situationStars3', 'pronunciationBest', 'pronunciationAttempts', 'reviewsDone', 'challengesDone'].map(k => [k, n(stats[k])]));
-  return ACHIEVEMENTS.map(({test, ...a}) => ({...a, unlocked: !!test(s)}));
+  // Upgrade 16: the team can hide achievements (Control Center > Gamification).
+  const hidden = new Set(Array.isArray(c.hiddenAchievements) ? c.hiddenAchievements : []);
+  return ACHIEVEMENTS.filter(a => !hidden.has(a.id)).map(({test, ...a}) => ({...a, unlocked: !!test(s)}));
 }
 
 // Newly unlocked ids between two stat snapshots (for the celebration animation).
