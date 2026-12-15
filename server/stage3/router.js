@@ -121,6 +121,10 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   router.get('/platform/me', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlCached(getDb))); } catch (e) { fail(res, e); }
   });
+  // Upgrade 12: the learner's own weak sounds over the last 8 weeks (from their Voice Studio attempts).
+  router.get('/platform/me/sounds', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.weakSounds(await getDb(), req.customer.id)); } catch (e) { fail(res, e); }
+  });
   router.get('/platform/messages', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json({messages: await stage3.messages(await getDb(), req.customer.id)}); } catch (e) { fail(res, e); }
   });

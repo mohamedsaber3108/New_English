@@ -4,6 +4,7 @@ import {AudioLines, Ear, Gauge, Headphones, Mic, MicOff, Play, RotateCcw, Snail,
 import {platform, speak, recognise, micMeter, speechSupport} from './platform.js';
 import {Ring, CountUp, confetti} from './motion.jsx';
 import './stage3.css';
+import {SOUND_SENTENCES, focusSentences, ipaFor} from '../../../server/stage3/soundlib.js';
 
 export const SENTENCE_LIBRARY = {
   Everyday: [['A1', 'Could I have a glass of water, please?'], ['A1', 'What time does the shop open?'], ['A2', 'I am looking for the nearest pharmacy.'], ['A2', 'Would you mind speaking a little slower?'], ['B1', 'I have been living here for about three years.']],
@@ -22,6 +23,10 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
   const [custom, setCustom] = useState(''), [speaking, setSpeaking] = useState(-1), [recording, setRecording] = useState(false), [interim, setInterim] = useState('');
   const [levels, setLevels] = useState(Array(24).fill(.2)), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [typed, setTyped] = useState(''), [history, setHistory] = useState([]), [error, setError] = useState('');
   const stopRec = useRef(null), stopMeter = useRef(null), startedAt = useRef(0);
+  // Upgrades 12 and 13: the learner's weak sounds (signed in) and sentences that practise them.
+  const [weak, setWeak] = useState(null);
+  useEffect(() => { let live = true; platform.mySounds?.().then(d => { if (live) setWeak(d); }).catch(() => {}); return () => { live = false; }; }, [history.length]);
+  const forYou = focusSentences((weak?.sounds || []).map(s => s.id));
   const words = target.split(/\s+/);
   useEffect(() => () => { stopRec.current?.(); stopMeter.current?.(); globalThis.speechSynthesis?.cancel(); }, []);
   useEffect(() => { setResult(null); setInterim(''); setTyped(''); }, [target, mode]);
@@ -39,7 +44,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
       setHistory(h => [{score: r.score, at: Date.now()}, ...h].slice(0, 12));
       if (r.score >= 90) confetti({count: 160});
       if (r.passed) {
-        award?.({id: 'pronunciation', title: mode === 'dictation' ? 'Listening drill' : mode === 'shadow' ? 'Shadowing practice' : 'Voice Studio', date: new Date().toISOString(), words: r.words.filter(w => w.status === 'missed').map(w => w.word).filter(w => w.length > 3).slice(0, 5), summary: `Scored ${r.score} on "${target.slice(0, 80)}"`, metrics: {score: r.score, engine: 'voice', mode}});
+        award?.({id: 'pronunciation', title: mode === 'dictation' ? 'Listening drill' : mode === 'shadow' ? 'Shadowing practice' : 'Voice Studio', date: new Date().toISOString(), words: r.words.filter(w => w.status === 'missed').map(w => w.word).filter(w => w.length > 3).slice(0, 5), summary: `Scored ${r.score} on "${target.slice(0, 80)}"`, metrics: {score: r.score, engine: 'voice', mode, ...(r.sounds?.length ? {sounds: r.sounds.map(x => x.id).filter(id => Object.hasOwn(SOUND_SENTENCES, id)).slice(0, 6)} : {})}});
         if (challenge && (challenge.kind === 'speak' || challenge.kind === 'listen') && challenge.target === target && r.score >= (challenge.passScore || 70)) onChallengeDone?.(r.score);
       }
     } catch (e) { setError(e.message); }
@@ -74,6 +79,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
         {mode === 'dictation'
           ? <div className="dictation-target" aria-live="polite">{result ? target : <span className="s3-muted">The sentence is hidden. Listen, then type what you hear.</span>}</div>
           : <p className="voice-target" lang="en">{words.map((w, i) => <span key={i} className={'vw ' + (speaking === i ? 'speaking ' : '') + (result ? tone(result.words.filter(x => x.word !== null)[i]?.status) : '')}>{w} </span>)}</p>}
+          {mode !== 'dictation' && ipaFor(target) && <p className="voice-ipa"><span className="s3-muted">Sounds: </span><span lang="en-fonipa">{ipaFor(target)}</span></p>}
         <div className="s3-row voice-controls">
           <button className="s3-btn ghost" onClick={() => play(rate)}><Volume2 size={18}/> Listen</button>
           <button className="s3-btn ghost" onClick={() => play(slow)}><Snail size={18}/> Slowly</button>
@@ -103,8 +109,10 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
 
       <aside className="s3-card s3-rise library">
         <h3>Sentence library</h3>
-        <div className="s3-row">{Object.keys(SENTENCE_LIBRARY).map(c => <button key={c} className={'s3-chip ' + (cat === c ? 'on' : '')} onClick={() => setCat(c)}>{c}</button>)}</div>
-        <div className="s3-stagger lib-list" key={cat}>{SENTENCE_LIBRARY[cat].map(([lvl, s]) => <button key={s} className={'lib-item ' + (s === target ? 'on' : '')} onClick={() => pickSentence(s)}><span className="lvl">{lvl}</span><span>{s}</span><Play size={14}/></button>)}</div>
+        <div className="s3-row">{Object.keys(SENTENCE_LIBRARY).map(c => <button key={c} className={'s3-chip ' + (cat === c ? 'on' : '')} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}<button className={'s3-chip ' + (cat === 'For you' ? 'on' : '')} aria-pressed={cat === 'For you'} onClick={() => setCat('For you')}>For you</button></div>
+          {cat === 'For you' && <div className="s3-foryou"><p className="s3-muted">{weak?.sounds?.length ? 'Sentences for the sounds you mixed up most in the last 8 weeks.' : 'Sentences for the sounds Arabic speakers often mix up. Practise a few and this list follows your own results.'}</p>{forYou.map(s => <button key={s.text} className={'s3-chip' + (target === s.text ? ' on' : '')} aria-pressed={target === s.text} onClick={() => pickSentence(s.text)}>{s.text}</button>)}</div>}
+          {weak?.sounds?.length > 0 && <div className="s3-weak" role="group" aria-label="Your weak sounds, last 8 weeks"><b>Your weak sounds</b>{weak.sounds.slice(0, 4).map(s => <div key={s.id} className="s3-weak-row"><span>{s.id}</span><span className="s3-weak-bars" aria-hidden="true">{s.weeks.map((n, i) => <i key={i} style={{height: Math.min(100, n * 25) + '%'}}/>)}</span><span>{s.total} time{s.total === 1 ? '' : 's'}</span></div>)}</div>}
+        <div className="s3-stagger lib-list" key={cat}>{(SENTENCE_LIBRARY[cat] || []).map(([lvl, s]) => <button key={s} className={'lib-item ' + (s === target ? 'on' : '')} onClick={() => pickSentence(s)}><span className="lvl">{lvl}</span><span>{s}</span><Play size={14}/></button>)}</div>
         <form className="custom-sentence" onSubmit={e => { e.preventDefault(); if (custom.trim().split(/\s+/).length >= 2) pickSentence(custom.trim().slice(0, 200)); }}>
           <label>Practise your own sentence<input value={custom} onChange={e => setCustom(e.target.value)} placeholder="Type any English sentence" maxLength={200}/></label>
           <button className="s3-btn ghost" disabled={custom.trim().split(/\s+/).length < 2}>Use it</button>

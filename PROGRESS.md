@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 45% (see the count at the end).**
+**Overall: about 50% (see the count at the end).**
 
 ## A. Audit request (2026-12-10)
 
@@ -33,13 +33,14 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | B6 | Pack 1: engagement | ✅ | PR 112 (merged, not yet deployed) |
 | B7 | Pack 2: reader and listening | ✅ | PR 113 (into `english/integration`) |
 | B8 | Pack 3: Control Center tools | ✅ | PR 114 (into `english/integration`) |
-| B9 | Pack 4: learner timeline and bulk actions | ✅ | this PR |
+| B9 | Pack 4: learner timeline and bulk actions | ✅ | PR 115 (into `english/integration`) |
+| B10 | Pack 5: weak sounds and IPA practice | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| C1 | Sound-level pronunciation feedback with IPA | ❌ | planned: IPA for built-in sentences, browser model later |
+| C1 | Sound-level pronunciation feedback with IPA | 🟡 | pack 5: IPA for 22 sound-practice sentences (our own broad transcription); the engine names the swapped sound. Scoring each sound from audio needs a phoneme model (decision: browser model download size) |
 | C2 | Tips for Arabic speakers | ✅ | PR 110 |
 | C3 | Whisper fallback (Safari, Firefox) | ⛔ | needs a CPU server |
 | C4 | Live AI conversation partner by voice | ⛔ | needs an AI key and voice hosting |
@@ -75,8 +76,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | D9 | Import and export scenes | ✅ pack 3 (all checked before any is saved, audited) |
 | D10 | Scene drop-off report | ✅ pack 3 (anonymous counts, migration 020) |
 | D11 | Adaptive hints in scenes | ❌ |
-| D12 | Weak-sounds history | ❌ |
-| D13 | Sentence library by weak sounds | ❌ |
+| D12 | Weak-sounds history | ✅ pack 5 (`GET /platform/me/sounds`, last 8 weeks) |
+| D13 | Sentence library by weak sounds | ✅ pack 5 ("For you" tab) |
 | D14 | Rate limit on scoring | ✅ PR 112 |
 | D15 | Weekly league reset | ❌ |
 | D16 | Achievements editable by admin | ❌ |
@@ -97,8 +98,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 
 ## Count
 
-Done ✅ 33 of 64 rows, partial 🟡 12, blocked ⛔ 10, not started ❌ 19.
-Weighted (✅ 1, 🟡 0.5): (33 + 6) / 64 = 61% of rows; by effort it is about 45%, because most open rows are larger.
+Done ✅ 36 of 65 rows, partial 🟡 13, blocked ⛔ 10, not started ❌ 16.
+Weighted (✅ 1, 🟡 0.5): (36 + 6.5) / 65 = 65% of rows; by effort it is about 50%, because most open rows are larger.
 
 ## Needs from me (owner)
 
@@ -114,6 +115,7 @@ Weighted (✅ 1, 🟡 0.5): (33 + 6) / 64 = 61% of rows; by effort it is about 4
 | Tatoeba licence and attribution | C10 | yes or no |
 | Turn on automatic messages | Stage 3 | `STAGE3_AUTOMATION=on` after a dry run |
 | Delete the two old branches | repo | yes or no |
+| Free disk space on the Kiro work host (not the AWS site server) | local test runs: the disk reached 99% overnight and some local suite runs failed with "no space left"; GitHub CI is the reference | clean old files on that host |
 
 ## Decisions I made
 

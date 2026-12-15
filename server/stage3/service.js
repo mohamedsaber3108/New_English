@@ -6,6 +6,7 @@ import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {challengeFor} from './challenges.js';
+import {SOUND_IDS} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
@@ -282,6 +283,21 @@ export function createStage3(repo) {
       return incoming;
     });
   }
+  // ---------------- weak sounds (upgrade 12): which sounds a learner swapped, over the last 8 weeks
+  async function weakSounds(q, userId, {now = Date.now()} = {}) {
+    const since = new Date(now - 56 * 86400000).toISOString();
+    const rows = (await q.query(`SELECT s.id, a.created_at FROM learning_activities a, jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.metrics->'sounds') = 'array' THEN a.metrics->'sounds' ELSE '[]'::jsonb END) AS s(id)
+      WHERE a.user_id = $1 AND a.ref = 'pronunciation' AND a.created_at > $2::timestamptz`, [userId, since])).rows;
+    const attempts = num((await q.query("SELECT count(*) AS n FROM learning_activities WHERE user_id = $1 AND ref = 'pronunciation' AND created_at > $2::timestamptz", [userId, since])).rows[0]?.n);
+    const by = new Map();
+    for (const r of rows) {
+      if (!SOUND_IDS.includes(r.id)) continue; // only the sounds the engine names
+      const week = Math.min(7, Math.floor((now - new Date(r.created_at).getTime()) / (7 * 86400000)));
+      const e = by.get(r.id) || {id: r.id, total: 0, weeks: Array(8).fill(0)};
+      e.total++; e.weeks[7 - week]++; by.set(r.id, e);
+    }
+    return {attempts, sounds: [...by.values()].sort((a, b) => b.total - a.total)};
+  }
   // ---------------- messages
   async function messages(q, userId) { return (await q.query('SELECT id, source, title, body, tone, created_at, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [userId])).rows.map(r => ({id: r.id, source: r.source.startsWith('automation') ? 'automation' : r.source, title: r.title, body: r.body, tone: r.tone, createdAt: r.created_at, read: !!r.read_at})); }
   // Retention: read messages older than `days`, and any message older than twice that, are deleted, in chunks of
@@ -388,5 +404,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, weakSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }
