@@ -21,7 +21,7 @@ for (const t of READER_TEXTS) {
 console.log('-- tokens');
 const tk = tokens('I get up early and take the bus.', {'get up': {}, take: {}, up: {}});
 ok(tk.filter(x => x.key).map(x => x.key).join() === 'get up,take', 'the longest phrase wins, and words match whole');
-ok(tokens('Undertake it.', {take: {}}).every(x => !x.key) && tokens('', {a: {}}).length === 0, 'no match inside a longer word; empty sentence gives nothing');
+ok(tokens('Undertake it.', {take: {}}).every(x => !x.key) && tokens('A take-away.', {take: {}}).every(x => !x.key) && tokens('', {a: {}}).length === 0, 'no match inside a longer or hyphenated word; empty sentence gives nothing');
 ok(tokens('Price (x) [y]', {'(x)': {}}).map(x => x.text).join('') === 'Price (x) [y]', 'special characters in a glossary key never throw');
 const t0 = READER_TEXTS[0];
 ok(scoreAnswers(t0, {0: t0.questions[0].answer, 1: -1}) === 1 && scoreAnswers(t0, {}) === 0, 'answers are scored against the key');
@@ -30,7 +30,8 @@ console.log('-- wiring');
 const reader = await src('client/src/Reader.jsx'), main = await src('client/src/main.jsx'), data = await src('client/src/data.js'), events = await src('server/events.js');
 ok(/React\.lazy\(\(\)=>import\('\.\/Reader\.jsx'\)\)/.test(main) && /page==='reader'\?<React\.Suspense/.test(main) && /Reading:'reader'/.test(main), 'the reader page is lazy-loaded, routed, and recommended for a weak Reading skill');
 ok(/\{id:'reader',title:'Graded reader'/.test(data) && /'reader'\]/.test(events), 'the practice studio lists it and page events accept it');
-ok(/aria-label=\{`Meaning of \$\{t\.text\}`\}/.test(reader) && /e\.key === 'Escape'/.test(reader) && /aria-current=\{playing === i/.test(reader) && /role="dialog"/.test(reader), 'keyboard and screen reader: words are buttons, Escape closes the card, the playing sentence is marked');
+ok(/className=\{'reader-word'/.test(reader) && /aria-describedby="reader-word-hint"/.test(reader) && /className="reader-text" onKeyDown=\{e => \{ if \(e\.key === 'Escape'/.test(reader) && /aria-current=\{playing === i \? 'step'/.test(reader) && /role="dialog" aria-labelledby="reader-card-title"/.test(reader), 'keyboard and screen reader: words are buttons named by their visible text, Escape inside the reader closes the card, the playing sentence is marked');
+ok(/utter\.current = u/.test(reader) && /const sayWord = w => \{ stopAll\(\);/.test(reader) && /mode === 'all' \? 'Stop'/.test(reader), 'the utterance is held, a word replay stops other speech, and Stop only shows for "listen to all"');
 ok(/award\?\.\(\{id: 'reader'/.test(reader) && /words: saved/.test(reader), 'finishing records the activity, and saved words go to review');
 ok(/!canSpeak\(\) && <span/.test(reader), 'a browser without speech gets a note, not an error');
 

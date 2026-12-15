@@ -35,12 +35,13 @@ try {
   await page.goto(o + '/#reader');
   await page.getByRole('heading', {name: 'Read and listen at your level'}).waitFor({timeout: 15000});
   ok(await page.title() === 'Graded reader | USAM Language' || /Graded reader/.test(await page.title()), `the page title names the reader (${await page.title()})`);
-  await page.getByRole('tab', {name: 'A2'}).click();
+  await page.getByRole('button', {name: 'A2', exact: true}).click();
+  ok(await page.getByRole('button', {name: 'A2', exact: true}).getAttribute('aria-pressed') === 'true', 'the level buttons say which level is chosen');
   await page.getByRole('button', {name: /A new job/}).click();
   await page.getByRole('heading', {name: /A new job/}).waitFor({timeout: 5000});
-  const word = page.getByRole('button', {name: 'Meaning of nervous'});
+  const word = page.getByRole('button', {name: 'nervous', exact: true});
   await word.focus(); await page.keyboard.press('Enter');
-  const card = page.getByRole('dialog', {name: 'Meaning of nervous'});
+  const card = page.getByRole('dialog', {name: 'nervous'});
   await card.waitFor({timeout: 3000});
   ok(/a little afraid/.test(await card.innerText()) && /متوترة/.test(await card.innerText()), 'Enter on a word opens its meaning in English and Arabic');
   await card.getByRole('button', {name: 'Save for review'}).click();
@@ -49,13 +50,12 @@ try {
   await page.waitForTimeout(150);
   ok(!(await card.count()) && await word.evaluate(el => el === document.activeElement), 'Escape closes the card and focus returns to the word');
   ok(await page.getByRole('button', {name: 'Listen to sentence 1'}).isVisible() && await page.getByRole('button', {name: /Listen to all|Stop/}).isVisible(), 'every sentence has its own listen button, plus "listen to all"');
-  const questions = page.getByRole('group');
-  const n = await questions.count();
-  for (let i = 0; i < n; i++) await questions.nth(i).getByRole('radio').first().check();
+  await page.getByRole('radio', {name: 'At a hotel'}).check();
+  await page.getByRole('radio', {name: 'Confident'}).check();
   await page.getByRole('button', {name: 'Finish'}).click();
   const status = page.getByRole('status').filter({hasText: /of 2 right/});
   await status.waitFor({timeout: 3000});
-  ok(/1 saved word will come back in Review/.test(await status.innerText()), 'finishing shows the score and the saved words');
+  ok(/^2 of 2 right/.test(await status.innerText()) && /1 saved word will come back in Review/.test(await status.innerText()), 'finishing shows the score and the saved words');
   ok(!errors.length, `no page errors (${errors.join(' | ').slice(0, 200)})`);
 } catch (e) { ok(false, 'unexpected error ' + (e?.message || e)); }
 finally {
