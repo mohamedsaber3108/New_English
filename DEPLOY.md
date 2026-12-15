@@ -16,6 +16,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 8: Arabic help for beginners, Stage 3 browser tests | PR 121 | none |
 | Pack 9: adaptive hints in scenes, hidden achievements | PR 122 | none |
 | Pack 10: AI scene drafts (needs a key), grammar checks for signed-in learners (needs LanguageTool) | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) | none |
+| Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | pack 11 PR | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-5 are on the branch `english/integration`.
 All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off.
@@ -76,14 +77,14 @@ fi
 ## Step 5. Pull, install, build, migrate, restart (on the server; paste once)
 
 `deploy.sh` does all of it: it fetches `main`, installs packages (`npm ci`), builds the site, switches the release,
-restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021 and 022 run when the app starts.
+restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021, 022 and 023 run when the app starts.
 If the app is not ready, it puts the old release back by itself.
 
 ```bash
 if [ -s "$HOME/english-prev-live.txt" ]; then
   if sudo -u usam-language DEPLOY_REF=main /opt/usam-language/repo/scripts/deploy.sh; then
     echo "DEPLOYED=$(sudo cat /opt/usam-language/current/REVISION)"
-    psql "$DATABASE_URL" -c "SELECT name FROM schema_migrations WHERE name IN ('020_situation_funnel.sql', '021_voice_sounds.sql', '022_activity_day_index.sql') ORDER BY name;"
+    psql "$DATABASE_URL" -c "SELECT name FROM schema_migrations WHERE name IN ('020_situation_funnel.sql', '021_voice_sounds.sql', '022_activity_day_index.sql', '023_fsrs_learner_fit.sql') ORDER BY name;"
     sudo systemctl status usam-language --no-pager | head -3
     echo "STEP 5 OK"
   else
