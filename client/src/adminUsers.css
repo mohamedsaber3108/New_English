@@ -1,0 +1,5 @@
+/* Pack 4: bulk bar and learner timeline in the Users screen (kept apart from admin.css, whose rules are pinned by tests/design-tokens). */
+.ad-bulk{display:flex;flex-direction:column;gap:8px}
+.ad-timeline{list-style:none;padding:0;margin:0;display:grid;gap:6px;max-height:360px;overflow:auto}
+.ad-timeline li{display:grid;grid-template-columns:auto auto 1fr;gap:4px 8px;align-items:baseline}
+.ad-timeline li small{grid-column:3}

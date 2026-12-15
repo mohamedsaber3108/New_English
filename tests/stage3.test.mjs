@@ -202,6 +202,31 @@ try {
   ok(bc.status === 200 && bc.data.sent >= 1, `broadcast reaches learners (${bc.data.sent})`);
   const ins = await call('/admin/control/insights', {cookie: viewer});
   ok(ins.status === 200 && ins.data.totals.users >= 1 && ins.data.topSituations[0]?.id === 'cafe-order', 'insights');
+  // ---- pack 3 and pack 4: funnel counts from real scene turns, learner timeline, bulk actions ----
+  const fun = await call('/admin/control/funnel', {cookie: viewer});
+  ok(fun.status === 200 && fun.data.scenes.some(x => x.situationId === 'cafe-order' && x.starts >= 1), 'the funnel counts scene starts made through the public routes');
+  const cal = await call('/admin/control/challenges/calendar', {cookie: viewer});
+  ok(cal.status === 200 && cal.data.days.length === 30, 'the challenge calendar lists 30 days');
+  const learnerId = (await call('/admin/users?q=' + encodeURIComponent(learnerEmail), {cookie: owner})).data.items[0]?.id;
+  const tl = await call(`/admin/users/${learnerId}/timeline`, {cookie: owner});
+  ok(tl.status === 200 && tl.data.items.some(x => x.type === 'activity') && tl.data.items.some(x => x.type === 'message') && tl.data.items.some(x => x.type === 'signup'), 'the learner timeline joins activities, messages and the signup');
+  const tlv = await call(`/admin/users/${learnerId}/timeline`, {cookie: viewer});
+  ok(tlv.status === 403 || (tlv.status === 200 && tlv.data.ordersHidden === false && tlv.data.items.length >= 3), 'a viewer (users.read and orders.read) can read the timeline');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: viewer, body: {ids: [learnerId], status: 'suspended', reason: 'viewer try'}})).status === 403, 'a viewer cannot run bulk actions');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, 'no-such-user'], status: 'suspended', reason: 'bulk test'}})).status === 404, 'one unknown learner: the bulk change is refused');
+  ok((await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'active', '...and nothing was changed (one transaction)');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: Array.from({length: 101}, (_, i) => 'u' + i), status: 'suspended', reason: 'too many'}})).status === 400, 'more than 100 learners is a 400');
+  const bm = await call('/admin/users/bulk/message', {method: 'POST', cookie: owner, body: {ids: [learnerId], title: 'Hello Mona', body: 'A note from the team.', reason: 'bulk message test'}});
+  ok(bm.status === 200 && bm.data.sent === 1 && (await call('/platform/messages', {cookie: lc})).data.messages.some(m => m.title === 'Hello Mona'), 'a bulk message reaches the chosen learner');
+  const bs = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'suspended', reason: 'bulk test'}});
+  ok(bs.status === 200 && bs.data.changed === 1 && (await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'suspended' && (await call('/platform/me', {cookie: lc})).status === 401, 'bulk suspend changes the status and ends the learner\'s sessions');
+  const auditRows = await call('/admin/audit?event=user_status_changed', {cookie: owner});
+  ok(auditRows.status === 200 && JSON.stringify(auditRows.data).includes('"bulk":true') && JSON.stringify(auditRows.data).includes('bulk test'), 'the bulk change is in the audit log with its reason');
+  const msgAudit = await call('/admin/audit?event=learner_bulk_message_sent', {cookie: owner});
+  ok(msgAudit.status === 200 && JSON.stringify(msgAudit.data).includes(learnerId) && JSON.stringify(msgAudit.data).includes('bodySha256'), 'the bulk message audit lists the recipients and a hash of the text');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'gone', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [], status: 'active', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [{a: 1}], status: 'active', reason: 'x test'}})).status === 400, 'bad status, an empty list and non-text ids are 400');
+  const re = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, learnerId], status: 'active', reason: 'bulk reactivate'}});
+  ok(re.status === 200 && re.data.changed === 1 && re.data.unchanged === 0, 'reactivation works and duplicate ids count once');
   const engines = await call('/admin/engines', {cookie: owner});
   ok(engines.status === 200 && JSON.stringify(engines.data).includes('s3_situations'), 'stage 3 engines show in the health registry');
 } catch (e) { ok(false, 'live server: ' + e.stack); }

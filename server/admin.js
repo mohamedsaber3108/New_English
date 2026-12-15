@@ -729,6 +729,70 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       });
     } catch (e) { fail(res, e); }
   });
+  // Upgrade 24: one learner's timeline: activities, in-app messages and (with orders.read) orders, newest first.
+  router.get('/admin/users/:id/timeline', requireAdmin('users.read'), async (req, res) => {
+    try {
+      const d = await db(), u = await repo.users.byId(d, req.params.id);
+      if (!u) return res.status(404).json({error: 'User not found.'});
+      const acts = (await d.query('SELECT created_at, kind, ref, title, xp FROM learning_activities WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [u.id])).rows
+        .map(r => ({at: new Date(r.created_at).toISOString(), type: r.kind === 'bonus' ? 'reward' : 'activity', title: r.title, detail: `${r.kind} · ${r.ref} · ${Number(r.xp) || 0} XP`}));
+      const msgs = (await d.query('SELECT created_at, source, title, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [u.id])).rows
+        .map(r => ({at: new Date(r.created_at).toISOString(), type: 'message', title: r.title, detail: `${String(r.source).startsWith('automation') ? 'automatic' : r.source} · ${r.read_at ? 'read' : 'not read'}`}));
+      const orders = can(req.admin.role, 'orders.read') ? (await repo.orders.listForUser(d, u.id)).map(o => ({at: o.createdAt, type: 'order', title: `${o.plan} ${o.term} · ${o.amount} EGP`, detail: `${o.reference} · ${o.status}`})) : [];
+      const items = [...acts, ...msgs, ...orders, {at: u.createdAt, type: 'signup', title: 'Account created', detail: ''}]
+        .filter(x => x.at).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, 150);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({items, ordersHidden: !can(req.admin.role, 'orders.read')});
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 22: bulk actions on up to 100 learners. Step-up and a reason, one audit row per learner (status) or one
+  // for the whole message. Everything runs in one transaction: either all change or none does.
+  // Ids are checked as given (strings of 1-64 characters, at most 100) and sorted, so overlapping bulk runs always
+  // lock rows in the same order (no deadlock).
+  const bulkIds = req => {
+    const raw = req.body?.ids;
+    if (!Array.isArray(raw) || !raw.length) throw httpError(400, 'Choose at least one learner.');
+    if (raw.length > 100) throw httpError(400, 'At most 100 learners at a time.');
+    if (!raw.every(x => typeof x === 'string' && x.length >= 1 && x.length <= 64)) throw httpError(400, 'Each learner id must be text of 1-64 characters.');
+    return [...new Set(raw)].sort();
+  };
+  router.post('/admin/users/bulk/status', requireAdmin('users.write'), stepUp, async (req, res) => {
+    try {
+      const ids = bulkIds(req), status = clean(req.body?.status, 20), reason = reasonOf(req);
+      if (!['active', 'suspended'].includes(status)) throw httpError(400, 'Status must be active or suspended.');
+      const changed = await (await db()).tx(async q => {
+        let n = 0;
+        for (const id of ids) {
+          const u = await repo.users.lockById(q, id);
+          if (!u) throw httpError(404, `User not found: ${id}. Nothing was changed.`);
+          if ((u.status || 'active') === status) continue;
+          await repo.users.update(q, u.id, {status});
+          if (status === 'suspended') await repo.sessions.removeForUser(q, u.id);
+          await audit(q, {event: 'user_status_changed', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {from: u.status || 'active', to: status, reason, bulk: true}});
+          n++;
+        }
+        return n;
+      });
+      res.json({changed, unchanged: ids.length - changed});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/users/bulk/message', requireAdmin('engines.write'), stepUp, async (req, res) => {
+    try {
+      const ids = bulkIds(req), reason = reasonOf(req);
+      const title = String(req.body?.title || '').trim().slice(0, 100), body = String(req.body?.body || '').trim().slice(0, 600), tone = clean(req.body?.tone, 10) || 'info';
+      if (title.length < 3 || body.length < 3) throw httpError(400, 'A message needs a title and a text.');
+      if (!['info', 'success', 'warning'].includes(tone)) throw httpError(400, 'tone: info, success or warning.');
+      const sent = await (await db()).tx(async q => {
+        // Unknown or suspended learners are skipped (reported), unlike the status change, which refuses the batch.
+        const found = (await q.query("SELECT id FROM users WHERE id = ANY($1::text[]) AND status = 'active' ORDER BY id", [ids])).rows.map(r => r.id);
+        if (found.length) await q.query("INSERT INTO learner_messages (id, user_id, source, title, body, tone) SELECT md5(random()::text || u), u, 'admin', $2, $3, $4 FROM unnest($1::text[]) AS u", [found, title, body, tone]);
+        const skipped = ids.filter(id => !found.includes(id));
+        await audit(q, {event: 'learner_bulk_message_sent', actor: actorOf(req), target: {type: 'learner_messages', id: 'bulk'}, meta: {reason, title, bodySha256: createHash('sha256').update(body).digest('hex'), recipients: found, skipped}});
+        return found.length;
+      });
+      res.json({sent, skipped: ids.length - sent});
+    } catch (e) { fail(res, e); }
+  });
   // Shared shape for "act on one learner inside a transaction, audit it, return the updated row".
   const userAction = (perm, fn, {sensitive = false} = {}) => [requireAdmin(perm), ...(sensitive ? [stepUp] : []), async (req, res) => {
     try {
