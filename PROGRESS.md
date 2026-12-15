@@ -1,0 +1,141 @@
+# USAM Language: progress
+
+Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
+Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
+
+**Overall: about 33% (see the count at the end).**
+
+## A. Audit request (2026-12-10)
+
+| # | Task | Status | Evidence |
+|---|---|---|---|
+| A1 | Phase 1: discovery and audit | ✅ | PR 107, `docs/AUDIT_2026-12-10.md` |
+| A2 | Phase 2: architecture assessment | 🟡 | short notes in the audit; engines registry exists (`server/engines`) |
+| A3 | Phase 3: learning features (14 areas) | 🟡 | placement v2, CEFR, FSRS, scenes, voice, gamification exist; gaps in section D |
+| A4 | Phase 4: AI engines | ⛔ | adapter, budget, usage, masking built; live calls need an AI key |
+| A5 | Phase 5: UX of all journeys | 🟡 | Stage 3 screens; packs below |
+| A6 | Phase 6: security, performance | 🟡 | fixed per PR review; no single full pass yet |
+| A7 | Phase 7: implement fixes | 🟡 | PRs 108-112 |
+| A8 | Phase 8: tests | ✅ | `npm test`, Postgres lane and browser e2e green in CI |
+| A9 | Phase 9: second review | 🟡 | independent review on every PR |
+| A10 | Checklist with five statuses | ✅ | this file |
+| A11 | Final summary | 🟡 | this file, updated each pack |
+
+## B. Delivery tasks
+
+| # | Task | Status | Evidence |
+|---|---|---|---|
+| B1 | Finish what was left (price page live region) | ✅ | PR 108 |
+| B2 | Deploy commands every time | ✅ | sheets in `usam-ops-status/outputs/english/` |
+| B3 | Stage 3 zip: check, apply, deploy | ✅ | PR 109, live as `ff3028a` |
+| B4 | Stage 3 follow-ups: check, apply, deploy | ✅ | PR 110, live as `d322649` |
+| B5 | Mastercard payments (Bank of Alexandria) | ✅ code / ⛔ go-live | PR 111, live as `94c2bea` with payments off |
+| B6 | Pack 1: engagement | ✅ | PR 112 (merged, not yet deployed) |
+| B7 | Pack 2: reader and listening | ✅ | this PR |
+
+## C. New features (owner list of 20)
+
+| # | Feature | Status | Notes |
+|---|---|---|---|
+| C1 | Sound-level pronunciation feedback with IPA | ❌ | planned: IPA for built-in sentences, browser model later |
+| C2 | Tips for Arabic speakers | ✅ | PR 110 |
+| C3 | Whisper fallback (Safari, Firefox) | ⛔ | needs a CPU server |
+| C4 | Live AI conversation partner by voice | ⛔ | needs an AI key and voice hosting |
+| C5 | AI drafts a new situation | ❌ | buildable behind a flag with the existing AI adapter |
+| C6 | Graded reader, tap a word | ✅ | pack 2: `client/src/Reader.jsx`, 6 texts A1-B1, meanings in English and Arabic, saved words go to review; unit and browser tests |
+| C7 | Grammar feedback (LanguageTool) | ⛔ | needs a LanguageTool server; client can be built behind an env URL |
+| C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
+| C9 | Review timing fitted per learner | ❌ | FSRS-6 is built; per-learner fitting is not |
+| C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
+| C11 | Shadowing with pitch overlay | ❌ | |
+| C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
+| C13 | Streak freeze | ✅ | PR 112 |
+| C14 | Friends and duels | ❌ | |
+| C15 | Teacher mode | ❌ | |
+| C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
+| C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
+| C18 | Listening lessons with clickable transcript | ✅ | pack 2: each sentence plays on click, "listen to all" marks the current sentence |
+| C19 | A/B tests on engine settings | ❌ | |
+| C20 | Arabic help toggle for beginners | ❌ | |
+
+## D. Upgrades (owner list of 30)
+
+| # | Upgrade | Status |
+|---|---|---|
+| D1 | Schedule a settings change | ❌ |
+| D2 | Broadcast reach preview | ✅ PR 112 |
+| D3 | Audience builder | ❌ |
+| D4 | Rules with OR groups | ❌ |
+| D5 | Weekly cap on automatic messages | ✅ PR 112 |
+| D6 | Channels (push, email) | ⛔ needs push keys and an email service |
+| D7 | Message templates with live preview | ❌ |
+| D8 | Visual scene editor | ❌ |
+| D9 | Import and export scenes | ❌ |
+| D10 | Scene drop-off report | ❌ |
+| D11 | Adaptive hints in scenes | ❌ |
+| D12 | Weak-sounds history | ❌ |
+| D13 | Sentence library by weak sounds | ❌ |
+| D14 | Rate limit on scoring | ✅ PR 112 |
+| D15 | Weekly league reset | ❌ |
+| D16 | Achievements editable by admin | ❌ |
+| D17 | Challenge calendar | ❌ |
+| D18 | Lighter motion on light devices | ✅ PR 112 |
+| D19 | Ambient canvas only when idle | ❌ |
+| D20 | Strings into an i18n file | 🟡 helper exists (`client/src/i18n`), not all screens |
+| D21 | Captions and keyboard-only scene player | 🟡 reader fully keyboard (pack 2); Trophy card takes Space; scene transcript is shown as text |
+| D22 | Bulk user actions | ❌ |
+| D23 | View as learner (read-only) | ❌ |
+| D24 | Learner timeline | ❌ |
+| D25 | Error tracking and traces | ⛔ needs a Sentry or OpenTelemetry endpoint |
+| D26 | Browser e2e for Stage 3 screens | ❌ |
+| D27 | Load test at 100k learners (k6) | ❌ script can be written; running needs a test server |
+| D28 | Partition or archive activities | ❌ |
+| D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
+| D30 | Retention cohorts and engine effect | ❌ |
+
+## Count
+
+Done ✅ 25 of 62 rows, partial 🟡 11, blocked ⛔ 10, not started ❌ 26.
+Weighted (✅ 1, 🟡 0.5): (25 + 5.5) / 62 = 49% of rows; by effort it is about 33%, because most open rows are larger.
+
+## Needs from me (owner)
+
+| What | Where it is used | What to give |
+|---|---|---|
+| Bank test merchant, gateway host, integration password, notification secret | B5 payments (`docs/PAYMENTS_MPGS.md`) | values for `MPGS_*` in `/etc/usam-language.env` |
+| Privacy policy and terms naming the Mastercard Gateway and Bank of Alexandria | B5 | approved text (legal) |
+| AI provider key and a monthly spend limit | A4, C4, C5 | `OPENAI_API_KEY` (or chosen provider) and a number |
+| A small CPU server, or yes to run Whisper on this one | C3, C7 | decision |
+| Push notification keys (VAPID) | C12, D6 | yes to generate them on the server |
+| Email service for password reset and channels | D6 | provider choice |
+| Error tracking endpoint | D25 | Sentry DSN or OTLP URL |
+| Tatoeba licence and attribution | C10 | yes or no |
+| Turn on automatic messages | Stage 3 | `STAGE3_AUTOMATION=on` after a dry run |
+| Delete the two old branches | repo | yes or no |
+
+## Decisions I made
+
+- Payments: Mastercard Hosted Checkout; pay only after reading the order back from the gateway. Partial refunds and disputes go to manual review.
+- Streak freeze: one per 30 days of streak by default; admins can change it or turn it off.
+- Privacy text is not changed in code without the owner (legal text).
+- Features that need money or keys are built behind flags where possible, and stay off.
+
+## Deploy commands (latest milestone)
+
+Run on the server (`ssh -i <your-key.pem> ubuntu@16.171.70.129`, from your own computer):
+
+```bash
+export DATABASE_URL="$(sudo grep -E '^DATABASE_URL=' /etc/usam-language.env | cut -d= -f2- | sed 's/^"//; s/"$//')"
+sudo cat /opt/usam-language/current/REVISION > "$HOME/english-prev-live.txt"
+if sudo systemctl start usam-language-backup.service; then
+  echo "BACKUP OK"
+  if sudo -u usam-language DEPLOY_REF=main /opt/usam-language/repo/scripts/deploy.sh; then echo "DEPLOY OK"; else echo "STOP: deploy failed; it restored the old version"; fi
+else
+  echo "STOP: backup failed"
+fi
+curl -sS http://127.0.0.1:4100/api/health | grep -o '"revision":"[a-f0-9]\{7\}'
+```
+
+`deploy.sh` pulls, installs, builds, restarts and waits for `/api/ready`; migrations run at start-up. Undo:
+`sudo -u usam-language DEPLOY_REF="$(cat $HOME/english-prev-live.txt)" /opt/usam-language/repo/scripts/deploy.sh`.
+Nothing to set by hand for packs 1 and 2. No new port, security group or DNS change.

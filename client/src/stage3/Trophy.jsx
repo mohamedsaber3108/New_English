@@ -70,7 +70,7 @@ export function TodayBoost({profile, config, challenge, challengeDone, go, openS
       <div><span className="s3-eyebrow">Daily challenge · +{challenge.rewardXp} XP</span><h3>{challenge.title}</h3><p className="s3-muted">{challenge.desc}</p>{challenge.target && challenge.kind === 'speak' && <q>{challenge.target}</q>}{challenge.words && <div className="s3-row">{challenge.words.map(w => <span key={w} className="s3-chip">{w}</span>)}</div>}</div>
       {challengeDone ? <span className="s3-chip on"><CheckCircle2 size={14}/> Done today</span> : <button className="s3-btn gold" onClick={() => challenge.kind === 'situation' && challenge.situationId ? openSituation(challenge.situationId) : go(challenge.route)}>Start <ArrowRight size={16}/></button>}
     </div>}
-    {data && g.enabled !== false && <div className="s3-card boost rings" onClick={() => go('achievements')} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && go('achievements')}>
+    {data && g.enabled !== false && <div className="s3-card boost rings" onClick={() => go('achievements')} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('achievements'); } }}>
       <Ring value={data.ring.percent} size={92} stroke={9} label="Daily goal"><b style={{fontSize:"1.15rem"}}><CountUp value={data.ring.percent} suffix="%"/></b></Ring>
       <div><span className="s3-eyebrow">Level {data.level.level} · {data.level.title}</span><h3><CountUp value={data.ring.xp}/> / {data.ring.goal} XP today</h3><div className="mini-bar"><i style={{width: data.level.progress + '%'}}/></div><small className="s3-muted">{data.level.need - data.level.into} XP to level {data.level.level + 1}</small></div>
     </div>}

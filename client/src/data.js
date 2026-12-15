@@ -5,6 +5,7 @@ export const activities=[
  {id:'simulation',title:'Real-world simulations',desc:'Make decisions inside guided, changing situations',icon:'Compass',tag:'Immersive',color:'gold'},
  {id:'pronunciation',title:'Pronunciation lab',desc:'Hear it, repeat it, compare your transcript',icon:'AudioLines',tag:'Voice',color:'blue'},
  {id:'story',title:'Interactive stories',desc:'Choose the next turn and change the scene',icon:'BookOpen',tag:'Explore',color:'lilac'},
+ {id:'reader',title:'Graded reader',desc:'Read and listen at your level, tap a word for its meaning',icon:'BookMarked',tag:'Read',color:'blue'},
  {id:'writing',title:'Writing studio',desc:'Build clearer sentences with guided feedback',icon:'PenLine',tag:'Create',color:'coral'},
  {id:'group',title:'Group room',desc:'Practise with people while the coach observes',icon:'Users',tag:'Together',color:'mint'}
 ];
