@@ -30,7 +30,7 @@ ok(/\(prefersReduced\(\) \|\| lightDevice\(\)\) && m\.level === 'full'/.test(mot
 
 console.log('-- practice rate limit');
 const index = await src('server/index.js');
-ok(/app\.post\(\['\/api\/platform\/pronunciation\/score','\/api\/platform\/situations\/:id\/start','\/api\/platform\/situations\/:id\/turn','\/api\/platform\/me\/sounds','\/api\/platform\/grammar'\],practiceLimit\)/.test(index) && index.indexOf('practiceLimit);') < index.indexOf('platformRouter(customer,stage3'), 'scoring and scene POSTs have their own per-IP limit, mounted before the routes (lists are not limited)');
+ok(/app\.post\(\['\/api\/platform\/pronunciation\/score','\/api\/platform\/situations\/:id\/start','\/api\/platform\/situations\/:id\/turn','\/api\/platform\/me\/sounds'\],practiceLimit\)/.test(index) && /app\.post\('\/api\/platform\/grammar',limiter\.middleware\(\{name:'grammar'/.test(index) && index.indexOf("name:'grammar'") < index.indexOf('platformRouter(customer,stage3') && index.indexOf('practiceLimit);') < index.indexOf('platformRouter(customer,stage3'), 'scoring and scene POSTs have their own per-IP limit, mounted before the routes (lists are not limited)');
 
 console.log('-- database: preview and weekly cap');
 const db = await createDb({databaseUrl: '', dataDir: 'memory://'});

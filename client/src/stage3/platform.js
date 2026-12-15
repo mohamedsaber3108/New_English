@@ -58,6 +58,8 @@ export const platform = {
   },
   // The server checks today's recorded activity first; that record is sent at the same moment, so a 409 is retried once.
   async completeChallenge(score) { if (STATIC) return {ok: true, local: true}; for (let i = 0; ; i++) { try { return await call('challenge/complete', {score}); } catch (e) { if (e.status === 401) return {ok: true, local: true}; if (e.status === 409 && i === 0) { await new Promise(r => setTimeout(r, 2000)); continue; } throw e; } } },
+  // Feature 7: grammar checks for signed-in learners (the server sends the text to its own LanguageTool).
+  async grammar(text) { return call('grammar', {text}); },
   async messages() { if (STATIC) return {messages: []}; try { return await call('messages'); } catch { return {messages: []}; } },
   async read(id) { if (!STATIC) return call(`messages/${encodeURIComponent(id)}/read`, {}); },
 };

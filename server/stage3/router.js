@@ -130,7 +130,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     try { res.json({recorded: await stage3.recordSounds(await getDb(), req.customer.id, req.body?.sounds)}); } catch (e) { fail(res, e); }
   });
   // Feature 7: grammar and style checks from a self-hosted LanguageTool server (off unless LANGUAGETOOL_URL is set).
-  router.post('/platform/grammar', async (req, res) => {
+  // Signed-in learners only, with its own rate limit (server/index.js) and an in-flight cap (server/grammar.js).
+  router.post('/platform/grammar', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json(await checkGrammar(req.body?.text)); } catch (e) { fail(res, e); }
   });
   router.get('/platform/messages', customer.requireUser, async (req, res) => {

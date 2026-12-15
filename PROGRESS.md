@@ -57,7 +57,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B13 | Pack 7: league week, cohorts, load script, archive plan | ✅ | PR 120 |
 | B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | PR 121 |
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
-| B16 | Pack 10: AI scene drafts, grammar checks | ✅ | this PR |
+| B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 
 ## C. New features (owner list of 20)
 
@@ -132,6 +132,7 @@ Weighted (✅ 1, 🟡 0.5): 71% of rows. Some ✅ rows are built but wait for a 
 | Privacy policy and terms naming the Mastercard Gateway and Bank of Alexandria | B5 | approved text (legal) |
 | AI provider key and a monthly spend limit | A4, C4, C5 (scene drafts are built and wait for the key) | `OPENAI_API_KEY` (or chosen provider) and a number |
 | A small CPU server, or yes to run Whisper and LanguageTool on this one | C3, C7 (grammar checks are built and wait for `LANGUAGETOOL_URL`) | decision |
+| Privacy page: one line saying writing sent to "Check grammar" goes to our own grammar server and is not stored (the studio already shows this notice in English and Arabic; LanguageTool keeps no texts by default, and our request log stores no bodies) | C7 | text (legal text is yours) |
 | Push notification keys (VAPID) | C12, D6 | yes to generate them on the server |
 | Email service for password reset and channels | D6 | provider choice |
 | Error tracking endpoint | D25 | Sentry DSN or OTLP URL |

@@ -62,7 +62,11 @@ app.use('/api',operationsRouter(customer,{root}));
 const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
 const practiceLimit=limiter.middleware({name:'practice',limit:Number(process.env.PRACTICE_RATE_LIMIT_PER_MIN||40),windowMs:60000});
-app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds','/api/platform/grammar'],practiceLimit);
+app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds'],practiceLimit);
+// Feature 7: grammar checks call a LanguageTool server, so they get their own, tighter bucket (scene turns are not starved).
+app.post('/api/platform/grammar',limiter.middleware({name:'grammar',limit:Number(process.env.GRAMMAR_RATE_LIMIT_PER_MIN||10),windowMs:60000}));
+// Feature 5: each AI scene draft spends AI tokens, so drafts are capped per hour as well.
+app.post('/api/admin/control/situations/draft',limiter.middleware({name:'scene_draft',limit:Number(process.env.SCENE_DRAFT_LIMIT_PER_HOUR||10),windowMs:3600000}));
 app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.
