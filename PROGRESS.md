@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 71% (see the count at the end).**
+**Overall: about 72% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -58,6 +58,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B14 | Pack 8: Arabic help, Stage 3 browser tests | ✅ | PR 121 |
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
+| B17 | Pack 11: per-learner FSRS review timing | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -71,7 +72,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | C6 | Graded reader, tap a word | ✅ | pack 2: `client/src/Reader.jsx`, 6 texts A1-B1, meanings in English and Arabic, saved words go to review; unit and browser tests |
 | C7 | Grammar feedback (LanguageTool) | ✅ code / ⛔ needs a LanguageTool server | pack 10: "Check grammar" in the writing studio when `LANGUAGETOOL_URL` is set; tested with a fake server |
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
-| C9 | Review timing fitted per learner | ❌ | FSRS-6 is built; per-learner fitting is not |
+| C9 | Review timing fitted per learner | ✅ | pack 11: each learner's FSRS-6 weights fit their own review history (after 60 reviews, weekly after that), kept only when they beat the defaults on held-out reviews; runs with `SCHEDULER=fsrs` |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
 | C11 | Shadowing with pitch overlay | ❌ | |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
@@ -121,8 +122,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 77. Done ✅ 45, partial 🟡 19, blocked ⛔ 7, not started ❌ 6.
-Weighted (✅ 1, 🟡 0.5): 71% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 78. Done ✅ 47, partial 🟡 19, blocked ⛔ 7, not started ❌ 5.
+Weighted (✅ 1, 🟡 0.5): 72% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
@@ -132,6 +133,7 @@ Weighted (✅ 1, 🟡 0.5): 71% of rows. Some ✅ rows are built but wait for a 
 | Privacy policy and terms naming the Mastercard Gateway and Bank of Alexandria | B5 | approved text (legal) |
 | AI provider key and a monthly spend limit | A4, C4, C5 (scene drafts are built and wait for the key) | `OPENAI_API_KEY` (or chosen provider) and a number |
 | A small CPU server, or yes to run Whisper and LanguageTool on this one | C3, C7 (grammar checks are built and wait for `LANGUAGETOOL_URL`) | decision |
+| Whether to switch review timing to FSRS (`SCHEDULER=fsrs`). It replaces SM-2; per-learner fits start after 60 reviews and only beat the defaults when held-out reviews are better | C9 | decision |
 | Privacy page: one line saying writing sent to "Check grammar" goes to our own grammar server and is not stored (the studio already shows this notice in English and Arabic; LanguageTool keeps no texts by default, and our request log stores no bodies) | C7 | text (legal text is yours) |
 | Push notification keys (VAPID) | C12, D6 | yes to generate them on the server |
 | Email service for password reset and channels | D6 | provider choice |

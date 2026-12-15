@@ -12,6 +12,7 @@ import * as repo from './db/repo.js';
 import {log} from './observability.js';
 import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
+import {fitStatus, MIN_FIT_REVIEWS} from './fsrs-fit.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
@@ -223,6 +224,18 @@ export function customerRouter() {
     res.json({cards: (req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)).map(c => learnerCard(c))});
   }));
   router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
+  // C9: the learner's own FSRS fit. GET says whether review timing is personalised; POST asks for a fit now (at most
+  // once an hour). The fit uses only this learner's own review history.
+  router.get('/customer/learning/fsrs', requireUser, (req, res) => send(res, async () => {
+    const db = await getDb(), row = await repo.learning.fsrsParams(db, req.customer.id);
+    const count = await repo.learning.reviewEventCount(db, req.customer.id);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({...fitStatus(row), reviewCount: count, minReviews: MIN_FIT_REVIEWS, fresh: false});
+  }));
+  router.post('/customer/learning/fsrs/fit', requireLearningAccess, (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await learning.fitReviewTiming(await getDb(), req.customer.id));
+  }));
   // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
   // model and the review cards and writes nothing (no legacy import here either); nothing is stored.
   // The flag is checked first, so with it off the route is 404 for everyone, signed in or not.

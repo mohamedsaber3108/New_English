@@ -30,33 +30,44 @@ export const FUZZ = false;               // py-fsrs fuzzes intervals by default;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
+// C9: a learner's fitted weights are used only when they are 21 finite numbers inside these safe bounds. The bounds
+// keep a bad fit (or a hand-edited row) from producing impossible schedules; anything else falls back to W.
+export const PARAM_BOUNDS = Object.freeze([
+  [0.01, 30], [0.01, 30], [0.01, 30], [0.01, 30], [0.1, 10], [0.01, 5], [0.01, 5], [0, 0.5],
+  [0.01, 5], [0.001, 1], [0.01, 2], [0.01, 10], [0.001, 1], [0.001, 1], [0.01, 5], [0.01, 4], [1, 10],
+  [0.01, 2], [0.01, 2], [0.001, 1], [0.05, 0.8],
+]);
+export const validParams = p => Array.isArray(p) && p.length === 21 && p.every((v, i) => Number.isFinite(v) && v >= PARAM_BOUNDS[i][0] && v <= PARAM_BOUNDS[i][1]);
+export const decayFor = (w = W) => -w[20];
+export const factorFor = (w = W) => Math.pow(0.9, 1 / decayFor(w)) - 1; // recall is 90% when elapsed time equals stability
+
 // Ratings: 1 again, 2 hard, 3 good, 4 easy. The app has a good/again pair; SM-2 quality 0..5 is mapped so that the
 // same UI grade works under either scheduler: below 3 -> again, 3 -> hard, 4 -> good, 5 -> easy.
 export const ratingFromQuality = q => { const v = Number(q); return !(v >= 3) ? 1 : v >= 5 ? 4 : v >= 4 ? 3 : 2; };
 
-export const retrievability = (elapsedDays, s) => Math.pow(1 + FACTOR * Math.max(0, elapsedDays) / s, DECAY);
-export const intervalFor = (s, r = DESIRED_RETENTION) => s / FACTOR * (Math.pow(r, 1 / DECAY) - 1);
+export const retrievability = (elapsedDays, s, w = W) => Math.pow(1 + factorFor(w) * Math.max(0, elapsedDays) / s, decayFor(w));
+export const intervalFor = (s, r = DESIRED_RETENTION, w = W) => s / factorFor(w) * (Math.pow(r, 1 / decayFor(w)) - 1);
 export const MIN_STABILITY = 0.001;    // as py-fsrs (STABILITY_MIN)
-export const initStability = g => Math.max(MIN_STABILITY, W[g - 1]);
+export const initStability = (g, w = W) => Math.max(MIN_STABILITY, w[g - 1]);
 // clamp=false gives the raw value, which py-fsrs uses for mean reversion (D0(easy) is about -4.77 with FSRS-6)
-export const initDifficulty = (g, clampIt = true) => { const d = W[4] - Math.exp(W[5] * (g - 1)) + 1; return clampIt ? clamp(d, 1, 10) : d; };
+export const initDifficulty = (g, clampIt = true, w = W) => { const d = w[4] - Math.exp(w[5] * (g - 1)) + 1; return clampIt ? clamp(d, 1, 10) : d; };
 
-export function nextDifficulty(d, g) {
-  const delta = -W[6] * (g - 3);
+export function nextDifficulty(d, g, w = W) {
+  const delta = -w[6] * (g - 3);
   const damped = d + delta * (10 - d) / 9;                  // linear damping
-  return clamp(W[7] * initDifficulty(4, false) + (1 - W[7]) * damped, 1, 10); // mean reversion towards the unclamped D0(easy), as py-fsrs
+  return clamp(w[7] * initDifficulty(4, false, w) + (1 - w[7]) * damped, 1, 10); // mean reversion towards the unclamped D0(easy), as py-fsrs
 }
-export function recallStability(d, s, r, g) {
-  const hard = g === 2 ? W[15] : 1, easy = g === 4 ? W[16] : 1;
-  return s * (Math.exp(W[8]) * (11 - d) * Math.pow(s, -W[9]) * (Math.exp(W[10] * (1 - r)) - 1) * hard * easy + 1);
+export function recallStability(d, s, r, g, w = W) {
+  const hard = g === 2 ? w[15] : 1, easy = g === 4 ? w[16] : 1;
+  return s * (Math.exp(w[8]) * (11 - d) * Math.pow(s, -w[9]) * (Math.exp(w[10] * (1 - r)) - 1) * hard * easy + 1);
 }
-export function forgetStability(d, s, r) {
-  const longTerm = W[11] * Math.pow(d, -W[12]) * (Math.pow(s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r));
-  return Math.min(longTerm, s / Math.exp(W[17] * W[18]));   // FSRS-6: capped by the short-term term (below s)
+export function forgetStability(d, s, r, w = W) {
+  const longTerm = w[11] * Math.pow(d, -w[12]) * (Math.pow(s + 1, w[13]) - 1) * Math.exp(w[14] * (1 - r));
+  return Math.min(longTerm, s / Math.exp(w[17] * w[18]));   // FSRS-6: capped by the short-term term (below s)
 }
 // A second review on the same day (FSRS-6): S * e^(w17 (G - 3 + w18)) * S^(-w19); good and easy never lower S.
-export function shortTermStability(s, g) {
-  let inc = Math.exp(W[17] * (g - 3 + W[18])) * Math.pow(s, -W[19]);
+export function shortTermStability(s, g, w = W) {
+  let inc = Math.exp(w[17] * (g - 3 + w[18])) * Math.pow(s, -w[19]);
   if (g >= 3) inc = Math.max(inc, 1);
   return s * inc;
 }
@@ -77,33 +88,36 @@ export function toFsrs(card) {
   return {stability: Math.max(MIN_STABILITY, card.interval || 1), difficulty: clamp(ease < 2.5 ? 5 + (2.5 - ease) / 1.2 * 5 : 5 - (ease - 2.5) * 4, 1, 10), state: STATE.review, step: null};
 }
 
-const nextIntervalDays = s => clamp(Math.round(intervalFor(s)), 1, MAX_INTERVAL_DAYS);
+const nextIntervalDays = (s, w = W) => clamp(Math.round(intervalFor(s, DESIRED_RETENTION, w)), 1, MAX_INTERVAL_DAYS);
 // py-fsrs: the "hard" step on the first learning step is halfway between the first two steps (or 1.5x a single one)
 const hardStep = (steps, step) => step === 0 && steps.length === 1 ? steps[0] * 1.5 : step === 0 && steps.length >= 2 ? (steps[0] + steps[1]) / 2 : steps[step];
 
 // Pure FSRS step, following py-fsrs Scheduler.review_card (fuzzing off). card: an SM-2 or FSRS card; quality: SM-2
 // quality 0..5 (gradeFromBinary gives 2 or 4); now: epoch ms. lastReviewed (epoch ms) gives the elapsed time in WHOLE
 // days, as py-fsrs; a card with no lastReviewed uses its interval.
-export function review(card, quality, now = Date.now()) {
+export function review(card, quality, now = Date.now(), {params} = {}) {
+  // C9: `params` are a learner's fitted weights. Missing or invalid params use the FSRS-6 defaults, so every
+  // existing caller and stored schedule is unchanged.
+  const w = validParams(params) ? params : W;
   const g = ratingFromQuality(quality);
   const base = {word: card.word, reps: card.reps | 0, interval: card.interval || 0, ease: Number.isFinite(card.ease) ? card.ease : 2.5, lapses: card.lapses | 0};
   const prev = toFsrs(card);
   const last = Number.isFinite(card.lastReviewed) && card.lastReviewed > 0 ? card.lastReviewed : null;
   const days = last !== null ? Math.max(0, Math.floor((now - last) / DAY)) : base.interval;
   let state = prev ? prev.state : STATE.learning, step = prev ? prev.step : 0, s, d;
-  if (!prev) { s = initStability(g); d = initDifficulty(g); }
+  if (!prev) { s = initStability(g, w); d = initDifficulty(g, true, w); }
   else {
-    if (last !== null && days < 1) s = shortTermStability(prev.stability, g);
+    if (last !== null && days < 1) s = shortTermStability(prev.stability, g, w);
     else {
-      const r = retrievability(days, prev.stability);
-      s = g === 1 ? forgetStability(prev.difficulty, prev.stability, r) : recallStability(prev.difficulty, prev.stability, r, g);
+      const r = retrievability(days, prev.stability, w);
+      s = g === 1 ? forgetStability(prev.difficulty, prev.stability, r, w) : recallStability(prev.difficulty, prev.stability, r, g, w);
     }
-    d = nextDifficulty(prev.difficulty, g);
+    d = nextDifficulty(prev.difficulty, g, w);
   }
   s = Math.max(MIN_STABILITY, s);
   // where the card goes next, and after how long
   let waitMs;
-  const toReview = () => { state = STATE.review; step = null; waitMs = nextIntervalDays(s) * DAY; };
+  const toReview = () => { state = STATE.review; step = null; waitMs = nextIntervalDays(s, w) * DAY; };
   if (state === STATE.learning || state === STATE.relearning) {
     const steps = state === STATE.learning ? LEARNING_STEPS_MS : RELEARNING_STEPS_MS;
     if (!steps.length || (step >= steps.length && g >= 2)) toReview();
@@ -112,9 +126,9 @@ export function review(card, quality, now = Date.now()) {
     else if (g === 3) { if (step + 1 >= steps.length) toReview(); else { step += 1; waitMs = steps[step]; } }
     else toReview();
   } else if (g === 1) {
-    if (!RELEARNING_STEPS_MS.length) waitMs = nextIntervalDays(s) * DAY;
+    if (!RELEARNING_STEPS_MS.length) waitMs = nextIntervalDays(s, w) * DAY;
     else { state = STATE.relearning; step = 0; waitMs = RELEARNING_STEPS_MS[0]; }
-  } else waitMs = nextIntervalDays(s) * DAY;
+  } else waitMs = nextIntervalDays(s, w) * DAY;
   const fs = {stability: s, difficulty: d, fsrsState: state, fsrsStep: step};
   const interval = state === STATE.review ? Math.round(waitMs / DAY) : 0; // SM-2 reads interval in days; steps are 0
   // SM-2 fields, read the same way: again resets reps and counts a lapse, any pass adds a rep

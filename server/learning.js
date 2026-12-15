@@ -3,7 +3,8 @@
 // records; the browser can no longer set XP, streaks or review state directly.
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
-import {review as fsrsReview, schedulerName} from './fsrs.js';
+import {review as fsrsReview, schedulerName, ratingFromQuality, validParams} from './fsrs.js';
+import {fitParams, fitStatus, MIN_FIT_REVIEWS, MAX_FIT_HISTORY, FIT_EVERY_REVIEWS, FIT_REFRESH_DAYS, FIT_MIN_INTERVAL_MS} from './fsrs-fit.js';
 import {award as awardPoints, awardActivity, pointsLedgerEnabled} from './points.js';
 
 // ---------------------------------------------------------------- rules (pure)
@@ -73,7 +74,7 @@ export function parseActivity(body = {}) {
 const toCardRow = c => ({word: c.word, reps: c.reps, interval: c.interval, ease: c.ease, due: c.due, lapses: c.lapses,
   ...(Number.isFinite(c.stability) && Number.isFinite(c.difficulty) ? {stability: c.stability, difficulty: c.difficulty, fsrsState: c.fsrsState, fsrsStep: c.fsrsStep ?? null} : {})});
 // FEA-8: SCHEDULER=fsrs picks FSRS-6 (server/fsrs.js); anything else keeps SM-2, unchanged.
-export const scheduleReview = (card, quality, now, env = process.env) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now) : sm2(card, quality, now);
+export const scheduleReview = (card, quality, now, env = process.env, params) => schedulerName(env) === 'fsrs' ? fsrsReview(card, quality, now, {params}) : sm2(card, quality, now);
 // What the learner gets back: with the flag off, a card keeps its old shape even when its row holds FSRS state
 // (from an earlier FSRS run); the state stays in the row. The data export still returns the whole row.
 export const learnerCard = (card, env = process.env) => {
@@ -157,25 +158,65 @@ export function createLearning(repo) {
     return {...res, progress: await progress(db, user)};
   }
 
+  // C9: fits this learner's FSRS weights from their own review history and stores them. It never reads another
+  // learner's reviews. With fewer than 60 reviews, or no held-out improvement, the row keeps the FSRS-6 defaults.
+  async function fitReviewTiming(db, userId, {now = Date.now(), force = false} = {}) {
+    if (schedulerName() !== 'fsrs') return fitStatus(null);
+    const before = await L.fsrsParams(db, userId);
+    if (!force && before && now - before.fittedAt < FIT_MIN_INTERVAL_MS) return {...fitStatus(before), reviewCount: before.reviewCount, reviewsUsed: 0, fresh: false};
+    const total = await L.reviewEventCount(db, userId);
+    const events = await L.reviewEvents(db, userId, MAX_FIT_HISTORY);
+    const result = fitParams(events);
+    const row = {userId, params: result.params, fitted: result.fitted, fittedAt: now, reviewCount: total,
+      baselineLoss: result.baselineLoss, fittedLoss: result.fittedLoss};
+    await L.saveFsrsParams(db, row);
+    if (total > 1000) await L.pruneReviewEvents(db, userId, 1000);
+    return {...fitStatus({...row, fittedAt: now}), reviewsUsed: result.reviews, validationReviews: result.validationReviews,
+      baselineLoss: result.baselineLoss, fittedLoss: result.fittedLoss, fresh: true};
+  }
+  // After 60 reviews, and then every 25 reviews (at most weekly), refresh the learner's fit after a review.
+  async function maybeFitFSRS(db, userId, {now, row, count}) {
+    if (count < MIN_FIT_REVIEWS || schedulerName() !== 'fsrs') return null;
+    if (row && (count - row.reviewCount < FIT_EVERY_REVIEWS || now - row.fittedAt < FIT_REFRESH_DAYS * 86400000)) return null;
+    try { return await fitReviewTiming(db, userId, {now}); } catch { return null; } // a fit never breaks a review
+  }
+
   // Grades one review card (SM-2, or FSRS-6 under SCHEDULER=fsrs) and stores the new state.
   async function gradeReview(db, user, body) {
     const word = cleanText(body?.word, 40).toLowerCase();
     if (word.length < 2 || typeof body?.good !== 'boolean') throw Object.assign(Error('Send {word, good: true|false}.'), {status: 400});
     await ensureImported(db, user);
     const now = Date.now();
-    let points = null;
+    let points = null, eventCount = 0, fitRow = null;
+    const fsrsOn = schedulerName() === 'fsrs';
     const card = await db.tx(async t => {
       // with points on, the learner row is locked first, in the same order as recordActivity (no deadlock)
       if (pointsLedgerEnabled()) await L.lockUser(t, user.id);
       const current = await L.cardForUpdate(t, user.id, word);
       if (!current) throw Object.assign(Error('This word is not in your review list.'), {status: 404});
-      const next = scheduleReview(current, gradeFromBinary(body.good), now);
+      // C9: the learner's own fitted weights, once they have some. Invalid or absent -> FSRS-6 defaults.
+      if (fsrsOn) fitRow = await L.fsrsParams(t, user.id);
+      const fitted = fitRow?.fitted && validParams(fitRow.params) ? fitRow.params : undefined;
+      const quality = gradeFromBinary(body.good);
+      const next = scheduleReview(current, quality, now, process.env, fitted);
       // An SM-2 step after FSRS state: empty the FSRS columns (stale once SM-2 moves the card); FSRS converts afresh.
       await L.upsertCard(t, user.id, toCardRow(next), now, {reviewed: true, clearFsrs: Number.isFinite(current.stability) && !Number.isFinite(next.stability)});
+      // C9: remember what the card looked like and how the learner answered, for this learner's own fit. The event
+      // and the new card commit together, so a failed review never leaves half a history.
+      if (fsrsOn) {
+        const last = Number.isFinite(current.lastReviewed) && current.lastReviewed > 0 ? current.lastReviewed : null;
+        const elapsedDays = last !== null ? Math.max(0, (now - last) / 86400000) : (current.interval || 0);
+        await L.insertReviewEvent(t, {userId: user.id, word, reviewedAt: now, rating: ratingFromQuality(quality), quality, elapsedDays,
+          prev: {word: current.word, reps: current.reps, interval: current.interval, ease: current.ease, due: current.due, lapses: current.lapses, lastReviewed: current.lastReviewed,
+            ...(Number.isFinite(current.stability) && Number.isFinite(current.difficulty) ? {stability: current.stability, difficulty: current.difficulty, fsrsState: current.fsrsState, fsrsStep: current.fsrsStep} : {})}});
+        eventCount = await L.reviewEventCount(t, user.id);
+        if (eventCount % 100 === 0) await L.pruneReviewEvents(t, user.id, 1000);
+      }
       // FEA-11: a remembered card earns retrieval points once per card per learner day
       if (body.good) { const day = learnerDay(now); points = await awardPoints(t, {userId: user.id, rule: 'retrieval', source: `${word}:${day}`, day, now}); }
       return next;
     });
+    if (fsrsOn) await maybeFitFSRS(db, user.id, {now, row: fitRow, count: eventCount});
     return {card: learnerCard(toCardRow(card)), reviews: (await L.cards(db, user.id)).map(c => learnerCard(c)), ...(pointsLedgerEnabled() ? {points: points ? [points] : []} : {})};
   }
 
@@ -209,5 +250,5 @@ export function createLearning(repo) {
     return row;
   }
 
-  return {ensureImported, progress, recordActivity, gradeReview, recordAssessment, placementV2RetryAt, recordPlacementV2, placementV2Attempts};
+  return {ensureImported, progress, recordActivity, gradeReview, fitReviewTiming, recordAssessment, placementV2RetryAt, recordPlacementV2, placementV2Attempts};
 }
