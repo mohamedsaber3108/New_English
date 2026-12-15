@@ -26,6 +26,9 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'GET /admin/control/schedule': 'dashboard.read',
+  'POST /admin/control/schedule': 'engines.write',
+  'DELETE /admin/control/schedule/:id': 'engines.write',
   'GET /admin/control/funnel': 'dashboard.read',
   'GET /admin/control/funnel/:id': 'dashboard.read',
   'GET /admin/control/challenges/calendar': 'dashboard.read',
@@ -36,6 +39,11 @@ export const CONTROL_ROUTES = {
 
 export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can = () => false}) {
   const target = id => ({type: 'setting', id});
+  // Scheduled changes are applied by the service on a settings read; it audits them here, in the same transaction.
+  stage3.setScheduleHooks?.({
+    applied: (q, item, r) => r.changes.length ? audit(q, {event: 'control_engines_changed', actor: {type: 'schedule', id: item.id}, target: target('control_center'), meta: {reason: `scheduled: ${item.reason}`, version: r.config.version, changes: r.changes.slice(0, 40), scheduledBy: item.by}}) : null,
+    error: () => {},
+  });
   // Step-up only when the request can reach many learners at once (a live run, or rules that message or give XP).
   const stepUpIf = pred => (req, res, next) => pred(req) ? stepUp(req, res, next) : next();
   const massRules = req => Array.isArray(req.body?.rules) && req.body.rules.some(r => r && r.enabled !== false && ['message', 'bonus_xp'].includes(r.action?.type));
@@ -140,6 +148,26 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       const saved = await stage3.importSituations(d, req.body?.situations, (q, list) => audit(q, {event: 'situations_imported', actor: actorOf(req), target: {type: 'situation', id: 'import'}, meta: {reason, ids: list.map(s => s.id).slice(0, 20)}}));
       stage3.invalidate();
       res.json({imported: saved.map(s => s.id)});
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 1: schedule a settings change for a future time (for example a weekend XP boost and its end).
+  router.get('/admin/control/schedule', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.json({items: await stage3.scheduled(await db())}); } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/schedule', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.scheduleChange(d, {engines: req.body?.engines, at: req.body?.at, by: req.admin?.email || req.admin?.id || null, reason});
+      await d.tx(q => audit(q, {event: 'control_change_scheduled', actor: actorOf(req), target: target('control_center'), meta: {reason, id: item.id, at: item.at}}));
+      res.json({item, items: await stage3.scheduled(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.delete('/admin/control/schedule/:id', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.cancelScheduled(d, String(req.params.id).slice(0, 64));
+      await d.tx(q => audit(q, {event: 'control_change_unscheduled', actor: actorOf(req), target: target('control_center'), meta: {reason, id: item.id, at: item.at}}));
+      res.json({items: await stage3.scheduled(d)});
     } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {

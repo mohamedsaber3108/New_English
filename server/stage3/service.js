@@ -10,7 +10,7 @@ import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
-export const RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
+export const SCHEDULE_KEY = 'control_center_schedule', RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
 const bad = (status, msg) => Object.assign(Error(msg), {status});
 const num = v => Number(v) || 0;
 const FACTS_PAGE = 2000, BROADCAST_BATCH = 5000, PRUNE_CHUNK = 5000, PRUNE_MAX_CHUNKS = 200;
@@ -23,7 +23,52 @@ export function createStage3(repo) {
   async function control(q) { const c = mergeControl(await repo.meta.get(q, CONTROL_KEY)); const g = c.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); return c; }
   async function controlCached(getDb) {
     if (cache && Date.now() - cacheAt < CACHE_MS) return cache;
-    cache = await control(await getDb()); cacheAt = Date.now(); return cache;
+    const db = await getDb();
+    await applyDue(db).catch(e => onScheduleError?.(e));
+    cache = await control(db); cacheAt = Date.now(); return cache;
+  }
+  // ---------------- scheduled settings changes (upgrade 1): a patch with a time; applied on the first settings read
+  // after that time (within seconds), as one new version, audited through the hook the admin routes register.
+  let onScheduleApplied = null, onScheduleError = null;
+  const setScheduleHooks = ({applied, error} = {}) => { onScheduleApplied = applied || null; onScheduleError = error || null; };
+  async function scheduled(q) { return (await repo.meta.get(q, SCHEDULE_KEY))?.items || []; }
+  async function scheduleChange(db, {engines, at, by, reason}) {
+    const when = new Date(at).getTime();
+    if (!Number.isFinite(when) || when < Date.now() + 60000 || when > Date.now() + 90 * 86400000) throw bad(400, 'at: a time from one minute to 90 days from now.');
+    validateControl(await control(db), engines); // the patch must be valid now (it is checked again when applied)
+    return db.tx(async q => {
+      await repo.lockMeta(q, SCHEDULE_KEY);
+      const items = await scheduled(q);
+      if (items.length >= 20) throw bad(400, 'At most 20 scheduled changes.');
+      const item = {id: randomUUID(), at: new Date(when).toISOString(), engines, by: by || null, reason: String(reason || '').slice(0, 300), createdAt: new Date().toISOString()};
+      await repo.meta.set(q, SCHEDULE_KEY, {items: [...items, item].sort((a, b) => (a.at < b.at ? -1 : 1))});
+      return item;
+    });
+  }
+  async function cancelScheduled(db, id) {
+    return db.tx(async q => {
+      await repo.lockMeta(q, SCHEDULE_KEY);
+      const items = await scheduled(q), left = items.filter(x => x.id !== id);
+      if (left.length === items.length) throw bad(404, 'No scheduled change with that id.');
+      await repo.meta.set(q, SCHEDULE_KEY, {items: left});
+      return items.find(x => x.id === id);
+    });
+  }
+  async function applyDue(db, now = Date.now()) {
+    const items = await scheduled(db);
+    if (!items.some(x => new Date(x.at).getTime() <= now)) return 0;
+    // Take the due items under the lock (one instance applies each), then apply them in time order.
+    const due = await db.tx(async q => {
+      await repo.lockMeta(q, SCHEDULE_KEY);
+      const all = await scheduled(q), ready = all.filter(x => new Date(x.at).getTime() <= now);
+      if (ready.length) await repo.meta.set(q, SCHEDULE_KEY, {items: all.filter(x => !ready.includes(x))});
+      return ready;
+    });
+    for (const item of due) {
+      try { await saveControl(db, item.engines, {email: 'schedule' + (item.by ? ` (set by ${item.by})` : '')}, (q, r) => onScheduleApplied?.(q, item, r)); }
+      catch (e) { onScheduleError?.(Object.assign(e, {scheduled: item.id})); }
+    }
+    return due.length;
   }
   const invalidate = () => { cache = null; };
 
@@ -411,5 +456,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleHooks, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

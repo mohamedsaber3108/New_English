@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 50% (see the count at the end).**
+**Overall: about 55% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -51,7 +51,9 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B7 | Pack 2: reader and listening | ✅ | PR 113 (into `english/integration`) |
 | B8 | Pack 3: Control Center tools | ✅ | PR 114 (into `english/integration`) |
 | B9 | Pack 4: learner timeline and bulk actions | ✅ | PR 115 (into `english/integration`) |
-| B10 | Pack 5: weak sounds and IPA practice | ✅ | this PR |
+| B10 | Pack 5: weak sounds and IPA practice | ✅ | PR 116 (into `english/integration`) |
+| B11 | DEPLOY.md and morning summary | ✅ | PR 117 |
+| B12 | Pack 6: scheduled changes, OR groups, idle canvas | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -82,10 +84,10 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 | # | Upgrade | Status |
 |---|---|---|
-| D1 | Schedule a settings change | ❌ |
+| D1 | Schedule a settings change | ✅ pack 6 (applied as a new version at its time, audited, can be cancelled) |
 | D2 | Broadcast reach preview | ✅ PR 112 |
-| D3 | Audience builder | ❌ |
-| D4 | Rules with OR groups | ❌ |
+| D3 | Audience builder | 🟡 automation rules with OR groups (pack 6) build segments by activity, XP, streak, signup, plan and email; broadcasts keep 3 fixed audiences |
+| D4 | Rules with OR groups | ✅ pack 6 (groups A-D; old rules unchanged) |
 | D5 | Weekly cap on automatic messages | ✅ PR 112 |
 | D6 | Channels (push, email) | ⛔ needs push keys and an email service |
 | D7 | Message templates with live preview | ✅ pack 3 |
@@ -100,7 +102,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D16 | Achievements editable by admin | ❌ |
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
-| D19 | Ambient canvas only when idle | ❌ |
+| D19 | Ambient canvas only when idle | ✅ pack 6 |
 | D20 | Strings into an i18n file | 🟡 helper exists (`client/src/i18n`), not all screens |
 | D21 | Captions and keyboard-only scene player | 🟡 reader fully keyboard (pack 2); Trophy card takes Space; scene transcript is shown as text |
 | D22 | Bulk user actions | ✅ pack 4 (suspend, reactivate, message; up to 100; step-up, reason, audit; all or nothing) |
@@ -115,8 +117,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Done ✅ 36 of 65 rows, partial 🟡 13, blocked ⛔ 10, not started ❌ 16.
-Weighted (✅ 1, 🟡 0.5): (36 + 6.5) / 65 = 65% of rows; by effort it is about 50%, because most open rows are larger.
+Done ✅ 41 of 67 rows, partial 🟡 14, blocked ⛔ 10, not started ❌ 12.
+Weighted (✅ 1, 🟡 0.5): (41 + 7) / 67 = 72% of rows; by effort it is about 55%, because most open rows are larger.
 
 ## Needs from me (owner)
 

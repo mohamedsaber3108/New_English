@@ -52,18 +52,24 @@ function Field({p, value, onChange, disabled}) {
 }
 
 function Engines({can, onAuthLost}) {
-  const {d, err, load} = useLoad('control', onAuthLost), act = useAction(onAuthLost), [draft, setDraft] = useState(null);
+  const {d, err, load} = useLoad('control', onAuthLost), act = useAction(onAuthLost), [draft, setDraft] = useState(null), [when, setWhen] = useState(''), [sched, setSched] = useState(null);
+  const loadSched = useCallback(() => adminApi('control/schedule').then(r => setSched(r.items)).catch(() => setSched([])), []);
+  useEffect(() => { loadSched(); }, [loadSched]);
   useEffect(() => { if (d) setDraft(JSON.parse(JSON.stringify(d.config.engines))); }, [d]);
   const changes = useMemo(() => { if (!d || !draft) return {}; const out = {}; for (const [id, vals] of Object.entries(draft)) for (const [k, v] of Object.entries(vals)) if (JSON.stringify(v) !== JSON.stringify(d.config.engines[id][k])) (out[id] ||= {})[k] = v; return out; }, [d, draft]);
   const count = Object.values(changes).reduce((a, x) => a + Object.keys(x).length, 0);
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d || !draft) return <LoadingState/>;
   const set = (id, k, v) => setDraft(x => ({...x, [id]: {...x[id], [k]: v}}));
+  // Upgrade 1: the same changes, applied at a chosen time (as one new version; cancel any time before).
+  const schedule = async () => { if (await act.run(() => adminApi('control/schedule', {method: 'POST', body: {engines: changes, at: new Date(when).toISOString()}, reasonHint: 'Why are you scheduling these changes?'}), r => `Scheduled for ${fmtDate(r.item.at)}.`)) { setDraft(JSON.parse(JSON.stringify(d.config.engines))); setWhen(''); loadSched(); } };
+  const unschedule = async id => { if (await act.run(() => adminApi('control/schedule/' + encodeURIComponent(id), {method: 'DELETE', body: {}, reasonHint: 'Why are you cancelling this scheduled change?'}), 'Cancelled.')) loadSched(); };
   const save = async () => { if (await act.run(() => adminApi('control/engines', {method: 'PUT', body: {engines: changes}, reasonHint: 'Why are you changing these engines? (recorded in the audit log)'}), r => `Saved as version ${r.config.version}. Learners get it within seconds.`)) load(); };
   return <>
     <div className="cc-bar"><span>Version <b>{d.config.version}</b>{d.config.updatedAt && <> · last change {fmtDate(d.config.updatedAt)}{d.config.updatedBy ? ` by ${d.config.updatedBy}` : ''}</>}</span>
-      <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={load}><RefreshCw size={15}/> Reload</button>{can && <><button type="button" className="ad-btn ghost" disabled={!count} onClick={() => setDraft(JSON.parse(JSON.stringify(d.config.engines)))}><RotateCcw size={15}/> Discard</button><button type="button" className="ad-btn" disabled={!count || act.busy} onClick={save}><Save size={15}/> Save {count ? `${count} change${count > 1 ? 's' : ''}` : ''}</button></>}</div></div>
+      <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={load}><RefreshCw size={15}/> Reload</button>{can && <><button type="button" className="ad-btn ghost" disabled={!count} onClick={() => setDraft(JSON.parse(JSON.stringify(d.config.engines)))}><RotateCcw size={15}/> Discard</button><button type="button" className="ad-btn" disabled={!count || act.busy} onClick={save}><Save size={15}/> Save {count ? `${count} change${count > 1 ? 's' : ''}` : ''}</button><label className="cc-field cc-when"><span>Or apply at</span><input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} disabled={!count}/></label><button type="button" className="ad-btn ghost" disabled={act.busy || !count || !when} onClick={schedule}>Schedule</button></>}</div></div>
     <Msg act={act}/>
+    {sched?.length > 0 && <div className="x-card"><h3>Scheduled changes</h3><ul className="cc-list">{sched.map(x => <li key={x.id}><div><b>{fmtDate(x.at)}</b><small>{Object.entries(x.engines).map(([e, v]) => `${e}: ${Object.entries(v).map(([k, val]) => `${k} = ${JSON.stringify(val)}`).join(', ')}`).join(' · ')}{x.by ? ` · by ${x.by}` : ''}{x.reason ? ` · ${x.reason}` : ''}</small></div>{can && <button type="button" className="ad-btn ghost" onClick={() => unschedule(x.id)}>Cancel</button>}</li>)}</ul></div>}
     <div className="cc-engines">{d.catalog.map(e => { const I = ENGINE_ICON[e.id] || Zap, vals = draft[e.id], on = vals.enabled ?? (e.id === 'motion' ? vals.level !== 'off' : true); return <section key={e.id} className={'cc-engine c-' + e.color + (on ? '' : ' off') + (changes[e.id] ? ' dirty' : '')}>
       <header><span className="cc-eicon"><I size={20}/></span><div><h3>{e.name}</h3><p>{e.description}</p></div>{'enabled' in vals && <Badge tone={on ? 'good' : 'warn'}>{on ? 'On' : 'Off'}</Badge>}</header>
       <div className="cc-params">{e.params.map(p => <Field key={p.key} p={p} value={vals[p.key]} disabled={!can} onChange={v => set(e.id, p.key, v)}/>)}</div>
@@ -91,15 +97,16 @@ function Automation({can, onAuthLost}) {
     <div className="cc-rules">{rules.map((r, i) => <section key={r.id} className={'cc-rule ' + (r.enabled ? 'on' : '')}>
       <header onClick={() => setOpenId(openId === r.id ? null : r.id)} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpenId(openId === r.id ? null : r.id)}>
         <label className="cc-switch" onClick={e => e.stopPropagation()}><input type="checkbox" checked={r.enabled} disabled={!can} onChange={e => upd(i, {enabled: e.target.checked})}/><span className="knob"/></label>
-        <div><b>{r.name}</b><small>When {r.conditions.map(c => `${d.fields[c.field]?.label || c.field} ${d.ops[c.op]} ${c.value}`).join(' and ')} → {d.actions[r.action.type]?.label} · once per {r.cooldownDays} day{r.cooldownDays > 1 ? 's' : ''}</small></div>
+        <div><b>{r.name}</b><small>When {Object.values(r.conditions.reduce((g, c) => { (g[c.group || 0] ||= []).push(`${d.fields[c.field]?.label || c.field} ${d.ops[c.op]} ${c.value}`); return g; }, {})).map(x => x.join(' and ')).join(' OR ')} → {d.actions[r.action.type]?.label} · once per {r.cooldownDays} day{r.cooldownDays > 1 ? 's' : ''}</small></div>
       </header>
       {openId === r.id && <div className="cc-rule-edit">
         <div className="cc-grid2"><label className="cc-field"><span>Name</span><input value={r.name} disabled={!can} onChange={e => upd(i, {name: e.target.value})}/></label><label className="cc-field"><span>Id</span><input value={r.id} disabled={!can} onChange={e => upd(i, {id: e.target.value.toLowerCase()})}/></label><label className="cc-field"><span>Cooldown (days)</span><input type="number" min="1" max="3650" value={r.cooldownDays} disabled={!can} onChange={e => upd(i, {cooldownDays: Number(e.target.value)})}/></label></div>
-        <h4>Conditions (all must match)</h4>
+        <h4>Conditions</h4><p className="cc-muted">Conditions in the same group must all match. The rule acts when any group matches (group A or B or C or D).</p>
         {r.conditions.map((c, k) => { const f = d.fields[c.field]; return <div key={k} className="cc-cond">
           <select value={c.field} disabled={!can} onChange={e => { const nf = d.fields[e.target.value]; upd(i, {conditions: r.conditions.map((x, j) => j === k ? {field: e.target.value, op: nf.type === 'enum' ? 'eq' : 'gte', value: nf.type === 'enum' ? nf.options[0] : 1} : x)}); }}>{Object.entries(d.fields).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select>
           <select value={c.op} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, op: e.target.value} : x)})}>{Object.entries(d.ops).filter(([o]) => f?.type !== 'enum' || ['eq', 'neq'].includes(o)).map(([o, sym]) => <option key={o} value={o}>{sym}</option>)}</select>
           {f?.type === 'enum' ? <select value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: e.target.value} : x)})}>{f.options.map(o => <option key={o}>{o}</option>)}</select> : <input type="number" min="0" value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: Number(e.target.value)} : x)})}/>}
+          <select aria-label="Group" value={c.group || 0} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, group: Number(e.target.value)} : x)})}>{['A', 'B', 'C', 'D'].map((g, n) => <option key={g} value={n}>Group {g}</option>)}</select>
           {can && r.conditions.length > 1 && <button type="button" className="ad-icon" aria-label="Remove condition" onClick={() => upd(i, {conditions: r.conditions.filter((_, j) => j !== k)})}><Trash2 size={14}/></button>}
         </div>; })}
         {can && r.conditions.length < 8 && <button type="button" className="ad-btn ghost" onClick={() => upd(i, {conditions: [...r.conditions, {field: 'xp', op: 'gte', value: 100}]})}><Plus size={14}/> Add condition</button>}

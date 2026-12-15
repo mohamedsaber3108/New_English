@@ -51,9 +51,13 @@ export function validateRule(input) {
     const f = Object.hasOwn(FIELDS, c?.field ?? '') ? FIELDS[c.field] : undefined;
     if (!f) throw bad(`conditions[${i}].field: unknown field.`);
     if (!Object.hasOwn(OPS, c.op ?? '')) throw bad(`conditions[${i}].op: one of ${Object.keys(OPS).join(', ')}.`);
-    if (f.type === 'number') { const v = Number(c.value); if (!Number.isFinite(v) || v < 0 || v > 1e7) throw bad(`conditions[${i}].value: a number from 0.`); return {field: c.field, op: c.op, value: v}; }
+    // group (upgrade 4): conditions in the same group must all match; the rule matches when any group matches.
+    const group = c.group === undefined ? 0 : Number(c.group);
+    if (!Number.isInteger(group) || group < 0 || group > 3) throw bad(`conditions[${i}].group: 0 to 3.`);
+    const g = group ? {group} : {};
+    if (f.type === 'number') { const v = Number(c.value); if (!Number.isFinite(v) || v < 0 || v > 1e7) throw bad(`conditions[${i}].value: a number from 0.`); return {field: c.field, op: c.op, value: v, ...g}; }
     if (!f.options.includes(c.value) || !['eq', 'neq'].includes(c.op)) throw bad(`conditions[${i}]: use = or ≠ with ${f.options.join(' or ')}.`);
-    return {field: c.field, op: c.op, value: c.value};
+    return {field: c.field, op: c.op, value: c.value, ...g};
   });
   const a = input.action || {};
   if (!Object.hasOwn(ACTIONS, a?.type ?? '')) throw bad('action.type: message, bonus_xp or admin_digest.');
@@ -70,12 +74,17 @@ export function validateRule(input) {
   return {id, name, enabled: input.enabled !== false, cooldownDays, conditions, action};
 }
 
+const test = (c, facts) => {
+  const v = facts[c.field];
+  if (v === undefined || v === null) return false;
+  switch (c.op) { case 'gte': return v >= c.value; case 'lte': return v <= c.value; case 'eq': return v === c.value; case 'neq': return v !== c.value; default: return false; }
+};
+// Conditions without a group are group 0. All conditions of one group must match (AND); any group may match (OR).
 export function matchRule(rule, facts) {
-  return rule.conditions.every(c => {
-    const v = facts[c.field];
-    if (v === undefined || v === null) return false;
-    switch (c.op) { case 'gte': return v >= c.value; case 'lte': return v <= c.value; case 'eq': return v === c.value; case 'neq': return v !== c.value; default: return false; }
-  });
+  const groups = new Map();
+  for (const c of rule.conditions) { const k = c.group || 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+  for (const list of groups.values()) if (list.every(c => test(c, facts))) return true;
+  return false;
 }
 
 // {name} {streak} {xp} {weekXp}: only these placeholders, filled with plain text.
