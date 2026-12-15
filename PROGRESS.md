@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 33% (see the count at the end).**
+**Overall: about 40% (see the count at the end).**
 
 ## A. Audit request (2026-12-10)
 
@@ -31,7 +31,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | B4 | Stage 3 follow-ups: check, apply, deploy | ✅ | PR 110, live as `d322649` |
 | B5 | Mastercard payments (Bank of Alexandria) | ✅ code / ⛔ go-live | PR 111, live as `94c2bea` with payments off |
 | B6 | Pack 1: engagement | ✅ | PR 112 (merged, not yet deployed) |
-| B7 | Pack 2: reader and listening | ✅ | this PR |
+| B7 | Pack 2: reader and listening | ✅ | PR 113 (into `english/integration`) |
+| B8 | Pack 3: Control Center tools | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -68,17 +69,17 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | D4 | Rules with OR groups | ❌ |
 | D5 | Weekly cap on automatic messages | ✅ PR 112 |
 | D6 | Channels (push, email) | ⛔ needs push keys and an email service |
-| D7 | Message templates with live preview | ❌ |
+| D7 | Message templates with live preview | ✅ pack 3 |
 | D8 | Visual scene editor | ❌ |
-| D9 | Import and export scenes | ❌ |
-| D10 | Scene drop-off report | ❌ |
+| D9 | Import and export scenes | ✅ pack 3 (all checked before any is saved, audited) |
+| D10 | Scene drop-off report | ✅ pack 3 (anonymous counts, migration 020) |
 | D11 | Adaptive hints in scenes | ❌ |
 | D12 | Weak-sounds history | ❌ |
 | D13 | Sentence library by weak sounds | ❌ |
 | D14 | Rate limit on scoring | ✅ PR 112 |
 | D15 | Weekly league reset | ❌ |
 | D16 | Achievements editable by admin | ❌ |
-| D17 | Challenge calendar | ❌ |
+| D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
 | D19 | Ambient canvas only when idle | ❌ |
 | D20 | Strings into an i18n file | 🟡 helper exists (`client/src/i18n`), not all screens |
@@ -95,8 +96,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 
 ## Count
 
-Done ✅ 25 of 62 rows, partial 🟡 11, blocked ⛔ 10, not started ❌ 26.
-Weighted (✅ 1, 🟡 0.5): (25 + 5.5) / 62 = 49% of rows; by effort it is about 33%, because most open rows are larger.
+Done ✅ 30 of 63 rows, partial 🟡 11, blocked ⛔ 10, not started ❌ 22.
+Weighted (✅ 1, 🟡 0.5): (30 + 5.5) / 63 = 56% of rows; by effort it is about 40%, because most open rows are larger.
 
 ## Needs from me (owner)
 
@@ -119,6 +120,8 @@ Weighted (✅ 1, 🟡 0.5): (25 + 5.5) / 62 = 49% of rows; by effort it is about
 - Streak freeze: one per 30 days of streak by default; admins can change it or turn it off.
 - Privacy text is not changed in code without the owner (legal text).
 - Features that need money or keys are built behind flags where possible, and stay off.
+- Overnight work goes to the branch `english/integration` (one PR per pack). Nothing is merged into `main` and nothing is deployed; the owner merges `english/integration` into `main` in the morning.
+- Scene drop-off counts are anonymous (scene, step, day, count). The public scene routes can be called by anyone, so the counts can be inflated; they are rate-limited (pack 1) and only shown to admins.
 
 ## Deploy commands (latest milestone)
 
