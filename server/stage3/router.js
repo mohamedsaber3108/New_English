@@ -15,6 +15,7 @@ import {scorePronunciation} from './pronounce.js';
 import {startSituation, roleplayTurn, summarise} from './roleplay.js';
 import {challengeFor} from './challenges.js';
 import {learnerDay} from '../learning.js';
+import {checkGrammar} from '../grammar.js';
 
 const off = (res, what) => res.status(503).json({error: `${what} is switched off by the team for now.`, paused: true});
 
@@ -127,6 +128,11 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
   router.post('/platform/me/sounds', customer.requireUser, async (req, res) => {
     try { res.json({recorded: await stage3.recordSounds(await getDb(), req.customer.id, req.body?.sounds)}); } catch (e) { fail(res, e); }
+  });
+  // Feature 7: grammar and style checks from a self-hosted LanguageTool server (off unless LANGUAGETOOL_URL is set).
+  // Signed-in learners only, with its own rate limit (server/index.js) and an in-flight cap (server/grammar.js).
+  router.post('/platform/grammar', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await checkGrammar(req.body?.text)); } catch (e) { fail(res, e); }
   });
   router.get('/platform/messages', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json({messages: await stage3.messages(await getDb(), req.customer.id)}); } catch (e) { fail(res, e); }

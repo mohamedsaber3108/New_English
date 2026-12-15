@@ -6,6 +6,7 @@ import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {challengeFor} from './challenges.js';
+import {grammarConfigured} from '../grammar.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
@@ -155,7 +156,7 @@ export function createStage3(repo) {
     const ctl = await controlCached(getDb), db = await getDb();
     const pub = publicControl(ctl);
     const situations = pub.engines.situations.enabled ? (await allSituations(db, ctl)).map(situationCard) : [];
-    return {...pub, situations};
+    return {...pub, situations, grammar: grammarConfigured()};
   }
 
   // ---------------- automation

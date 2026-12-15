@@ -14,7 +14,8 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 6: scheduled settings changes, OR groups in rules, idle-start canvas | PR 119 | none |
 | Pack 7: calendar-week league, retention cohorts, load script, archive plan | PR 120 | `022_activity_day_index` (new index) |
 | Pack 8: Arabic help for beginners, Stage 3 browser tests | PR 121 | none |
-| Pack 9: adaptive hints in scenes, hidden achievements | pack 9 PR | none |
+| Pack 9: adaptive hints in scenes, hidden achievements | PR 122 | none |
+| Pack 10: AI scene drafts (needs a key), grammar checks for signed-in learners (needs LanguageTool) | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-5 are on the branch `english/integration`.
 All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off.
@@ -126,6 +127,10 @@ The new tables stay; the old code does not use them. The step 4 backup is only f
 | Setting (`/etc/usam-language.env`) | When |
 |---|---|
 | `PRACTICE_RATE_LIMIT_PER_MIN` | optional, default 40 |
+| `OPENAI_API_KEY` | optional: turns on "Draft with AI" in Control Center (and the AI coach); set a spend limit first |
+| `LANGUAGETOOL_URL` | optional: turns on "Check grammar" in the writing studio, for example `http://127.0.0.1:8010` if you run LanguageTool on this server. Plain `http` works only for a local, private or container address; use `https` for anything else. No user, password or `?query` in the address |
+| `GRAMMAR_RATE_LIMIT_PER_MIN` | optional, default 10: grammar checks per minute per address (at most 4 run at once) |
+| `SCENE_DRAFT_LIMIT_PER_HOUR` | optional, default 10: AI scene drafts per hour per address |
 | `STAGE3_AUTOMATION=on` | only after a dry run in Control Center |
 | `PAYMENT_PROVIDER=mpgs`, `MPGS_MERCHANT_ID`, `MPGS_API_PASSWORD`, `MPGS_GATEWAY_HOST`, `MPGS_WEBHOOK_SECRET` | from Bank of Alexandria; see `docs/PAYMENTS_MPGS.md` |
 | `PAYMENTS_ENABLED=true` | only after the bank sandbox test and the new privacy text |

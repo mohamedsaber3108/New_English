@@ -24,10 +24,12 @@ export const setLiveOffCheck = fn => { liveOff = fn; };
 
 // `signal` (optional, SHC-6 adapter): aborting it cancels the request in flight and stops the retry. Without it the
 // call is exactly as before (only the per-attempt AI_TIMEOUT_MS).
-export async function chat({messages, temperature = 0.7, feature = 'chat', userId = null, signal}) {
+// `maxTokens` (optional): a per-call reply cap for callers that need a longer reply than chat (AI scene drafts);
+// it is clamped to 1-2000 tokens. Without it AI_MAX_TOKENS (default 300) applies, as before.
+export async function chat({messages, temperature = 0.7, feature = 'chat', userId = null, signal, maxTokens: callMax}) {
   if (!aiConfigured()) throw new AiError('AI provider not configured', 'not_configured');
   if (liveOff && await liveOff()) { inc('ai_requests_total', {feature, outcome: 'switched_off'}); throw new AiError('Live AI is switched off by an administrator', 'switched_off'); }
-  const timeout = Number(process.env.AI_TIMEOUT_MS || 20000), maxTokens = Number(process.env.AI_MAX_TOKENS || 300);
+  const timeout = Number(process.env.AI_TIMEOUT_MS || 20000), maxTokens = callMax ? Math.max(1, Math.min(2000, Math.floor(Number(callMax) || 300))) : Number(process.env.AI_MAX_TOKENS || 300);
   const body = JSON.stringify({model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature, max_tokens: maxTokens, messages});
   let last;
   for (let attempt = 0; attempt < 2; attempt++) {

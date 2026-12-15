@@ -14,6 +14,9 @@
 import {catalogView} from './control.js';
 import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
+import {chat as aiChat, aiConfigured} from '../ai.js';
+import {cleanBrief, draftMessages, parseDraft, freeId} from './aidraft.js';
+import {createHash} from 'node:crypto';
 
 export const CONTROL_ROUTES = {
   'GET /admin/control': 'dashboard.read',
@@ -26,6 +29,7 @@ export const CONTROL_ROUTES = {
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
   'GET /admin/control/broadcast/preview': 'engines.write',
+  'POST /admin/control/situations/draft': 'content.write',
   'GET /admin/control/cohorts': 'dashboard.read',
   'GET /admin/control/schedule': 'dashboard.read',
   'POST /admin/control/schedule': 'engines.write',
@@ -167,6 +171,30 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   // Upgrade 30: weekly signup cohorts and how many practised in each of their first four weeks.
   router.get('/admin/control/cohorts', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json({cohorts: await stage3.cohorts(await db(), {weeks: req.query.weeks})}); } catch (e) { fail(res, e); }
+  });
+  // Feature 5: the AI drafts a scene from a one-line brief. It is returned as a hidden draft for the editor; nothing
+  // is saved or shown to learners until an admin reviews it and saves it. Needs OPENAI_API_KEY.
+  router.post('/admin/control/situations/draft', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const brief = cleanBrief(req.body || {});
+      if (!aiConfigured()) return res.status(503).json({error: 'AI drafting needs an AI key on the server (OPENAI_API_KEY). Write the scene by hand, or ask the owner to add the key.', needs: 'OPENAI_API_KEY'});
+      const reason = reasonOf(req), d = await db();
+      // The audit target is the brief itself (hashed), never an id chosen by the model. The attempt is written BEFORE
+      // the AI call, so a call that spends tokens and then fails still leaves a trace.
+      const target = {type: 'situation_brief', id: createHash('sha256').update(`${brief.level}|${brief.topic}`).digest('hex').slice(0, 16)};
+      await d.tx(q => audit(q, {event: 'situation_ai_draft_requested', actor: actorOf(req), target, meta: {reason, topic: brief.topic, level: brief.level}}));
+      let out;
+      try { out = await aiChat({messages: draftMessages(brief), temperature: 0.4, feature: 'scene_draft', userId: null, maxTokens: 1500}); }
+      catch { return res.status(503).json({error: 'The AI could not draft a scene right now. Try again later.'}); }
+      const parsed = parseDraft(out?.text, brief), situation = parsed.situation, errors = [...parsed.errors];
+      if (situation) {
+        const taken = [...BUILTIN_SITUATIONS.map(s => s.id), ...(await stage3.customSituations(d)).map(s => s.id)];
+        const id = freeId(situation.id, taken);
+        if (id !== situation.id) { situation.id = id; errors.push(`A scene with that id already exists, so this draft was named "${id}". Rename it before saving if you like.`); }
+      }
+      await d.tx(q => audit(q, {event: 'situation_ai_drafted', actor: actorOf(req), target, meta: {reason, topic: brief.topic, level: brief.level, draftId: situation?.id || null, valid: !parsed.errors.length}}));
+      res.json({situation, errors});
+    } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }
