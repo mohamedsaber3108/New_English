@@ -1,7 +1,7 @@
 // Stage 3 progress surfaces: the Trophy room (level, daily ring, achievements, weekly league), the "today" boost strip
 // for the dashboard (daily challenge + quick launches), the announcement banner and the in-app message inbox.
 import React, {useEffect, useRef, useState} from 'react';
-import {ArrowRight, AudioLines, Award, Bell, CheckCircle2, Crown, Flame, Info, Layers3, MessagesSquare, Mic, PenLine, Sparkles, Sprout, Target, Trophy, X, Zap} from 'lucide-react';
+import {ArrowRight, AudioLines, Award, Bell, CheckCircle2, Crown, Flame, Info, Layers3, MessagesSquare, Mic, PenLine, Snowflake, Sparkles, Sprout, Target, Trophy, X, Zap} from 'lucide-react';
 import {platform} from './platform.js';
 import {Ring, CountUp, confetti} from './motion.jsx';
 import './stage3.css';
@@ -42,7 +42,7 @@ export function TrophyRoom({profile, gamification = {}, refreshKey, go}) {
     <div className="s3-grid three s3-stagger">
       <div className="s3-card stat-ring"><Ring value={level.progress} color="var(--gold)" label="Level progress" sub="LEVEL"><b>{level.level}</b></Ring><div><h3>Level progress</h3><p className="s3-muted"><CountUp value={level.into}/> / {level.need} XP</p></div></div>
       <div className="s3-card stat-ring"><Ring value={ring.percent} color="var(--mint)" label="Daily goal" sub="TODAY"><b><CountUp value={ring.percent} suffix="%"/></b></Ring><div><h3>Daily goal</h3><p className="s3-muted"><CountUp value={ring.xp}/> / {ring.goal} XP {ring.done ? '· done!' : ''}</p></div></div>
-      <div className="s3-card stat-ring"><div className="flame-big s3-breathe"><Flame size={54}/><b><CountUp value={stats.streak}/></b></div><div><h3>Day streak</h3><p className="s3-muted">Practise once a day to keep it alive.</p></div></div>
+      <div className="s3-card stat-ring"><div className="flame-big s3-breathe"><Flame size={54}/><b><CountUp value={stats.streak}/></b></div><div><h3>Day streak</h3><p className="s3-muted">Practise once a day to keep it alive.</p>{(stats.freezesLeft > 0 || stats.frozenDays > 0) && <p className="s3-muted" data-testid="streak-freeze"><Snowflake size={14} aria-hidden="true"/> {stats.freezesLeft === 1 ? '1 streak freeze ready' : `${stats.freezesLeft} streak freezes ready`}{stats.frozenDays ? ` · ${stats.frozenDays} missed day${stats.frozenDays === 1 ? '' : 's'} covered` : ''}</p>}</div></div>
     </div>
     <div className="s3-grid three s3-stagger kpis">
       {[['Total XP', stats.xp, Zap], ['Activities', stats.sessions, CheckCircle2], ['Situations', stats.situationsDone, MessagesSquare], ['Best voice score', stats.pronunciationBest, Mic], ['Challenges', stats.challengesDone, Target], ['This week', stats.weekXp, Sparkles]].map(([k, v, I]) => <div key={k} className="s3-card kpi"><I size={20}/><b><CountUp value={v}/></b><span className="s3-muted">{k}</span></div>)}

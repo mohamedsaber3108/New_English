@@ -25,11 +25,12 @@ export const CONTROL_ROUTES = {
   'GET /admin/control/situations': 'dashboard.read',
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
+  'GET /admin/control/broadcast/preview': 'engines.write',
   'POST /admin/control/broadcast': 'engines.write',
   'GET /admin/control/insights': 'dashboard.read',
 };
 
-export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db}) {
+export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can = () => false}) {
   const target = id => ({type: 'setting', id});
   // Step-up only when the request can reach many learners at once (a live run, or rules that message or give XP).
   const stepUpIf = pred => (req, res, next) => pred(req) ? stepUp(req, res, next) : next();
@@ -100,6 +101,14 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
     } catch (e) { fail(res, e); }
   });
 
+  // Before sending: how many learners the audience reaches now. First names only for admins who may see learners.
+  router.get('/admin/control/broadcast/preview', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const audience = String(req.query.audience || 'all');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await stage3.broadcastPreview(await db(), {audience, withSample: !req.admin?.legacy && can(req.admin?.role, 'users.read')}));
+    } catch (e) { fail(res, e); }
+  });
   router.post('/admin/control/broadcast', requireAdmin('engines.write'), stepUp, async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db(), b = req.body || {};

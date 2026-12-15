@@ -597,7 +597,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // Engine registry status (docs/ADMIN_AI_CONTRACT.json $defs.enginesResponse). Health checks are local, parallel, 500 ms each.
   router.get('/admin/engines', requireAdmin('dashboard.read'), enginesHandler(engines));
   // Stage 3 Control Center (server/stage3/admin-routes.js): engines, automation, situations, broadcasts, insights.
-  registerControlRoutes(router, {stage3: control, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db});
+  registerControlRoutes(router, {stage3: control, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can});
 
   router.get('/admin/backup-status', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await readBackupStatus()); } catch (e) { fail(res, e); }

@@ -30,15 +30,29 @@ export function msUntilCairoMidnight(ts = Date.now()) {
 }
 const prevDay = d => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); };
 
-// Consecutive active days ending today or yesterday (a streak survives until the end of the next day).
-export function streakFrom(daysDesc, today = learnerDay()) {
+// Streak freeze (feature 13): one missed day inside a streak is covered automatically, up to STREAK_FREEZES per 30 days
+// of the streak. The Control Center sets it (gamification.streakFreezes, default 1; 0 turns freezes off) through
+// setStreakFreezes, so the dashboard, the Trophy room and automation rules all count the same streak.
+let STREAK_FREEZES = 0;
+export const setStreakFreezes = n => { STREAK_FREEZES = Math.max(0, Math.min(3, Math.floor(Number(n) || 0))); };
+export const streakFreezes = () => STREAK_FREEZES;
+// {streak, frozen: [covered days, newest first], freezesLeft}. A streak survives until the end of the next day.
+export function streakInfo(daysDesc, today = learnerDay(), {freezes = STREAK_FREEZES} = {}) {
   const set = new Set(daysDesc);
-  let d = set.has(today) ? today : prevDay(today);
-  if (!set.has(d)) return 0;
-  let n = 0;
-  while (set.has(d)) { n++; d = prevDay(d); }
-  return n;
+  let d = set.has(today) ? today : prevDay(today), n = 0, span = 0;
+  const frozen = [];
+  const allowed = () => freezes * (1 + Math.floor(span / 30));
+  for (;;) {
+    if (set.has(d)) { n++; span++; d = prevDay(d); continue; }
+    // a single missed day, with activity the day before it, is covered while a freeze is left
+    if (freezes > 0 && frozen.length < allowed() && set.has(prevDay(d))) { frozen.push(d); span++; d = prevDay(d); continue; }
+    break;
+  }
+  if (!n) return {streak: 0, frozen: [], freezesLeft: freezes};
+  return {streak: n, frozen, freezesLeft: Math.max(0, allowed() - frozen.length)};
 }
+// Consecutive active days ending today or yesterday, with any streak freezes applied.
+export function streakFrom(daysDesc, today = learnerDay(), opts) { return streakInfo(daysDesc, today, opts).streak; }
 
 const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 // Validates and normalizes an activity submitted by the learner app. Throws {status: 400} on bad input.

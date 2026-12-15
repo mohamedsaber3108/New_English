@@ -59,7 +59,11 @@ app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method)
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
-const stage3=createStage3(customer.repo);app.use('/api',platformRouter(customer,stage3,{log}));
+const stage3=createStage3(customer.repo);
+// Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
+const practiceLimit=limiter.middleware({name:'practice',limit:Number(process.env.PRACTICE_RATE_LIMIT_PER_MIN||40),windowMs:60000});
+app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn'],practiceLimit);
+app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.
 app.use('/api',adminRouter(customer,{stage3,root,leadsFile:process.env.LEADS_FILE||join(root,'data','leads.jsonl'),integrations:()=>({
@@ -287,7 +291,7 @@ wss.on('close',()=>clearInterval(roomPing));
 // Open the database (migrations + one-time legacy import) before accepting traffic, so a broken database fails the
 // start instead of the first request. The listener then serves; readiness reflects storage health.
 let shuttingDown=false;
-customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
+customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();stage3.controlCached(customer.db).catch(()=>{});if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
   .catch(e=>{log('error','database unavailable at startup',{error:e.message});process.exit(1)});
 // Graceful shutdown (systemd SIGTERM, Ctrl+C, or an IPC 'shutdown' message from a supervising process/test):
 // stop accepting connections, let in-flight requests finish (max 5 s), close sockets, rooms, limiter and the database.

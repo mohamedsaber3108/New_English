@@ -5,13 +5,15 @@ import React, {useEffect, useRef, useState} from 'react';
 import './motion.css';
 
 export const prefersReduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+import {lightDevice} from './device.js';
+export {lightDevice};
 
 // Applies the motion settings to <html> and watches the page for .s3-reveal elements (and the existing panels).
 export function useMotionEngine(motion) {
   const m = motion || {level: 'full', ambient: true, pageTransitions: true, microInteractions: true, celebrate: true};
   useEffect(() => {
     const html = document.documentElement;
-    html.dataset.motion = prefersReduced() && m.level === 'full' ? 'subtle' : m.level;
+    html.dataset.motion = (prefersReduced() || lightDevice()) && m.level === 'full' ? 'subtle' : m.level;
     html.dataset.transitions = m.pageTransitions ? 'on' : 'off';
     html.dataset.micro = m.microInteractions ? 'on' : 'off';
   }, [m.level, m.pageTransitions, m.microInteractions]);
@@ -39,7 +41,7 @@ export function useMotionEngine(motion) {
 export function Ambient({on = true}) {
   const canvas = useRef(null);
   useEffect(() => {
-    if (!on || prefersReduced()) return;
+    if (!on || prefersReduced() || lightDevice()) return;
     const c = canvas.current; if (!c) return;
     const ctx = c.getContext('2d'); if (!ctx) return;
     let w, h, raf, mouse = {x: -999, y: -999};
