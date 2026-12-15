@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 40% (see the count at the end).**
+**Overall: about 45% (see the count at the end).**
 
 ## A. Audit request (2026-12-10)
 
@@ -32,7 +32,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | B5 | Mastercard payments (Bank of Alexandria) | ✅ code / ⛔ go-live | PR 111, live as `94c2bea` with payments off |
 | B6 | Pack 1: engagement | ✅ | PR 112 (merged, not yet deployed) |
 | B7 | Pack 2: reader and listening | ✅ | PR 113 (into `english/integration`) |
-| B8 | Pack 3: Control Center tools | ✅ | this PR |
+| B8 | Pack 3: Control Center tools | ✅ | PR 114 (into `english/integration`) |
+| B9 | Pack 4: learner timeline and bulk actions | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -84,9 +85,9 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 | D19 | Ambient canvas only when idle | ❌ |
 | D20 | Strings into an i18n file | 🟡 helper exists (`client/src/i18n`), not all screens |
 | D21 | Captions and keyboard-only scene player | 🟡 reader fully keyboard (pack 2); Trophy card takes Space; scene transcript is shown as text |
-| D22 | Bulk user actions | ❌ |
-| D23 | View as learner (read-only) | ❌ |
-| D24 | Learner timeline | ❌ |
+| D22 | Bulk user actions | ✅ pack 4 (suspend, reactivate, message; up to 100; step-up, reason, audit; all or nothing) |
+| D23 | View as learner (read-only) | 🟡 pack 4 timeline shows what the learner did and received; no screen-by-screen view |
+| D24 | Learner timeline | ✅ pack 4 |
 | D25 | Error tracking and traces | ⛔ needs a Sentry or OpenTelemetry endpoint |
 | D26 | Browser e2e for Stage 3 screens | ❌ |
 | D27 | Load test at 100k learners (k6) | ❌ script can be written; running needs a test server |
@@ -96,8 +97,8 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 
 ## Count
 
-Done ✅ 30 of 63 rows, partial 🟡 11, blocked ⛔ 10, not started ❌ 22.
-Weighted (✅ 1, 🟡 0.5): (30 + 5.5) / 63 = 56% of rows; by effort it is about 40%, because most open rows are larger.
+Done ✅ 33 of 64 rows, partial 🟡 12, blocked ⛔ 10, not started ❌ 19.
+Weighted (✅ 1, 🟡 0.5): (33 + 6) / 64 = 61% of rows; by effort it is about 45%, because most open rows are larger.
 
 ## Needs from me (owner)
 

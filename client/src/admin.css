@@ -154,3 +154,8 @@
 .marketing :is(.ad-page,.ad-modal-back) :is(button,a[href],input,select,textarea):focus-visible{outline:2px solid var(--usam-color-focus, #8de5b9);outline-offset:2px}
 /* U-3: no animation or transition and no smooth scrolling when the visitor asks for reduced motion. */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.ad-bulk{display:flex;flex-direction:column;gap:8px}
+.ad-timeline{list-style:none;padding:0;margin:0;display:grid;gap:6px;max-height:360px;overflow:auto}
+.ad-timeline li{display:grid;grid-template-columns:auto auto 1fr;gap:4px 8px;align-items:baseline}
+.ad-timeline li small{grid-column:3}
