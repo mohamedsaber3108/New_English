@@ -125,6 +125,9 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   router.get('/platform/me/sounds', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.weakSounds(await getDb(), req.customer.id)); } catch (e) { fail(res, e); }
   });
+  router.post('/platform/me/sounds', customer.requireUser, async (req, res) => {
+    try { res.json({recorded: await stage3.recordSounds(await getDb(), req.customer.id, req.body?.sounds)}); } catch (e) { fail(res, e); }
+  });
   router.get('/platform/messages', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json({messages: await stage3.messages(await getDb(), req.customer.id)}); } catch (e) { fail(res, e); }
   });

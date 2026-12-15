@@ -6,7 +6,7 @@ import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {challengeFor} from './challenges.js';
-import {SOUND_IDS} from './soundlib.js';
+import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
@@ -283,20 +283,27 @@ export function createStage3(repo) {
       return incoming;
     });
   }
-  // ---------------- weak sounds (upgrade 12): which sounds a learner swapped, over the last 8 weeks
+  // ---------------- weak sounds (upgrade 12): which sounds a learner swapped, over the last 8 weeks.
+  // Every scored attempt (passed or not) records its sounds in voice_sound_events (migration 021).
+  async function recordSounds(q, userId, list, {now = Date.now()} = {}) {
+    const ids = cleanSounds(list);
+    if (!ids.length) return 0;
+    await q.query('INSERT INTO voice_sound_events (user_id, sound, created_at) SELECT $1, s, $3::timestamptz FROM unnest($2::text[]) AS s', [userId, ids, new Date(now).toISOString()]);
+    if (Math.random() < 0.01) await q.query('DELETE FROM voice_sound_events WHERE created_at < $1::timestamptz', [new Date(now - 120 * 86400000).toISOString()]);
+    return ids.length;
+  }
   async function weakSounds(q, userId, {now = Date.now()} = {}) {
     const since = new Date(now - 56 * 86400000).toISOString();
-    const rows = (await q.query(`SELECT s.id, a.created_at FROM learning_activities a, jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.metrics->'sounds') = 'array' THEN a.metrics->'sounds' ELSE '[]'::jsonb END) AS s(id)
-      WHERE a.user_id = $1 AND a.ref = 'pronunciation' AND a.created_at > $2::timestamptz`, [userId, since])).rows;
+    const rows = (await q.query('SELECT sound, created_at FROM voice_sound_events WHERE user_id = $1 AND created_at > $2::timestamptz ORDER BY created_at DESC LIMIT 2000', [userId, since])).rows;
     const attempts = num((await q.query("SELECT count(*) AS n FROM learning_activities WHERE user_id = $1 AND ref = 'pronunciation' AND created_at > $2::timestamptz", [userId, since])).rows[0]?.n);
     const by = new Map();
     for (const r of rows) {
-      if (!SOUND_IDS.includes(r.id)) continue; // only the sounds the engine names
-      const week = Math.min(7, Math.floor((now - new Date(r.created_at).getTime()) / (7 * 86400000)));
-      const e = by.get(r.id) || {id: r.id, total: 0, weeks: Array(8).fill(0)};
-      e.total++; e.weeks[7 - week]++; by.set(r.id, e);
+      if (!SOUND_IDS.includes(r.sound)) continue;
+      const week = Math.min(7, Math.max(0, Math.floor((now - new Date(r.created_at).getTime()) / (7 * 86400000))));
+      const e = by.get(r.sound) || {id: r.sound, label: SOUND_LABELS[r.sound], total: 0, weeks: Array(8).fill(0)};
+      e.total++; e.weeks[7 - week]++; by.set(r.sound, e);
     }
-    return {attempts, sounds: [...by.values()].sort((a, b) => b.total - a.total)};
+    return {passedAttempts: attempts, sounds: [...by.values()].sort((a, b) => b.total - a.total)};
   }
   // ---------------- messages
   async function messages(q, userId) { return (await q.query('SELECT id, source, title, body, tone, created_at, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [userId])).rows.map(r => ({id: r.id, source: r.source.startsWith('automation') ? 'automation' : r.source, title: r.title, body: r.body, tone: r.tone, createdAt: r.created_at, read: !!r.read_at})); }
@@ -404,5 +411,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
-    rules, saveRules, learnerFacts, broadcastPreview, weakSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

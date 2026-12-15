@@ -166,3 +166,4 @@
 .s3-weak-row{display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:end}
 .s3-weak-bars{display:flex;gap:3px;align-items:flex-end;height:28px}
 .s3-weak-bars i{display:block;width:10px;min-height:2px;background:var(--coral);border-radius:2px}
+.s3-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}

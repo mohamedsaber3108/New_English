@@ -12,12 +12,16 @@ export const SOUND_SENTENCES = {
   'th-z': [S('A1', 'This is their brother.', '/ðɪs ɪz ðɛr ˈbrʌðər/'), S('A1', 'They live there.', '/ðeɪ lɪv ðɛr/')],
   'th-d': [S('A1', 'This is their brother.', '/ðɪs ɪz ðɛr ˈbrʌðər/'), S('A1', 'They live there.', '/ðeɪ lɪv ðɛr/')],
   'ch-sh': [S('A1', 'Choose a chair.', '/tʃuːz ə tʃɛr/'), S('A2', 'The cheese is cheap.', '/ðə tʃiːz ɪz tʃiːp/')],
-  'i-ee': [S('A1', 'Sit on this ship.', '/sɪt ɑːn ðɪs ʃɪp/'), S('A1', 'It is a big city.', '/ɪt ɪz ə bɪɡ ˈsɪti/')],
+  'i-ee': [S('A1', 'Sit on this ship.', '/sɪt ɑːn ðɪs ʃɪp/'), S('A1', 'The sheep is on the ship.', '/ðə ʃiːp ɪz ɑːn ðə ʃɪp/')],
   'e-i': [S('A1', 'Ten red pens.', '/tɛn rɛd pɛnz/'), S('A1', 'Get some rest.', '/ɡɛt sʌm rɛst/')],
-  'o-u': [S('A1', 'Not a lot.', '/nɑːt ə lɑːt/'), S('A1', 'Stop the clock.', '/stɑːp ðə klɑːk/')],
+  'o-u': [S('A1', 'Not a lot.', '/nɑːt ə lɑːt/'), S('A1', 'Not a nut.', '/nɑːt ə nʌt/')],
   cluster: [S('A2', 'Street sports are strong.', '/striːt spɔːrts ɑːr strɔːŋ/'), S('A2', 'Spring is special.', '/sprɪŋ ɪz ˈspɛʃəl/')],
 };
 export const SOUND_IDS = Object.keys(SOUND_SENTENCES);
+// What the learner sees for each id (the same names as the tips in pronounce.js).
+export const SOUND_LABELS = {'p-b': '/p/ vs /b/', 'v-f': '/v/ vs /f/', 'th-s': '/θ/ (th)', 'th-t': '/θ/ (th)', 'th-z': '/ð/ (th)', 'th-d': '/ð/ (th)', 'ch-sh': '/tʃ/ vs /ʃ/', 'i-ee': '/ɪ/ vs /iː/', 'e-i': '/e/ vs /ɪ/', 'o-u': '/ɒ/ vs /ʌ/', cluster: 'consonant clusters'};
+// Known ids only, no repeats, at most 6 (what an attempt may record).
+export const cleanSounds = list => Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string' && Object.hasOwn(SOUND_SENTENCES, id)))].slice(0, 6) : [];
 const BY_TEXT = new Map(Object.values(SOUND_SENTENCES).flat().map(s => [s.text, s.ipa]));
 export const ipaFor = text => BY_TEXT.get(String(text || '').trim()) || null;
 // Sentences for the given sounds (weakest first), no repeats; unknown ids are ignored. Empty list = every sound.
