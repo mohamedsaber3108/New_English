@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rnd = () => randomBytes(32).toString('hex');
 const CANDIDATES = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
 let exe = null; for (const p of CANDIDATES) { try { await access(p); exe = p; break; } catch {} }
-if (!exe) { console.log('stage3.e2e: no Chrome/Edge found (set CHROME_PATH) — skipping. CI sets CHROME_PATH, so this test runs there.'); process.exit(0); }
+if (!exe) { console.log('stage3.e2e: no Chrome/Edge found (set CHROME_PATH) — skipping. CI sets CHROME_PATH, so this test runs there.'); process.exit(process.env.CI ? 1 : 0); }
 try { await access('dist/index.html'); } catch { console.error('stage3.e2e: dist/ missing — run `npm run build:app` first.'); process.exit(1); }
 
 const dir = await mkdtemp(join(tmpdir(), 'usam-s3e2e-'));
@@ -52,16 +52,28 @@ try {
   // Situations: open a scene and send a typed reply
   await page.goto(o + '/#situations');
   await page.getByRole('heading', {name: /Live the moment/}).waitFor({timeout: 15000});
-  ok(/اختر موقفًا/.test(await page.locator('p.arhelp').innerText()), 'the Arabic help setting is remembered on the next screen');
+  await page.reload();
+  await page.getByRole('heading', {name: /Live the moment/}).waitFor({timeout: 15000});
+  ok(/اختر موقفًا/.test(await page.locator('p.arhelp').innerText()) && await page.evaluate(() => localStorage.getItem('usam.arhelp')) === '1', 'the Arabic help setting is remembered after a reload, on another screen');
   await page.locator('.situation-card').first().click();
   const reply = page.getByRole('textbox', {name: 'Your reply'});
   await reply.waitFor({timeout: 10000});
   await page.waitForFunction(() => !document.querySelector('[aria-label="Your reply"]')?.disabled, null, {timeout: 10000});
-  const before = await page.locator('.s3-bubble, .bubble, [class*="msg"]').count();
+  const sceneText = () => page.evaluate(() => document.querySelector('main')?.innerText || '');
+  const before = (await sceneText()).length;
   await reply.fill('Hello, yes please.');
   await reply.press('Enter');
-  await page.waitForFunction(n => document.querySelectorAll('.s3-bubble, .bubble, [class*="msg"]').length > n, before, {timeout: 10000});
-  ok(true, 'Situations: a typed reply is sent and the partner answers');
+  await page.getByText('Hello, yes please.').first().waitFor({timeout: 10000});
+  await page.waitForFunction(() => !document.querySelector('[aria-label="Your reply"]')?.disabled, null, {timeout: 10000});
+  const after = await sceneText();
+  ok(after.includes('Hello, yes please.') && after.length > before + 'Hello, yes please.'.length, 'Situations: the typed reply appears and the partner answers after it');
+
+  // Reader: the help line for the third screen, then switch it off
+  await page.goto(o + '/#reader');
+  await page.getByRole('heading', {name: 'Read and listen at your level'}).waitFor({timeout: 15000});
+  ok(/الكلمة المسطّرة/.test(await page.locator('p.arhelp').innerText()), 'the reader shows its Arabic help too');
+  await page.getByRole('button', {name: /مساعدة بالعربية/}).click();
+  ok(!(await page.locator('p.arhelp').count()) && await page.getByRole('button', {name: /مساعدة بالعربية/}).getAttribute('aria-pressed') === 'false', 'Arabic help switches off again');
 
   // Trophy room
   await page.goto(o + '/#achievements');

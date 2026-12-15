@@ -1,3 +1,5 @@
-/* Arabic help for beginners (feature 20). */
+/* Arabic help for beginners (feature 20). Theme variables only, so it reads in light and dark themes. */
 .arhelp{margin:8px 0 0;font-size:1.05rem;line-height:1.7;padding:8px 12px;border-inline-start:3px solid var(--mint);border-radius:8px}
-.arhelp-toggle{margin-top:8px}
+.arhelp-toggle{margin-top:8px;padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+.arhelp-toggle[aria-pressed="true"]{border-color:var(--mint);font-weight:700}
+.arhelp-toggle:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
