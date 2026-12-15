@@ -20,7 +20,7 @@ ok(s3.leagueWeek(sunday).start === '2026-12-14' && s3.leagueWeek(sunday).resetsI
 ok(s3.leagueWeek(nextMon).start === '2026-12-21', 'the next Monday starts a new week');
 ok(s3.leagueWeek(Date.parse('2026-12-20T22:30:00Z')).start === '2026-12-21', 'Cairo time decides: Sunday 22:30 UTC is already Monday in Cairo');
 await db.query("INSERT INTO users (id, email, name, password, created_at) VALUES ('l1', 'l1@x.test', 'Sara Ali', 'x', now()), ('l2', 'l2@x.test', 'Omar Said', 'x', now())");
-const week = s3.leagueWeek();
+const week = s3.leagueWeek(); // league check uses today's real week (inserted rows are dated today)
 const ins = (id, user, day, xp) => db.query("INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at) VALUES ($1,$2,null,'writing','writing','W','Writing','[]'::jsonb,'','{}'::jsonb,$3,$4,now())", [id, user, xp, day]);
 await ins('x1', 'l1', week.start, 50);
 await ins('x2', 'l2', learnerDay(Date.parse(week.start + 'T12:00:00Z') - 1 * DAY), 500); // last Sunday: not this week
@@ -29,18 +29,26 @@ const lb = await s3.leaderboard(db, {...ctl, engines: {...ctl.engines, gamificat
 ok(lb.weekStart === week.start && lb.rows.length === 1 && lb.rows[0].me && lb.rows[0].weekXp === 50, 'only XP from this calendar week counts (last Sunday does not)');
 
 console.log('-- cohorts');
-const now = Date.now();
-const user = (id, daysAgo) => db.query("INSERT INTO users (id, email, name, password, created_at) VALUES ($1, $1 || '@c.test', 'C', 'x', now() - ($2 || ' days')::interval)", [id, String(daysAgo)]);
-const act = (id, userId, daysAgo) => db.query("INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at) VALUES ($1,$2,null,'writing','writing','W','Writing','[]'::jsonb,'','{}'::jsonb,5,'2026-01-01',now() - ($3 || ' days')::interval)", [id, userId, String(daysAgo)]);
-await user('c1', 20); await user('c2', 20); await user('c3', 19); await user('c4', 2);
-await act('y1', 'c1', 19); await act('y2', 'c1', 12); await act('y3', 'c2', 18); await act('y4', 'c4', 1);
-const co = await s3.cohorts(db, {now, weeks: 4});
-ok(co.length === 4 && co.every(c => c.active.length === 4), 'four signup weeks, four "weeks after signup" each');
-const old = co.find(c => c.signups === 3);
-ok(old && old.active[0] === 67 && old.active[1] === 33, `three learners from three weeks ago: 2 practised in week 1 (67%), 1 in week 2 (33%) (${JSON.stringify(old?.active)})`);
-const last = co[co.length - 1];
-ok(last.signups >= 1 && last.active[0] !== null && last.active[1] === null, 'the newest cohort shows week 1 only; later weeks are "not yet"');
+ok(s3.leagueWeek(Date.parse('2026-10-29T21:30:00Z')).start === '2026-10-26' && s3.leagueWeek(Date.parse('2026-04-24T21:30:00Z')).start === '2026-04-20', 'the week is right across both Cairo clock changes');
+// Fixed "now": Wednesday 2026-12-16 12:00 UTC. This week started Monday 2026-12-14.
+const NOW = Date.parse('2026-12-16T12:00:00Z');
+const user = (id, iso) => db.query("INSERT INTO users (id, email, name, password, created_at) VALUES ($1, $1 || '@c.test', 'C', 'x', $2::timestamptz)", [id, iso]);
+const act = (id, userId, iso, kind = 'writing') => db.query("INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at) VALUES ($1,$2,null,$4,'writing','W','Writing','[]'::jsonb,'','{}'::jsonb,5,'2026-01-01',$3::timestamptz)", [id, userId, iso, kind]);
+// Three signups in the week of Monday 2026-11-23 (more than 3 weeks ago); one this week.
+await user('c1', '2026-11-23T09:00:00Z'); await user('c2', '2026-11-24T09:00:00Z'); await user('c3', '2026-11-25T09:00:00Z'); await user('c4', '2026-12-15T09:00:00Z');
+await act('y1', 'c1', '2026-11-24T10:00:00Z'); await act('y2', 'c1', '2026-12-01T10:00:00Z'); await act('y3', 'c2', '2026-11-25T10:00:00Z');
+await act('y5', 'c3', '2026-11-26T10:00:00Z', 'bonus'); // rewards are not practice
+await act('y6', 'c3', '2026-11-20T10:00:00Z'); // before signup: ignored
+await act('y4', 'c4', '2026-12-15T12:00:00Z');
+const co = await s3.cohorts(db, {now: NOW, weeks: 4});
+ok(co.length === 4 && co.map(c => c.weekStarting).join() === '2026-11-23,2026-11-30,2026-12-07,2026-12-14', 'four cohorts, each labelled with its Cairo Monday');
+const old = co[0];
+ok(old.signups === 3 && old.active[0] === 67 && old.active[1] === 33 && old.active[2] === 0, `week of 23 Nov: week 1 67%, week 2 33%, week 3 0%; rewards and activity before signup do not count (${JSON.stringify(old.active)})`);
+ok(old.active[3] === null, 'week 4 is not shown while it has not passed for every member counted');
+const newest = co[3];
+ok(newest.signups >= 1 && newest.active.every(v => v === null), 'this week\'s signups show no columns yet (no partial week shown as final)');
 ok(!JSON.stringify(co).includes('c1') && !JSON.stringify(co).includes('@'), 'cohorts hold counts only, no learner ids');
+ok(db.applied.includes('022_activity_day_index.sql'), 'migration 022 adds the index the league reads by');
 
 console.log('-- files');
 let k6 = ''; try { k6 = await src('deploy/load/k6-learner-flow.js'); } catch {}

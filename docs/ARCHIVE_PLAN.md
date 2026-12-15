@@ -21,16 +21,17 @@ removed after 400 days, voice sound events after 120 days, audit entries follow 
 
 ## Step 2: archive old rows to cold storage
 
-1. Back up first (`usam-language-backup.service`).
-2. Copy rows older than 24 months to a file and to S3 (the backup bucket), for example with
+XP totals, streaks and cohorts are computed from this table, so the order matters:
+
+1. Build first (not built yet): a `learner_totals` table (a new additive migration) holding each learner's XP and
+   active days from archived rows, and code that adds those totals to what it reads from this table.
+2. Back up (`usam-language-backup.service`).
+3. Copy rows older than 24 months to a file and to S3 (the backup bucket), for example with
    `COPY (SELECT * FROM learning_activities WHERE created_at < now() - interval '24 months') TO STDOUT` through `psql`.
-3. Keep a per-learner summary (XP and day counts) so totals and streak history do not change, then remove the copied
-   rows in batches of 10,000 at a quiet time.
+4. Write their totals into `learner_totals`, check a few learners' XP is unchanged, then remove the copied rows in
+   batches of 10,000 at a quiet time.
 
-XP totals are sums over this table, so step 3 needs a small `learner_totals` table first (a new additive migration),
-and the code must read old totals from it. That change is not built yet.
-
-## Step 3: monthly partitions (only if step 2 is not enough)
+## Step 4: monthly partitions (only if step 2 is not enough)
 
 Range-partition by `created_at` per month. This needs a new table, a copy of the data and a short write pause, so it
 is a planned maintenance window with a tested restore. Not built yet.

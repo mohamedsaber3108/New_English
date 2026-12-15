@@ -369,21 +369,26 @@ export function createStage3(repo) {
     }
     return {passedAttempts: attempts, sounds: [...by.values()].sort((a, b) => b.total - a.total)};
   }
-  // ---------------- retention cohorts (upgrade 30): learners grouped by signup week, and the share who practised in
-  // each of their first weeks. Anonymous counts only; the last 8 signup weeks.
+  // ---------------- retention cohorts (upgrade 30): learners grouped by the Cairo week (Monday start) they signed up,
+  // and the share who practised in their 1st-4th week after signup. A week is shown only for members for whom it has
+  // fully passed (members still inside it are left out of that column). Counts only, the last 8 signup weeks.
   async function cohorts(q, {now = Date.now(), weeks = 8} = {}) {
     const n = Math.max(1, Math.min(12, Number(weeks) || 8)), WEEK = 7 * 86400000;
-    const since = new Date(now - n * WEEK).toISOString();
-    const users = (await q.query('SELECT id, created_at FROM users WHERE created_at > $1::timestamptz', [since])).rows;
-    const acts = (await q.query("SELECT a.user_id, min(a.created_at) AS first, array_agg(DISTINCT floor(extract(epoch FROM (a.created_at - u.created_at)) / 604800)::int) AS wk FROM learning_activities a JOIN users u ON u.id = a.user_id WHERE u.created_at > $1::timestamptz AND a.kind NOT IN ('legacy', 'bonus') GROUP BY a.user_id", [since])).rows;
+    const thisWeek = leagueWeek(now).start, first = new Date(Date.parse(thisWeek + 'T12:00:00Z') - (n - 1) * WEEK).toISOString().slice(0, 10);
+    const sinceTs = new Date(Date.parse(first + 'T00:00:00Z') - 86400000).toISOString(); // a day early (time zone), filtered below
+    const users = (await q.query('SELECT id, created_at FROM users WHERE created_at > $1::timestamptz', [sinceTs])).rows;
+    const acts = (await q.query(`SELECT a.user_id, array_agg(DISTINCT floor(extract(epoch FROM (a.created_at - u.created_at)) / 604800)::int) AS wk
+      FROM learning_activities a JOIN users u ON u.id = a.user_id
+      WHERE u.created_at > $1::timestamptz AND a.kind NOT IN ('legacy', 'bonus') AND a.created_at >= u.created_at AND a.created_at < u.created_at + interval '28 days'
+      GROUP BY a.user_id`, [sinceTs])).rows;
     const activeWeeks = new Map(acts.map(r => [r.user_id, new Set((r.wk || []).map(Number))]));
+    const byWeek = new Map();
+    for (const u of users) { const t = new Date(u.created_at).getTime(), w = leagueWeek(t).start; if (w < first) continue; if (!byWeek.has(w)) byWeek.set(w, []); byWeek.get(w).push({id: u.id, t}); }
     const out = [];
     for (let i = n - 1; i >= 0; i--) {
-      const from = now - (i + 1) * WEEK, to = now - i * WEEK;
-      const members = users.filter(u => { const t = new Date(u.created_at).getTime(); return t > from && t <= to; });
-      const possible = Math.min(4, i + 1); // weeks that have already happened for this cohort
-      const share = w => w >= possible || !members.length ? null : Math.round(100 * members.filter(u => activeWeeks.get(u.id)?.has(w)).length / members.length);
-      out.push({weekStarting: new Date(from).toISOString().slice(0, 10), signups: members.length, active: [0, 1, 2, 3].map(share)});
+      const start = new Date(Date.parse(thisWeek + 'T12:00:00Z') - i * WEEK).toISOString().slice(0, 10), members = byWeek.get(start) || [];
+      const share = w => { const done = members.filter(m => now - m.t >= (w + 1) * WEEK); return done.length ? Math.round(100 * done.filter(m => activeWeeks.get(m.id)?.has(w)).length / done.length) : null; };
+      out.push({weekStarting: start, signups: members.length, active: [0, 1, 2, 3].map(share)});
     }
     return out;
   }

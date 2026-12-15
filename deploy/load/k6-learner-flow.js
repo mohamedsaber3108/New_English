@@ -1,4 +1,5 @@
-// Load test (upgrade 27) for the learner side and one admin read, with k6 (https://k6.io, free, open source).
+// Smoke and load test (upgrade 27) of the public learner routes at N virtual users, with k6 (https://k6.io, free).
+// Signed-in routes (leaderboard, history) need a session and are not covered here.
 // Not run by CI and never against the live site without the owner's go-ahead: point it at a staging copy.
 //
 //   k6 run -e BASE_URL=https://staging.example.com -e VUS=200 deploy/load/k6-learner-flow.js
@@ -13,21 +14,21 @@ const BASE = __ENV.BASE_URL || 'http://127.0.0.1:4100';
 const VUS = Number(__ENV.VUS || 100);
 export const options = {
   scenarios: {learners: {executor: 'ramping-vus', startVUs: 0, stages: [{duration: '1m', target: VUS}, {duration: '3m', target: VUS}, {duration: '1m', target: 0}]}},
-  thresholds: {http_req_duration: ['p(95)<500'], http_req_failed: ['rate<0.01']},
+  thresholds: {http_req_duration: ['p(95)<500'], http_req_failed: ['rate<0.01'], 'http_req_duration{name:score}': ['p(95)<800'], 'http_req_duration{name:turn}': ['p(95)<800']},
 };
-const json = {headers: {'Content-Type': 'application/json'}};
+const json = name => ({headers: {'Content-Type': 'application/json'}, tags: {name}});
 
 export default function () {
   check(http.get(`${BASE}/api/health`), {'health 200': r => r.status === 200});
   const cfg = http.get(`${BASE}/api/platform/config`);
   check(cfg, {'config 200': r => r.status === 200});
   check(http.get(`${BASE}/api/platform/challenge`), {'challenge 200': r => r.status === 200});
-  const score = http.post(`${BASE}/api/platform/pronunciation/score`, JSON.stringify({target: 'Could I have a glass of water, please?', transcript: 'could I have a glass of water please'}), json);
+  const score = http.post(`${BASE}/api/platform/pronunciation/score`, JSON.stringify({target: 'Could I have a glass of water, please?', transcript: 'could I have a glass of water please'}), json('score'));
   check(score, {'score 200': r => r.status === 200});
-  const start = http.post(`${BASE}/api/platform/situations/cafe-order/start`, '{}', json);
+  const start = http.post(`${BASE}/api/platform/situations/cafe-order/start`, '{}', json('start'));
   if (check(start, {'scene start 200': r => r.status === 200})) {
     const state = start.json('state');
-    check(http.post(`${BASE}/api/platform/situations/cafe-order/turn`, JSON.stringify({state, reply: 'A green tea, please'}), json), {'scene turn 200': r => r.status === 200});
+    check(http.post(`${BASE}/api/platform/situations/cafe-order/turn`, JSON.stringify({state, reply: 'A green tea, please'}), json('turn')), {'scene turn 200': r => r.status === 200});
   }
   sleep(1 + Math.random() * 2);
 }

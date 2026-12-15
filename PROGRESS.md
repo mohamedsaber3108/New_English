@@ -111,15 +111,15 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | D24 | Learner timeline | ✅ pack 4 |
 | D25 | Error tracking and traces | ⛔ needs a Sentry or OpenTelemetry endpoint |
 | D26 | Browser e2e for Stage 3 screens | ❌ |
-| D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js` with pass lines; running it needs a staging copy (not the live site) |
+| D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js`, a smoke and load test of the public learner routes at N virtual users, with pass lines; running it needs a staging copy (not the live site); 100k-learner data is not simulated |
 | D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
 | D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
 | D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect needs A/B tests (C19) |
 
 ## Count
 
-Done ✅ 42 of 68 rows, partial 🟡 18, blocked ⛔ 10, not started ❌ 8.
-Weighted (✅ 1, 🟡 0.5): (42 + 9) / 68 = 75% of rows; by effort it is about 60%, because most open rows are larger.
+Rows: 74. Done ✅ 37, partial 🟡 18, blocked ⛔ 8, not started ❌ 11.
+Weighted (✅ 1, 🟡 0.5): 62% of rows. By effort it is lower (about 60%), because most open rows are larger.
 
 ## Needs from me (owner)
 
