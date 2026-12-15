@@ -1,6 +1,6 @@
 // Stage 3 database services: the Control Center config, automation rules and runs, custom situations, learner
 // messages, stats and the leaderboard. q is a db or transaction handle (server/db). repo is server/db/repo.js.
-import {randomUUID} from 'node:crypto';
+import {randomUUID, createHash} from 'node:crypto';
 import {CONTROL_KEY, CONTROL_HISTORY_KEY, HISTORY_LIMIT, mergeControl, validateControl, diffControl, publicControl} from './control.js';
 import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
@@ -11,6 +11,7 @@ import {learnerDay, streakFrom} from '../learning.js';
 export const RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
 const bad = (status, msg) => Object.assign(Error(msg), {status});
 const num = v => Number(v) || 0;
+const FACTS_PAGE = 2000, BROADCAST_BATCH = 5000, PRUNE_CHUNK = 5000, PRUNE_MAX_CHUNKS = 200;
 
 export function createStage3(repo) {
   let cache = null, cacheAt = 0;
@@ -23,7 +24,7 @@ export function createStage3(repo) {
   }
   const invalidate = () => { cache = null; };
 
-  async function saveControl(db, patch, actor) {
+  async function saveControl(db, patch, actor, onSaved) {
     const out = await db.tx(async q => {
       await repo.lockMeta(q, CONTROL_KEY);
       const before = await control(q), engines = validateControl(before, patch), changes = diffControl(before.engines, engines);
@@ -32,16 +33,18 @@ export function createStage3(repo) {
       await repo.meta.set(q, CONTROL_KEY, next);
       const hist = (await repo.meta.get(q, CONTROL_HISTORY_KEY))?.items || [];
       await repo.meta.set(q, CONTROL_HISTORY_KEY, {items: [{version: next.version, at: next.updatedAt, by: next.updatedBy, changes, engines}, ...hist].slice(0, HISTORY_LIMIT)});
-      return {config: mergeControl(next), changes};
+      const result = {config: mergeControl(next), changes};
+      if (onSaved) await onSaved(q, result); // audit row commits or rolls back with the change
+      return result;
     });
     invalidate();
     return out;
   }
   async function history(q) { return ((await repo.meta.get(q, CONTROL_HISTORY_KEY))?.items || []).map(({engines, ...h}) => h); }
-  async function rollback(db, version, actor) {
+  async function rollback(db, version, actor, onSaved) {
     const h = ((await repo.meta.get(await db, CONTROL_HISTORY_KEY))?.items || []).find(x => x.version === Number(version));
     if (!h) throw bad(404, 'That version is not in the history.');
-    return saveControl(db, h.engines, actor);
+    return saveControl(db, h.engines, actor, onSaved);
   }
 
   // ---------------- situations
@@ -52,7 +55,7 @@ export function createStage3(repo) {
     return [...BUILTIN_SITUATIONS.filter(s => !hidden.has(s.id)), ...custom];
   }
   async function situationById(q, ctl, id) { return (await allSituations(q, ctl)).find(s => s.id === id) || null; }
-  async function saveSituation(db, input) {
+  async function saveSituation(db, input, onSaved) {
     const s = {...input, enabled: input.enabled !== false};
     const errors = validateSituation(s);
     if (errors.length) throw Object.assign(bad(400, errors.slice(0, 5).join(' ')), {errors});
@@ -64,15 +67,17 @@ export function createStage3(repo) {
       if (items.length >= 100) throw bad(400, 'At most 100 custom situations.');
       const saved = {...s, updatedAt: new Date().toISOString()};
       await repo.meta.set(q, SITUATIONS_KEY, {items: [...items, saved]});
+      if (onSaved) await onSaved(q, saved);
       return saved;
     });
   }
-  async function deleteSituation(db, id) {
+  async function deleteSituation(db, id, onSaved) {
     return db.tx(async q => {
       await repo.lockMeta(q, SITUATIONS_KEY);
       const items = await customSituations(q);
       if (!items.some(x => x.id === id)) throw bad(404, 'No custom situation with that id.');
       await repo.meta.set(q, SITUATIONS_KEY, {items: items.filter(x => x.id !== id)});
+      if (onSaved) await onSaved(q, {id});
       return {ok: true};
     });
   }
@@ -87,15 +92,15 @@ export function createStage3(repo) {
 
   // ---------------- automation
   async function rules(q) { const v = await repo.meta.get(q, RULES_KEY); return v?.rules || PRESET_RULES.map(r => ({...r})); }
-  async function saveRules(db, list) {
+  async function saveRules(db, list, onSaved) {
     if (!Array.isArray(list) || list.length > 50) throw bad(400, 'Send 0 to 50 rules.');
     const clean = list.map(validateRule);
     if (new Set(clean.map(r => r.id)).size !== clean.length) throw bad(400, 'Rule ids must be unique.');
-    await db.tx(async q => { await repo.lockMeta(q, RULES_KEY); await repo.meta.set(q, RULES_KEY, {rules: clean, updatedAt: new Date().toISOString()}); });
+    await db.tx(async q => { await repo.lockMeta(q, RULES_KEY); await repo.meta.set(q, RULES_KEY, {rules: clean, updatedAt: new Date().toISOString()}); if (onSaved) await onSaved(q, clean); });
     return clean;
   }
 
-  async function learnerFacts(q, {limit = 20000, now = Date.now()} = {}) {
+  async function learnerFacts(q, {limit = FACTS_PAGE, now = Date.now(), after = null} = {}) {
     const rows = (await q.query(`SELECT u.id, u.name, u.status, u.email_verified, u.created_at, COALESCE((u.preferences->>'learning') <> 'false', true) AS reminders,
         (SELECT max(a.created_at) FROM learning_activities a WHERE a.user_id = u.id AND a.kind <> 'legacy') AS last_at,
         (SELECT COALESCE(sum(a.xp), 0) FROM learning_activities a WHERE a.user_id = u.id) AS xp,
@@ -103,7 +108,7 @@ export function createStage3(repo) {
         (SELECT count(*) FROM learning_activities a WHERE a.user_id = u.id AND a.kind NOT IN ('legacy', 'bonus')) AS sessions,
         (SELECT count(*) FROM learning_activities a WHERE a.user_id = u.id AND a.ref LIKE 'situation-%') AS situations,
         EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = u.id AND e.expires_at > $2) AS sub
-      FROM users u ORDER BY u.created_at DESC LIMIT $3`, [new Date(now - 7 * 86400000).toISOString(), now, limit])).rows;
+      FROM users u WHERE ($4::text IS NULL OR u.id > $4::text) ORDER BY u.id LIMIT $3`, [new Date(now - 7 * 86400000).toISOString(), now, limit, after])).rows;
     const days = new Map();
     for (const r of (await q.query(`SELECT user_id, day FROM learning_activities WHERE kind NOT IN ('legacy', 'bonus') AND created_at > $1::timestamptz AND user_id = ANY($2::text[]) GROUP BY user_id, day`, [new Date(now - 90 * 86400000).toISOString(), rows.map(r => r.id)])).rows) {
       if (!days.has(r.user_id)) days.set(r.user_id, []); days.get(r.user_id).push(r.day);
@@ -117,44 +122,66 @@ export function createStage3(repo) {
     });
   }
 
+  // Every learner, one page at a time (keyset on id), so memory stays flat however many learners there are.
+  async function* learnerPages(q, {now = Date.now(), pageSize = FACTS_PAGE} = {}) {
+    let after = null;
+    for (;;) {
+      const page = await learnerFacts(q, {limit: pageSize, now, after});
+      if (!page.length) return;
+      yield page;
+      if (page.length < pageSize) return;
+      after = page[page.length - 1].id;
+    }
+  }
+
   // Runs every enabled rule once. dryRun: counts only, writes nothing but the run row.
-  async function runAutomation(db, {trigger = 'schedule', actor = null, dryRun = false, now = Date.now()} = {}) {
+  async function runAutomation(db, opts = {}) {
+    const {trigger = 'schedule', actor = null, dryRun = false, now = Date.now()} = opts;
     const ctl = await control(db), cfg = ctl.engines.automation;
     if (!cfg.enabled && trigger === 'schedule') return {skipped: 'engine off'};
     const list = (await rules(db)).filter(r => r.enabled);
-    const facts = await learnerFacts(db, {now});
     const runId = randomUUID(), detail = {rules: []};
-    let matched = 0, acted = 0;
-    for (const rule of list) {
-      const hits = facts.filter(f => matchRule(rule, f));
-      matched += hits.length;
-      let done = 0;
+    let matched = 0, acted = 0, learners = 0;
+    const state = list.map(rule => {
       const key = periodKey(rule, now);
-      const clientId = ('auto-' + key).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64);
-      // Learners this rule already reached in this period are skipped before the loop (no repeated no-op inserts).
-      const already = dryRun ? new Set() : new Set((rule.action.type === 'message'
-        ? await db.query('SELECT user_id FROM learner_messages WHERE period_key = $1', [key])
-        : rule.action.type === 'bonus_xp' ? await db.query('SELECT user_id FROM learning_activities WHERE client_id = $1', [clientId]) : {rows: []}).rows.map(r => r.user_id));
-      if (!dryRun) for (const f of hits) {
-        if (acted >= cfg.maxActionsPerRun) break;
-        if (already.has(f.id)) continue;
-        if (rule.action.type === 'message') {
-          if (!f.reminders) continue; // the learner turned learning reminders off (account preferences)
-          const r = await db.query(`INSERT INTO learner_messages (id, user_id, source, period_key, title, body, tone) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
-            [randomUUID(), f.id, `automation:${rule.id}`, key, fillTemplate(rule.action.title, f).slice(0, 120), fillTemplate(rule.action.body, f).slice(0, 700), rule.action.tone]);
-          if (r.rows.length) { done++; acted++; }
-        } else if (rule.action.type === 'bonus_xp') {
-          const r = await db.query(`INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at)
-            VALUES ($1,$2,$3,'bonus','bonus',$4,'Functional English','[]'::jsonb,$5,$6::jsonb,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
-            [randomUUID(), f.id, clientId, rule.action.title, `Automation: ${rule.name}`, JSON.stringify({automation: rule.id}), rule.action.amount, learnerDay(now), new Date(now).toISOString()]);
-          if (r.rows.length) { done++; acted++; }
+      return {rule, key, clientId: ('auto-' + key).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64), matched: 0, done: 0, sample: [], already: null};
+    });
+    // Learners each rule already reached in this period are skipped (no repeated no-op inserts).
+    if (!dryRun) for (const st of state) st.already = new Set((st.rule.action.type === 'message'
+      ? await db.query('SELECT user_id FROM learner_messages WHERE period_key = $1', [st.key])
+      : st.rule.action.type === 'bonus_xp' ? await db.query('SELECT user_id FROM learning_activities WHERE client_id = $1', [st.clientId]) : {rows: []}).rows.map(r => r.user_id));
+    for await (const page of learnerPages(db, {now, pageSize: Math.min(5000, Math.max(100, Number(opts.pageSize) || FACTS_PAGE))})) {
+      learners += page.length;
+      for (const st of state) {
+        const {rule, key, clientId} = st;
+        const hits = page.filter(f => matchRule(rule, f));
+        st.matched += hits.length; matched += hits.length;
+        for (const f of hits) if (st.sample.length < 8) st.sample.push({id: f.id, name: f.firstName});
+        if (dryRun) continue;
+        for (const f of hits) {
+          if (acted >= cfg.maxActionsPerRun) break;
+          if (st.already.has(f.id)) continue;
+          if (rule.action.type === 'message') {
+            if (!f.reminders) continue; // the learner turned learning reminders off (account preferences)
+            const r = await db.query(`INSERT INTO learner_messages (id, user_id, source, period_key, title, body, tone) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
+              [randomUUID(), f.id, `automation:${rule.id}`, key, fillTemplate(rule.action.title, f).slice(0, 120), fillTemplate(rule.action.body, f).slice(0, 700), rule.action.tone]);
+            if (r.rows.length) { st.done++; acted++; }
+          } else if (rule.action.type === 'bonus_xp') {
+            const r = await db.query(`INSERT INTO learning_activities (id, user_id, client_id, kind, ref, title, skill, words, summary, metrics, xp, day, created_at)
+              VALUES ($1,$2,$3,'bonus','bonus',$4,'Functional English','[]'::jsonb,$5,$6::jsonb,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
+              [randomUUID(), f.id, clientId, rule.action.title, `Automation: ${rule.name}`, JSON.stringify({automation: rule.id}), rule.action.amount, learnerDay(now), new Date(now).toISOString()]);
+            if (r.rows.length) { st.done++; acted++; }
+          }
         }
       }
-      detail.rules.push({id: rule.id, name: rule.name, action: rule.action.type, matched: hits.length, acted: done, sample: hits.slice(0, 8).map(f => ({id: f.id, name: f.firstName}))});
     }
+    for (const st of state) detail.rules.push({id: st.rule.id, name: st.rule.name, action: st.rule.action.type, matched: st.matched, acted: st.done, sample: st.sample});
+    const keepKeyedDays = (await rules(db)).filter(r => r.action?.type === 'message').reduce((m, r) => Math.max(m, Number(r.cooldownDays) || 0), 0);
+    const pruned = dryRun ? 0 : await pruneMessages(db, {now, days: cfg.messageRetentionDays, keepKeyedDays});
+    if (pruned) detail.pruned = pruned;
     await db.query(`INSERT INTO automation_runs (id, started_at, finished_at, trigger, actor, rules, matched, acted, detail) VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8::jsonb)`,
       [runId, new Date(now).toISOString(), dryRun ? 'dry-run' : trigger, actor, list.length, matched, acted, JSON.stringify(detail)]);
-    return {id: runId, trigger: dryRun ? 'dry-run' : trigger, rules: list.length, learners: facts.length, matched, acted, detail};
+    return {id: runId, trigger: dryRun ? 'dry-run' : trigger, rules: list.length, learners, matched, acted, detail};
   }
   async function runs(q, limit = 20) { return (await q.query('SELECT * FROM automation_runs ORDER BY started_at DESC LIMIT $1', [limit])).rows.map(r => ({id: r.id, startedAt: r.started_at, finishedAt: r.finished_at, trigger: r.trigger, actor: r.actor, rules: r.rules, matched: r.matched, acted: r.acted, detail: r.detail})); }
 
@@ -189,6 +216,22 @@ export function createStage3(repo) {
 
   // ---------------- messages
   async function messages(q, userId) { return (await q.query('SELECT id, source, title, body, tone, created_at, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [userId])).rows.map(r => ({id: r.id, source: r.source.startsWith('automation') ? 'automation' : r.source, title: r.title, body: r.body, tone: r.tone, createdAt: r.created_at, read: !!r.read_at})); }
+  // Retention: read messages older than `days`, and any message older than twice that, are deleted, in chunks of
+  // PRUNE_CHUNK (short locks), at most PRUNE_MAX_CHUNKS per run. Automation messages are also the record that a rule
+  // already reached a learner in its period, so they are kept while the longest rule cooldown (keepKeyedDays) lasts.
+  async function pruneMessages(q, {now = Date.now(), days = 90, keepKeyedDays = 0} = {}) {
+    const d = Math.max(7, Number(days) || 90), cut = new Date(now - d * 86400000).toISOString(), hard = new Date(now - 2 * d * 86400000).toISOString();
+    const keyed = new Date(now - Math.max(0, Number(keepKeyedDays) || 0) * 86400000).toISOString();
+    let total = 0;
+    for (let i = 0; i < PRUNE_MAX_CHUNKS; i++) {
+      const r = await q.query(`DELETE FROM learner_messages WHERE id IN (SELECT id FROM learner_messages
+        WHERE ((read_at IS NOT NULL AND created_at < $1::timestamptz) OR created_at < $2::timestamptz)
+          AND NOT (source LIKE 'automation:%' AND created_at >= $3::timestamptz) LIMIT ${PRUNE_CHUNK})`, [cut, hard, keyed]);
+      total += r.rowCount ?? 0;
+      if ((r.rowCount ?? 0) < PRUNE_CHUNK) break;
+    }
+    return total;
+  }
   async function markRead(q, userId, id) { await q.query('UPDATE learner_messages SET read_at = now() WHERE user_id = $1 AND id = $2 AND read_at IS NULL', [userId, id]); }
   async function broadcast(db, {title, body, tone = 'info', audience = 'all'}) {
     const t = String(title || '').trim().slice(0, 100), b = String(body || '').trim().slice(0, 600);
@@ -198,8 +241,22 @@ export function createStage3(repo) {
       : audience === 'active' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM learning_activities a WHERE a.user_id = users.id AND a.created_at > $5::timestamptz)` : `WHERE status = 'active' AND $5::text IS NOT NULL`;
     if (!['all', 'active', 'subscribers'].includes(audience)) throw bad(400, 'audience: all, active or subscribers.');
     const param = audience === 'subscribers' ? Date.now() : audience === 'active' ? new Date(Date.now() - 14 * 86400000).toISOString() : 'x';
-    const r = await db.query(`INSERT INTO learner_messages (id, user_id, source, title, body, tone) SELECT md5(random()::text || id || $1), id, 'broadcast', $2, $3, $4 FROM users ${where} ORDER BY created_at DESC LIMIT 50000 RETURNING 1`, [String(Date.now()), t, b, tone, param]);
-    return {sent: r.rowCount ?? r.rows.length};
+    // Same text, tone and audience on the same UTC day = the same broadcast key. A retry, a double click or a failure
+    // after some batches sends only to learners who do not have it yet (unique (user_id, period_key) and the id).
+    const key = 'broadcast:' + createHash('sha256').update(JSON.stringify([t, b, tone, audience, new Date().toISOString().slice(0, 10)])).digest('hex').slice(0, 32);
+    let sent = 0, reached = 0, after = '';
+    for (;;) {
+      // The page is chosen first, in database order, and the cursor is its max id in the same collation.
+      const r = (await db.query(`WITH page AS (SELECT users.id FROM users ${where} AND users.id > $6 ORDER BY users.id LIMIT ${BROADCAST_BATCH}),
+        ins AS (INSERT INTO learner_messages (id, user_id, source, period_key, title, body, tone)
+          SELECT md5($1 || page.id), page.id, 'broadcast', $1, $2, $3, $4 FROM page ON CONFLICT DO NOTHING RETURNING 1)
+        SELECT (SELECT count(*) FROM page) AS n, (SELECT max(id) FROM page) AS last, (SELECT count(*) FROM ins) AS sent`, [key, t, b, tone, param, after])).rows[0];
+      const n = Number(r.n);
+      sent += Number(r.sent); reached += n;
+      if (n < BROADCAST_BATCH || !r.last) break;
+      after = r.last;
+    }
+    return {sent, reached, id: key};
   }
 
   // ---------------- learner stats, achievements, leaderboard
@@ -249,6 +306,6 @@ export function createStage3(repo) {
     return {byDay, topSituations: top, voice: {attempts: num(voice.n), avgScore: voice.avg == null ? null : Math.round(Number(voice.avg))}, totals: {users: num(totals.users), suspended: num(totals.suspended), active7: num(totals.active7), messages: num(totals.messages)}};
   }
 
-  return {control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
+  return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
     rules, saveRules, learnerFacts, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

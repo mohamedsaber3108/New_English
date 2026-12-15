@@ -81,7 +81,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
       const v = (await stage3.controlCached(getDb)).engines.voice;
       if (!v.enabled) return off(res, 'The Voice Studio');
       const b = req.body || {};
-      res.json(scorePronunciation({target: String(b.target || '').slice(0, 400), transcript: String(b.transcript || '').slice(0, 600), durationMs: Math.min(120000, Math.max(0, Number(b.durationMs) || 0)), confidence: typeof b.confidence === 'number' ? b.confidence : null, config: {passScore: v.passScore}}));
+      res.json(scorePronunciation({target: String(b.target || '').slice(0, 400), transcript: String(b.transcript || '').slice(0, 600), durationMs: Math.min(120000, Math.max(0, Number(b.durationMs) || 0)), confidence: typeof b.confidence === 'number' ? b.confidence : null, config: {passScore: v.passScore, l1Tips: v.arabicSpeakerTips !== false}}));
     } catch (e) { fail(res, e); }
   });
 

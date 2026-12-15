@@ -46,6 +46,19 @@ An independent security review asked for changes. All were fixed before merge:
 * The leaderboard needs sign-in, strips markup from names and caches the table for 60 seconds.
 * Read-only admins see run counts only, with no learner ids or names.
 * A live automation run, and saving rules that message learners or give XP, need a password step-up. Live runs and broadcasts are audited before they act.
-* Automation skips learners already reached in the period, reads streaks only for the learners it checks, and checks the newest learners first.
+* Automation skips learners already reached in the period, reads streaks only for the learners it checks. Since the follow-ups it reads every learner in id order, in pages of 2,000.
 * Custom situations: at most 8 intents per node, 20 phrases per intent, 60 characters per phrase, 400 per line; null nodes, unknown goals and wrong types are refused.
-* Broadcasts return a count only and reach the newest learners first when capped at 50,000.
+
+## Follow-ups (stage3/followups)
+* Automation reads every learner in keyset pages of 2,000 (no 20,000 cap); dry runs report the full count.
+* Broadcasts send in batches of 5,000 until every matching learner has the message (no 50,000 cap); the same title, text, tone and audience on the same UTC day is one broadcast, so a retry, a double click or a part-way failure never sends twice.
+* Inbox retention: `automation.messageRetentionDays` (default 90). Read messages older than that, and any message older than twice that, are deleted on each automation run.
+* Engine, rule and situation saves write their audit row inside the same transaction; a failed audit write leaves nothing changed.
+* Voice engine: tips for Arabic speakers. The score names the swapped sound (p/b, v/f, th, ch/sh, short vowels, vowel before clusters) with a fix, shown first in tips and as chips in the Voice studio. Switch: `voice.arabicSpeakerTips`.
+* Tests: `tests/stage3-scale.test.mjs` (5,203 learners) and new cases in `tests/stage3.test.mjs`.
+
+## Follow-up review (2026-12-15)
+* Broadcast key: a hash of title, text, tone, audience and UTC day, stored as `period_key`; the unique `(user_id, period_key)` index stops doubles. The page cursor comes from the database, in its own order.
+* Retention keeps automation messages while the longest message rule cooldown lasts, because they are the record that a rule already reached a learner.
+* Retention deletes in chunks of 5,000 (at most 200 chunks a run). Migration `018_stage3_followups.sql` adds an index on `learner_messages(created_at)` for it. Additive.
+* Automation page size is clamped to 100-5,000.

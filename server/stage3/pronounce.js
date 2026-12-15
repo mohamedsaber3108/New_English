@@ -13,7 +13,7 @@
 //     fluency = speaking rate against a natural band (110-170 words per minute) when a duration is known.
 //  4. score = weighted mix (weights from the engine config), rounded.
 
-export const DEFAULT_PRONUNCIATION_CONFIG = {passScore: 70, weights: {accuracy: 0.6, completeness: 0.25, fluency: 0.15}, closeAt: 0.72, okAt: 0.9, wpm: [110, 170]};
+export const DEFAULT_PRONUNCIATION_CONFIG = {l1Tips: true, passScore: 70, weights: {accuracy: 0.6, completeness: 0.25, fluency: 0.15}, closeAt: 0.72, okAt: 0.9, wpm: [110, 170]};
 
 const CONTRACTIONS = {"i'm": 'i am', "you're": 'you are', "we're": 'we are', "they're": 'they are', "it's": 'it is', "that's": 'that is', "what's": 'what is', "there's": 'there is', "can't": 'can not', "cannot": 'can not', "won't": 'will not', "don't": 'do not', "doesn't": 'does not', "didn't": 'did not', "isn't": 'is not', "aren't": 'are not', "wasn't": 'was not', "weren't": 'were not', "i'll": 'i will', "you'll": 'you will', "we'll": 'we will', "i've": 'i have', "you've": 'you have', "we've": 'we have', "i'd": 'i would', "you'd": 'you would', "let's": 'let us', "couldn't": 'could not', "wouldn't": 'would not', "shouldn't": 'should not', "haven't": 'have not', "hasn't": 'has not'};
 
@@ -74,6 +74,39 @@ export function alignWords(target, heard) {
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 
+// Sounds Arabic speakers often swap (L1 interference). Each rule rewrites the target spelling the way the learner
+// is likely to say it; when a rewrite of the target matches what was heard, we name the sound, not just the word.
+export const ARABIC_SPEAKER_SOUNDS = [
+  {id: 'p-b', sound: '/p/ vs /b/', from: /p/g, to: 'b', tip: 'Hold your lips shut, then release a small puff of air with no voice: /p/ as in "park", not "bark".'},
+  {id: 'v-f', sound: '/v/ vs /f/', from: /v/g, to: 'f', tip: 'Touch your top teeth to your lower lip and add voice (feel the buzz): /v/ as in "very", not "fery".'},
+  {id: 'th-s', sound: '/θ/ (th)', from: /th/g, to: 's', tip: 'Put your tongue between your teeth and blow gently: "think", not "sink".'},
+  {id: 'th-t', sound: '/θ/ (th)', from: /th/g, to: 't', tip: 'Tongue between the teeth, then blow: "three", not "tree".'},
+  {id: 'th-z', sound: '/ð/ (th)', from: /th/g, to: 'z', tip: 'Tongue between the teeth with voice: "this", not "zis".'},
+  {id: 'th-d', sound: '/ð/ (th)', from: /th/g, to: 'd', tip: 'Tongue between the teeth with voice: "they", not "day".'},
+  {id: 'ch-sh', sound: '/tʃ/ vs /ʃ/', from: /ch/g, to: 'sh', tip: 'Start /tʃ/ with the tongue touching the roof of the mouth, like t + sh: "chair", not "share".'},
+  {id: 'i-ee', sound: '/ɪ/ vs /iː/', from: /i(?=[^aeiou])/g, to: 'ee', tip: 'Keep /ɪ/ short and relaxed: "ship", not "sheep".'},
+  {id: 'e-i', sound: '/e/ vs /ɪ/', from: /e(?=[^aeiou]|$)/g, to: 'i', tip: 'Open the mouth a little more for /e/: "pen", not "pin".'},
+  {id: 'o-u', sound: '/ɒ/ vs /ʌ/', from: /o(?=[^aeiou])/g, to: 'u', tip: 'Round your lips for /ɒ/: "not", not "nut".'},
+];
+const EPENTHESIS = {id: 'cluster', sound: 'consonant clusters', tip: 'Start straight on the consonants with no vowel before or between them: "street", not "estreet" or "sitreet".'};
+export function arabicSpeakerHints(words) {
+  const found = [];
+  for (const w of words) {
+    if (!w.word || !w.heard || w.word === w.heard) continue;
+    const variants = ARABIC_SPEAKER_SOUNDS.filter(r => w.word.search(r.from) >= 0).map(r => ({r, v: w.word.replace(r.from, r.to)}));
+    // An exact rewrite wins; otherwise the closest rewrite that is one letter off what was heard.
+    let hit = variants.find(x => x.v === w.heard)?.r || null;
+    if (!hit) {
+      const base = editDistance(w.word, w.heard);
+      const near = variants.map(x => ({...x, d: editDistance(x.v, w.heard)})).filter(x => x.v.length > 2 && x.d <= 1 && x.d < base).sort((a, b) => a.d - b.d)[0];
+      hit = near?.r || null;
+    }
+    if (!hit && /^s[ptkcl]|^[bdfgkpt][lr]/.test(w.word) && (w.heard === 'e' + w.word || w.heard === 'i' + w.word || w.heard.replace(/^(.)[ie]/, '$1') === w.word)) hit = EPENTHESIS;
+    if (hit && !found.some(f => f.id === hit.id)) found.push({id: hit.id, sound: hit.sound, word: w.word, heard: w.heard, tip: hit.tip});
+  }
+  return found;
+}
+
 export function scorePronunciation({target, transcript, durationMs = 0, confidence = null, config = {}} = {}) {
   const c = {...DEFAULT_PRONUNCIATION_CONFIG, ...config, weights: {...DEFAULT_PRONUNCIATION_CONFIG.weights, ...(config.weights || {})}};
   const t = normalise(target).slice(0, 80), h = normalise(transcript).slice(0, 120);
@@ -106,7 +139,9 @@ export function scorePronunciation({target, transcript, durationMs = 0, confiden
   if (close.length) tips.push(`Almost there with ${close.slice(0, 3).map(x => `"${x.word}"`).join(', ')}. Listen once more and copy the stress.`);
   if (extra > 2) tips.push('Some extra words were heard. Read only the sentence shown.');
   if (fluency != null && fluency < 0.6) tips.push(durationMs && h.length / (durationMs / 60000) < c.wpm[0] ? 'Try a steadier, slightly faster pace. Link the words together.' : 'Slow down a little so every word is clear.');
+  const sounds = c.l1Tips ? arabicSpeakerHints(words) : [];
+  for (const x of sounds.slice(0, 2)) tips.unshift(`${x.sound} in "${x.word}" (we heard "${x.heard}"). ${x.tip}`);
   if (!tips.length) tips.push('Clear and natural. Try the slower voice off and match the native speed.');
   const verdict = score >= 90 ? 'excellent' : score >= c.passScore ? 'good' : score >= 45 ? 'keep-going' : 'try-again';
-  return {score, accuracy: Math.round(accuracy * 100), completeness: Math.round(completeness * 100), fluency: fluency == null ? null : Math.round(fluency * 100), words, verdict, tips, passed: score >= c.passScore};
+  return {score, accuracy: Math.round(accuracy * 100), completeness: Math.round(completeness * 100), fluency: fluency == null ? null : Math.round(fluency * 100), words, verdict, tips, sounds, passed: score >= c.passScore};
 }
