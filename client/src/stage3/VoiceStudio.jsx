@@ -4,6 +4,7 @@ import {AudioLines, Ear, Gauge, Headphones, Mic, MicOff, Play, RotateCcw, Snail,
 import {platform, speak, recognise, micMeter, speechSupport} from './platform.js';
 import {Ring, CountUp, confetti} from './motion.jsx';
 import './stage3.css';
+import {ArHelp, ArHelpToggle, AR_HELP} from '../arHelp.jsx';
 import {focusSentences, ipaFor, cleanSounds} from '../../../server/stage3/soundlib.js';
 
 export const SENTENCE_LIBRARY = {
@@ -70,7 +71,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
 
   return <div className="page voice-studio">
     <header className="s3-hero s3-rise">
-      <div><span className="s3-eyebrow">Voice & pronunciation engine</span><h1>Hear it. Say it. <span className="s3-gradient-text">Own it.</span></h1><p className="s3-muted">Every word is scored as you speak. Green is clear, gold is close, coral needs another try.</p></div>
+      <div><span className="s3-eyebrow">Voice & pronunciation engine</span><h1>Hear it. Say it. <span className="s3-gradient-text">Own it.</span></h1><p className="s3-muted">Every word is scored as you speak. Green is clear, gold is close, coral needs another try.</p><ArHelpToggle/><ArHelp>{AR_HELP.voice}</ArHelp></div>
       <div className="s3-hero-orb s3-float" aria-hidden="true"><AudioLines size={44}/><span/><span/><span/></div>
     </header>
 

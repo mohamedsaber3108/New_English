@@ -4,6 +4,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {READER_TEXTS, READER_LEVELS, tokens, scoreAnswers} from './readerTexts.js';
 import './reader.css';
+import {ArHelp, ArHelpToggle, AR_HELP} from './arHelp.jsx';
 
 const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 const stopSpeech = () => { if (canSpeak()) window.speechSynthesis.cancel(); };
@@ -11,7 +12,7 @@ const stopSpeech = () => { if (canSpeak()) window.speechSynthesis.cancel(); };
 export default function Reader({award}) {
   const [level, setLevel] = useState('A1'), [open, setOpen] = useState(null);
   return <div className="page reader-page">
-    <div className="section-title"><span className="eyebrow">GRADED READER</span><h2>Read and listen at your level</h2><p>Short texts with meanings for the hard words. Tap a word to see its meaning, tap a sentence to hear it, and save words for review.</p></div>
+    <div className="section-title"><span className="eyebrow">GRADED READER</span><h2>Read and listen at your level</h2><p>Short texts with meanings for the hard words. Tap a word to see its meaning, tap a sentence to hear it, and save words for review.</p><ArHelpToggle/><ArHelp>{AR_HELP.reader}</ArHelp></div>
     {!open ? <>
       <div className="reader-levels" role="group" aria-label="Level">{READER_LEVELS.map(l => <button key={l} aria-pressed={level === l} className={'chip' + (level === l ? ' active' : '')} onClick={() => setLevel(l)}>{l}</button>)}</div>
       <div className="reader-grid">{READER_TEXTS.filter(t => t.level === level).map(t => <button key={t.id} className="practice-card" onClick={() => setOpen(t)}><span className="pill-label">{t.level} · {t.minutes} min</span><h3>{t.title}</h3><p>{t.sentences[0]}</p><span>Open text</span></button>)}</div>
