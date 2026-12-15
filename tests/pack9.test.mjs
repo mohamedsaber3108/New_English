@@ -18,6 +18,16 @@ ok(st.struggles === 3 && st.misses === 3, 'three misses are counted (struggles k
 const after = roleplayTurn(cafe, st, firstGood + ' please', {});
 const nextNode = cafe.nodes[after.node];
 ok(after.matched && nextNode.hint && after.hint === nextNode.hint, 'after 3 misses, the next step shows its hint at once');
+// Across steps: one miss, a match (misses resets), two more misses, then a match: still 3 struggles, so the hint shows.
+let cross = roleplayTurn(cafe, startSituation(cafe), 'purple elephant dances quietly', {});
+cross = roleplayTurn(cafe, cross, firstGood + ' please', {});
+ok(cross.misses === 0 && cross.struggles === 1, 'a match resets the step misses but not the scene struggles');
+const step2 = cafe.nodes[cross.node], good2 = (step2.intents || [])[0]?.match?.[0];
+cross = roleplayTurn(cafe, cross, 'purple elephant dances quietly', {});
+cross = roleplayTurn(cafe, cross, 'purple elephant dances quietly', {});
+const done2 = good2 ? roleplayTurn(cafe, cross, good2, {}) : null;
+const node3 = done2 && cafe.nodes[done2.node];
+ok(done2?.matched && node3.hint && done2.hint === node3.hint, 'struggles spread over steps still bring the next hint forward');
 const calm = roleplayTurn(cafe, startSituation(cafe), firstGood + ' please', {});
 ok(calm.matched && calm.hint === null, 'a learner who is not struggling gets no hint before trying');
 const off = roleplayTurn(cafe, st, firstGood + ' please', {adaptiveHints: false});
@@ -31,6 +41,8 @@ ok(all.length === ACHIEVEMENTS.length && some.length === ACHIEVEMENTS.length - 1
 const ctl = mergeControl(null);
 const v = validateControl(ctl, {gamification: {hiddenAchievements: ['streak-30', 'streak-30']}, situations: {adaptiveHints: false}});
 ok(v.gamification.hiddenAchievements.join() === 'streak-30' && v.situations.adaptiveHints === false, 'the Control Center accepts both settings (repeats removed)');
+const stored = mergeControl({version: 3, engines: {gamification: {dailyGoalXp: 60}, situations: {maxTurns: 10}}});
+ok(stored.engines.situations.adaptiveHints === true && Array.isArray(stored.engines.gamification.hiddenAchievements) && stored.engines.gamification.hiddenAchievements.length === 0, 'settings saved before this change get the defaults (hints on, nothing hidden)');
 let threw = false; try { validateControl(ctl, {gamification: {hiddenAchievements: [{}]}}); } catch { threw = true; }
 ok(threw, 'a hidden list must be short names');
 
