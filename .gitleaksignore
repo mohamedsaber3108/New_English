@@ -1,2 +1,4 @@
 # made-up test key in superseded commit d066e53, removed in a later commit, not a real secret
 d066e534c2270ce3e3e8eacae98261c304f3301b:tests/route-permissions.test.mjs:generic-api-key:74
+# made-up test key in commit e88e4bb (the same placeholder admin.e2e.mjs uses), replaced by a random value in the next commit, not a real secret
+e88e4bb379f18956898c0e134fd635650eb98241:tests/e2e/pack-ui.e2e.mjs:generic-api-key:26
