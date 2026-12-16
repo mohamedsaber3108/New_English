@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup as html} from 'react-dom/server';
 import {validateSituation, startSituation, roleplayTurn, SITUATION_LIMITS} from '../server/stage3/roleplay.js';
 import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
-import {blankScene, addNode, renameNode, deleteNode, setNode, addIntent, setIntent, removeIntent, addGoal, setGoal, removeGoal, splitList, analyseGraph, slug} from '../client/src/sceneEditorModel.js';
+import {blankScene, addNode, renameNode, deleteNode, setNode, addIntent, setIntent, removeIntent, addGoal, setGoal, removeGoal, splitList, analyseGraph, shapeProblems, slug} from '../client/src/sceneEditorModel.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -33,6 +33,10 @@ console.log('-- steps');
   ok(Object.keys(big.nodes).length === SITUATION_LIMITS.nodes, `a scene stops at ${SITUATION_LIMITS.nodes} steps`);
   const r = renameNode(blank, 'bye', 'goodbye'), r2 = renameNode(blank, 'hello', 'welcome');
   ok(r.nodes.goodbye && !r.nodes.bye && r.nodes.hello.intents[0].next === 'goodbye' && r2.start === 'welcome' && Object.keys(r2.nodes)[0] === 'welcome', 'renaming a step updates the start and every answer that leads to it, and keeps the order');
+  ok(renameNode(blank, 'hello', '__proto__') === blank && renameNode(blank, 'hello', 'constructor') === blank && addNode(blank, '__proto__').nodes['step'] && !Object.hasOwn(addNode(blank, '__proto__').nodes, '__proto__'), 'reserved names (__proto__, constructor) are refused as step names');
+  const own = JSON.parse('{"id":"x-scene","start":"hello","goals":[{"id":"g"}],"nodes":{"__proto__":{"say":"odd","end":"success"},"hello":{"say":"hi","intents":[{"id":"a","label":"a","match":["a"],"next":"__proto__"}]}}}');
+  const moved = renameNode(own, 'hello', 'welcome');
+  ok(Object.hasOwn(moved.nodes, '__proto__') && Object.keys(moved.nodes).join() === '__proto__,welcome' && Object.getPrototypeOf(moved.nodes) === Object.prototype, 'a scene that already has a "__proto__" step keeps it as a step when another step is renamed');
   ok(renameNode(blank, 'hello', 'bye') === blank && renameNode(blank, 'hello', 'a b') === blank && renameNode(blank, 'hello', '__proto__x y') === blank && renameNode(blank, 'nope', 'x') === blank && renameNode(blank, 'hello', 'hello') === blank, 'a taken, bad or unknown name changes nothing');
   ok(validateSituation(r).length === 0, 'a renamed scene still passes the server checks');
   const d = deleteNode(blank, 'bye');
@@ -80,11 +84,29 @@ console.log('-- the map');
   const loop = clone(blank); loop.nodes.hello.intents[0].next = 'hello';
   ok(analyseGraph(loop).reachable.size === 1, 'a loop does not hang the map');
   ok(analyseGraph(null).names.length === 0 && analyseGraph({nodes: {__proto__x: 1}, start: 'toString'}).reachable.size === 0 && analyseGraph({nodes: [], start: 'a'}).warnings.length === 0, 'odd input never crashes the map');
+  const stay = clone(blank); stay.nodes.hello.intents.push({id: 'thanks', label: 'Thank them', match: ['thanks'], goal: 'goal-1'});
+  ok(!analyseGraph(stay).warnings.some(w => w.kind === 'dead-answer'), 'an answer that stays on the step but ticks a goal is not flagged');
+  const ending = clone(blank); ending.nodes.bye.intents = [{id: 'x', label: 'x', match: ['x'], next: 'hello', goal: 'goal-2'}]; ending.goals.push({id: 'goal-2', label: 'only from an ending'});
+  const ge = analyseGraph(ending);
+  ok(ge.warnings.some(w => w.kind === 'unreachable-goal' && w.goal === 'goal-2'), 'answers on an ending step are never used, so a goal ticked only there is flagged');
   const live = BUILTIN_SITUATIONS.map(x => [x.id, analyseGraph(clone(x))]);
   ok(live.every(([, a]) => a.names.length > 0) && live.every(([id, a]) => !a.warnings.some(w => w.kind === 'no-end')), `all ${live.length} built-in scenes load into the map and can end (${live.map(([id, a]) => id + ':' + a.warnings.length).join(' ')} warnings)`);
 }
 
 let vite;
+let badScenes;
+console.log('-- scenes with the wrong shape');
+{
+  const bad = badScenes = [
+    ['a null step', {...clone(blank), nodes: {a: null}, start: 'a'}], ['a null answer', (() => { const s = clone(blank); s.nodes.hello.intents = [null]; return s; })()],
+    ['answers as an object', (() => { const s = clone(blank); s.nodes.hello.intents = {a: 1}; return s; })()], ['a null goal', {...clone(blank), goals: [null]}],
+    ['a string for match', (() => { const s = clone(blank); s.nodes.hello.intents[0].match = 'cold'; return s; })()], ['a string for vocabulary', {...clone(blank), vocabulary: 'a, b'}],
+    ['nodes as a list', {...clone(blank), nodes: []}], ['goals as a string', {...clone(blank), goals: 'x'}], ['partner as a string', {...clone(blank), partner: 'Sam'}],
+  ];
+  ok(bad.every(([, s]) => shapeProblems(s).length > 0) && shapeProblems(blank).length === 0 && shapeProblems(null).length === 1, `the editor names ${bad.length} kinds of broken structure and accepts a good scene`);
+  ok(bad.every(([, s]) => { try { analyseGraph(s); return true; } catch { return false; } }), 'the map never throws on any of them');
+}
+
 console.log('-- the editor component');
 {
   // Vite compiles the JSX and the imports for us (no new dependency); the page is rendered to HTML on the server side.
@@ -102,10 +124,15 @@ console.log('-- the editor component');
   const orphan = clone(blank); orphan.nodes.lost = {say: 'Nobody comes here.', end: 'fail'};
   const op = render(JSON.stringify(orphan));
   ok(op.includes('Worth a look') && op.includes('cannot be reached from the start') && op.includes('se-node orphan'), 'unreachable steps are flagged on the map and the step card');
+  let crashed = [];
+  for (const [name, s] of badScenes) { try { const out = render(JSON.stringify(s)); if (!out.includes('cannot show this scene yet')) crashed.push(name + ' (no message)'); } catch (e) { crashed.push(name + ': ' + e.message); } }
+  ok(crashed.length === 0, `a scene with the wrong structure shows a message instead of crashing the screen${crashed.length ? ' - ' + crashed.join('; ') : ''}`);
   const ro = render(JSON.stringify(blank), {disabled: true});
   const fields = ro.match(/<(input|select|textarea)\b[^>]*>/g) || [];
   ok(fields.length > 20 && fields.every(f => /disabled/.test(f)) && (page.match(/<(input|select|textarea)\b[^>]*>/g) || []).some(f => !/disabled/.test(f)), `a read-only role cannot edit: all ${fields.length} fields are disabled, and they are not when editing is allowed`);
   ok(!/dangerouslySetInnerHTML/.test(await readFile(new URL('../client/src/SceneEditor.jsx', import.meta.url), 'utf8')), 'the editor renders text only (no raw HTML)');
+  const source = await readFile(new URL('../client/src/SceneEditor.jsx', import.meta.url), 'utf8');
+  ok(/<TryIt key=\{JSON\.stringify\(scene\)\}/.test(source) && /catch \{ setState\(null\)/.test(source) && source.includes('Another step already has that name') && source.includes('Another goal already has that id'), 'Try it starts again when the scene changes and never throws; a taken step name or goal id says so');
   const xss = clone(blank); xss.title = '<img src=x onerror=alert(1)>';
   ok(!render(JSON.stringify(xss)).includes('<img src=x'), 'scene text is escaped');
 }
