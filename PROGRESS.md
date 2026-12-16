@@ -84,7 +84,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C11 | Shadowing with pitch overlay | ✅ | pack 12: Voice Studio > Shadowing shows a model melody and the learner's own pitch line, with a match score. Pitch is measured in the browser; no audio is uploaded. The model is a guide, not a teacher's recording |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
-| C14 | Friends and duels | ✅ | pack 13: friend codes, requests and seven-day XP duels; scores come from server-recorded learning XP, names are shortened and no email or phone is shared | |
+| C14 | Friends and duels | ✅ | pack 13: friend codes, requests and seven-day XP duels; scores come from server-recorded learning XP, names are shortened and no email or phone is shared |
 | C15 | Teacher mode | ❌ | |
 | C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |

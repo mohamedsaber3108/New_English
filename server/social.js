@@ -11,7 +11,7 @@ export const newCode = (pick = randomInt) => Array.from({length: 8}, () => ALPHA
 export const cleanCode = code => String(code || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
 export const shortName = name => {
   const p = String(name || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/).filter(Boolean);
-  const first = (p[0] || 'Learner').includes('@') ? 'Learner' : p[0]; // never show an email used as a name
+  const first = p[0] && !p[0].includes('@') ? p[0] : 'Learner'; // never show an email used as a name
   return (first.slice(0, 16) + (p[1] && !p[1].includes('@') ? ' ' + p[1][0].toUpperCase() + '.' : '')).trim();
 };
 // Monday of the current Cairo week, matching the league's week (server/stage3/service.js).

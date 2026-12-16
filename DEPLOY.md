@@ -80,7 +80,7 @@ fi
 ## Step 5. Pull, install, build, migrate, restart (on the server; paste once)
 
 `deploy.sh` does all of it: it fetches `main`, installs packages (`npm ci`), builds the site, switches the release,
-restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021, 022, 023 and 024 run when the app starts.
+restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021, 022, 023 and 024 run when the app starts. Migration 024 builds its index on `learning_activities` inside the start-up migration; run the deploy in the low-traffic window you use for schema changes.
 If the app is not ready, it puts the old release back by itself.
 
 ```bash

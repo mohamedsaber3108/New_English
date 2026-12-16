@@ -13,7 +13,7 @@ import {log} from './observability.js';
 import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
 import {fitStatus, MIN_FIT_REVIEWS} from './fsrs-fit.js';
-import {createSocial} from './social.js';
+import {createSocial, shortName} from './social.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
@@ -344,7 +344,7 @@ export function customerRouter() {
       reviewTiming: await repo.learning.fsrsParams(db, u.id),
       friendCode: await repo.social.code(db, u.id),
       friends: (await repo.social.friends(db, u.id)).map(f => f.id),
-      friendRequests: {incoming: await repo.social.incoming(db, u.id), outgoing: await repo.social.outgoing(db, u.id)},
+      friendRequests: {incoming: (await repo.social.incoming(db, u.id)).map(r => ({...r, name: shortName(r.name)})), outgoing: (await repo.social.outgoing(db, u.id)).map(r => ({...r, name: shortName(r.name)}))},
       duels: await repo.social.duelsFor(db, u.id, 50),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
