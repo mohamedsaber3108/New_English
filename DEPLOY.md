@@ -16,14 +16,15 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 8: Arabic help for beginners, Stage 3 browser tests | PR 121 | none |
 | Pack 9: adaptive hints in scenes, hidden achievements | PR 122 | none |
 | Pack 10: AI scene drafts (needs a key), grammar checks for signed-in learners (needs LanguageTool) | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) | none |
-| Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | pack 11 PR | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
+| Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
 
-Live today: `94c2bea` (Mastercard code, payments off). Packs 2-5 are on the branch `english/integration`.
-All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off.
+Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
+[PR 118](https://github.com/mohamedsaber3108/New_English/pull/118). Pack 12 (PR 125) is NOT in this release: its review found bugs and it is not merged.
+All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off. FSRS review timing stays off until `SCHEDULER=fsrs` is set.
 
 ## Step 1. Merge on GitHub (your computer, browser)
 
-Open the pull request from `english/integration` into `main` and merge it (button "Merge pull request").
+Open [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118) (`english/integration` into `main`) and merge it (button "Merge pull request"). Do not merge PR 125.
 Then note the new `main` commit. On your computer:
 
 ```bash
@@ -35,7 +36,7 @@ The first 40 characters are the commit to deploy. Steps below use `main`, and st
 ## Step 2. Connect to the server (your computer)
 
 ```bash
-ssh -i ~/path/to/your-key.pem ubuntu@16.171.70.129
+ssh ubuntu@16.171.70.129
 ```
 
 ## Step 3. Load the database setting (on the server)
@@ -53,7 +54,7 @@ if sudo test -r /opt/usam-language/current/REVISION; then
   echo "LIVE=$(cat $HOME/english-prev-live.txt)"
   if [ "$(df --output=pcent / | tail -1 | tr -dc 0-9)" -lt 85 ]; then
     echo "DISK OK"
-    if [ "$(sudo grep -c -E '^(CERTIFICATES|PAYMENTS_ENABLED|POINTS_LEDGER|WORD_ENTRIES|SCENARIO_ENGINE|SESSION_REPORT|PLACEMENT_V2|NEXT_ACTIVITY_PLAN)=true|^STAGE3_AUTOMATION=on' /etc/usam-language.env)" = "0" ]; then
+    if [ "$(sudo grep -c -E '^(CERTIFICATES|PAYMENTS_ENABLED|POINTS_LEDGER|WORD_ENTRIES|SCENARIO_ENGINE|SESSION_REPORT|PLACEMENT_V2|NEXT_ACTIVITY_PLAN)=true|^STAGE3_AUTOMATION=on|^SCHEDULER=fsrs' /etc/usam-language.env)" = "0" ]; then
       echo "FLAGS OK"
       if sudo systemctl start usam-language-backup.service; then
         echo "BACKUP OK"
@@ -95,7 +96,7 @@ else
 fi
 ```
 
-You should see all three migration names. The line `curl: (7) Failed to connect` during the restart is normal.
+You should see all four migration names. The line `curl: (7) Failed to connect` during the restart is normal.
 
 ## Step 6. Check that the site works (on the server)
 
@@ -132,6 +133,7 @@ The new tables stay; the old code does not use them. The step 4 backup is only f
 | `LANGUAGETOOL_URL` | optional: turns on "Check grammar" in the writing studio, for example `http://127.0.0.1:8010` if you run LanguageTool on this server. Plain `http` works only for a local, private or container address; use `https` for anything else. No user, password or `?query` in the address |
 | `GRAMMAR_RATE_LIMIT_PER_MIN` | optional, default 10: grammar checks per minute per address (at most 4 run at once) |
 | `SCENE_DRAFT_LIMIT_PER_HOUR` | optional, default 10: AI scene drafts per hour per address |
+| `SCHEDULER=fsrs` | optional, off by default: switches review timing from SM-2 to FSRS-6. Per-learner fits start after 60 reviews; leave it off to keep the current schedule |
 | `STAGE3_AUTOMATION=on` | only after a dry run in Control Center |
 | `PAYMENT_PROVIDER=mpgs`, `MPGS_MERCHANT_ID`, `MPGS_API_PASSWORD`, `MPGS_GATEWAY_HOST`, `MPGS_WEBHOOK_SECRET` | from Bank of Alexandria; see `docs/PAYMENTS_MPGS.md` |
 | `PAYMENTS_ENABLED=true` | only after the bank sandbox test and the new privacy text |

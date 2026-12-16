@@ -1,26 +1,31 @@
 # USAM Language: progress
 
-Updated: 2026-12-15 (overnight run). Live: `94c2bea`. Main: see the latest merged PR below.
+Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 72% (see the count at the end).**
+**Overall: about 73% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
-**Done overnight** (each with its own branch, review, tests and green CI, merged into `english/integration`):
-- Pack 2 (PR 113): graded reader, listening with a clickable transcript, keyboard-friendly.
-- Pack 3 (PR 114): where learners stop in each scene, challenge calendar, scene import/export, message preview.
-- Pack 4 (PR 115): full learner timeline, bulk suspend / reactivate / message (up to 100, step-up, audited).
-- Pack 5 (PR 116): weak-sounds history, "For you" practice sentences, IPA for practice sentences.
+**Merged into `english/integration`** (each with its own branch, review, tests and green CI):
+- Packs 2-5 (PRs 113-116): graded reader and listening; scene drop-off, challenge calendar, scene import/export,
+  message preview; learner timeline and bulk actions; weak-sounds history and IPA practice.
+- Packs 6-9 (PRs 119-122): scheduled settings changes and OR rules; calendar-week league and cohorts;
+  Arabic help and Stage 3 browser tests; adaptive hints and hidden achievements.
+- Pack 10 (PR 123): AI scene drafts and grammar checks, both off until the owner adds a key or a server.
+- Pack 11 (PR 124): per-learner FSRS-6 review timing, on only with `SCHEDULER=fsrs` (migration 023).
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
+
+**Not merged:** pack 12 (PR 125) is open. Its review found a pitch-scoring bug, microphone cleanup races and a
+wrong question melody. It must be fixed and re-reviewed before it can merge. C11 is therefore not done.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
 
-**Not started yet** (no blocker, just time): rows marked ❌ below, for example teacher mode, friends and duels, the
-visual scene editor, A/B tests, per-learner review timing, scheduled settings changes, the audience builder.
+**Not started:** C14 friends and duels, C15 teacher mode, C19 A/B tests and D8 visual scene editor.
 
-**What you need to do:** merge the PR `english/integration` → `main`, then run `DEPLOY.md` steps 2-6.
+**What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
+(`english/integration` → `main`), then run `DEPLOY.md` steps 2-6. Do not merge PR 125 until its fixes are reviewed.
 
 ## A. Audit request (2026-12-10)
 
@@ -59,6 +64,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
+| B18 | Pack 12: shadowing with a pitch overlay | 🟡 | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) open, not merged; review requested changes |
 
 ## C. New features (owner list of 20)
 
@@ -74,7 +80,7 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
 | C9 | Review timing fitted per learner | ✅ | pack 11: each learner's FSRS-6 weights fit their own review history (after 60 reviews, weekly after that), kept only when they beat the defaults on held-out reviews; runs with `SCHEDULER=fsrs` |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
-| C11 | Shadowing with pitch overlay | ❌ | |
+| C11 | Shadowing with pitch overlay | 🟡 | PR 125 is built and pushed but not verified: review found the direction score stays 0, a microphone stream can leak on a failed start, and wh-questions get the wrong melody. Needs fixes and re-review before merge | |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ❌ | |
@@ -122,8 +128,8 @@ visual scene editor, A/B tests, per-learner review timing, scheduled settings ch
 
 ## Count
 
-Rows: 78. Done ✅ 47, partial 🟡 19, blocked ⛔ 7, not started ❌ 5.
-Weighted (✅ 1, 🟡 0.5): 72% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 79. Done ✅ 47, partial 🟡 21, blocked ⛔ 7, not started ❌ 4.
+Weighted (✅ 1, 🟡 0.5): 73% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
