@@ -90,8 +90,14 @@ export function pitchContour(frames, points = 64) {
   if (voiced.length < 4) return null;
   const center = median(voiced.map(v => v.hz));
   let line;
-  if (all.length >= 4 && all.at(-1).at > all[0].at) {
-    const start = all[0].at, span = all.at(-1).at - start;
+  // Trim the silence before the learner starts and after they stop, so the line is not padded to the chart edges.
+  const timed = all.filter(f => Number.isFinite(Number(f.at)));
+  const firstVoiced = timed.findIndex(f => Number.isFinite(Number(f.hz)) && Number(f.hz) >= PITCH_MIN_HZ * 0.85 && Number(f.hz) <= PITCH_MAX_HZ * 1.15);
+  let lastVoiced = -1;
+  for (let i = timed.length - 1; i >= 0; i--) { const hz = Number(timed[i].hz); if (Number.isFinite(hz) && hz >= PITCH_MIN_HZ * 0.85 && hz <= PITCH_MAX_HZ * 1.15) { lastVoiced = i; break; } }
+  const trimmed = firstVoiced >= 0 && lastVoiced >= firstVoiced ? timed.slice(firstVoiced, lastVoiced + 1) : timed;
+  if (trimmed.length >= 2 && trimmed.at(-1).at > trimmed[0].at) {
+    const start = trimmed[0].at, span = trimmed.at(-1).at - start;
     line = Array.from({length: points}, (_, i) => {
       const t = start + span * i / (points - 1);
       let nearest = voiced[0], gap = Math.abs(voiced[0].at - t);

@@ -47,6 +47,8 @@ ok(same.match === 100 && same.direction === 100 && inverted.match < 50, `the sam
 ok(realistic.direction > 0 && realistic.match >= 70, `a realistic learner contour gets a real direction score (${realistic.direction}%) and a fair match (${realistic.match})`);
 const withPause = pitchContour([{at: 0, hz: 200}, {at: 33, hz: 200}, {at: 66, hz: 200}, {at: 99, hz: 200}, {at: 500, hz: 200}, {at: 533, hz: 200}, {at: 566, hz: 200}, {at: 599, hz: 200}]);
 ok(withPause && withPause.length === 64 && withPause[0] === 0 && withPause.at(-1) === 0, 'pauses keep their place in the time-aligned contour');
+const trimmed = pitchContour([{at: 0, hz: null}, {at: 33, hz: null}, {at: 100, hz: 180}, {at: 200, hz: 190}, {at: 300, hz: 200}, {at: 400, hz: 210}, {at: 500, hz: null}]);
+ok(trimmed && trimmed[0] < 0 && trimmed.at(-1) > 0, 'silence before and after speaking is trimmed instead of flattening the line');
 ok(compareContours(question, [1, 2]) === null && compareContours(question, [1, 2, 3]) === null, 'mismatched or short contours are refused');
 ok(pitchFeedback(null).includes('could not hear') && pitchFeedback({match: 80}).includes('closely') && pitchFeedback({match: 30}).includes('Copy') && pitchFeedback({match: 30}).includes('wh-question'), 'feedback matches the result, including silence and wh-questions');
 

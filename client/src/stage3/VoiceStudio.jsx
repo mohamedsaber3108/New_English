@@ -34,7 +34,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
   const forYou = focusSentences((weak?.sounds || []).map(s => s.id));
   const words = target.split(/\s+/);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; sessionId.current++; stopRec.current?.(); stopMeter.current?.(); pitchStop.current?.stop(); globalThis.speechSynthesis?.cancel(); }; }, []);
-  useEffect(() => { sessionId.current++; setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; }, [target, mode]);
+  useEffect(() => { sessionId.current++; setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; stopMeter.current?.(); stopMeter.current = null; setLevels(Array(24).fill(.2)); }, [target, mode]);
   if (config.enabled === false) return <div className="page"><div className="s3-card s3-off"><AudioLines size={34}/><h2>The Voice Studio is resting</h2><p>The team has switched it off for a moment. Situations and the rest of your space are still open.</p></div></div>;
 
   // map a character index from the speech engine to the word being spoken (for the karaoke highlight)
@@ -81,7 +81,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
       if (mode === 'shadow') {
         setPitch(null);
         const cap = await capturePitch();
-        if (!mounted.current || session !== sessionId.current) { cap?.stop(); return; }
+        if (!mounted.current || session !== sessionId.current) { cap?.stop(); stopMeter.current?.(); stopMeter.current = null; return; }
         pitchStop.current = cap;
         if (!cap) setPitch({unavailable: true});
       }
