@@ -169,6 +169,25 @@ try {
   const after = await (await sana.ctx.request.get(o + '/api/platform/config')).json();
   ok(after.engines.voice.ttsRate === 0.95, 'after the stop the learner is back on the Control Center value');
 
+  // ---------------------------------------------------------------- achievements the team can edit
+  console.log('-- achievements');
+  await ap.getByRole('tab', {name: /Achievements/}).click();
+  await ap.getByLabel('Title for streak-3', {exact: true}).fill('Lift off');
+  await ap.getByLabel('Target for streak-3', {exact: true}).fill('5');
+  ok(await ap.getByText('Keep a 5-day streak.').isVisible(), 'the screen shows how learners will see the edited text');
+  await ap.getByRole('button', {name: 'Save changes'}).click();
+  await confirmReason('E2E achievement edit');
+  await ap.getByText(/Learners see the new titles and targets/).waitFor({timeout: 10000});
+  const meNow = await (await sana.ctx.request.get(o + '/api/platform/me')).json();
+  const edited = meNow.achievements.find(a => a.id === 'streak-3');
+  ok(edited && edited.title === 'Lift off' && edited.desc === 'Keep a 5-day streak.' && edited.target === 5 && meNow.achievements.find(a => a.id === 'streak-7').desc === 'Keep a 7-day streak.', 'a signed-in learner gets the edited title and number, and the other achievements are unchanged');
+  await ap.getByRole('button', {name: 'Reset streak-3', exact: true}).click();
+  await ap.getByRole('button', {name: 'Save changes'}).click();
+  await confirmReason('E2E achievement reset');
+  await ap.getByText(/Learners see the new titles and targets/).waitFor({timeout: 10000});
+  const back = (await (await sana.ctx.request.get(o + '/api/platform/me')).json()).achievements.find(a => a.id === 'streak-3');
+  ok(back.title === 'Warming up' && back.target === 3, 'resetting returns the built-in title and number');
+
   ok(!errors.length, `no page errors (${errors.join(' | ').slice(0, 300)})`);
 } catch (e) { ok(false, 'unexpected error ' + (e?.stack || e)); }
 finally {

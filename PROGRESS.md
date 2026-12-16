@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 80% (see the count at the end).**
+**Overall: about 81% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -71,6 +71,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B21 | Pack 15: A/B tests on engine settings | ✅ | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) |
 | B22 | Pack 16: visual scene editor | ✅ | [#131](https://github.com/mohamedsaber3108/New_English/pull/131) |
 | B23 | Browser test for the screens of packs 13 to 16 (friends and duels, classes for teacher and learner, experiments, scene editor) | ✅ | `tests/e2e/pack-ui.e2e.mjs`, runs in CI with the other browser tests. It found one wrong message (a hidden draft said "live"), fixed |
+| B24 | Pack 17: achievements the team can edit (title and target) | ✅ | PR 133, Control Center > Achievements; with no edits learners see exactly the old texts |
 
 ## C. New features (owner list of 20)
 
@@ -116,7 +117,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D13 | Sentence library by weak sounds | ✅ pack 5 ("For you" tab) |
 | D14 | Rate limit on scoring | ✅ PR 112 |
 | D15 | Weekly league reset | 🟡 pack 7: the league is the calendar week and starts again every Monday; league tiers (promotion between leagues) are not built, and the screen no longer claims them |
-| D16 | Achievements editable by admin | 🟡 pack 9: the team can hide any achievement; changing titles or targets is not built |
+| D16 | Achievements editable by admin | ✅ pack 17 (Control Center > Achievements: change a title or the number; the text follows the number; limits per achievement; audited; the unlock celebration and the learner page follow it) |
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
 | D19 | Ambient canvas only when idle | ✅ pack 6 |
@@ -134,8 +135,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 83. Done ✅ 57, partial 🟡 19, blocked ⛔ 7, not started ❌ 0.
-Weighted (✅ 1, 🟡 0.5): 80% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 85. Done ✅ 60, partial 🟡 18, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 81% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
