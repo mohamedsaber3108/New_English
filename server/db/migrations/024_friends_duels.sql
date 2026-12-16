@@ -26,7 +26,10 @@ CREATE TABLE duels (
   starts_at bigint NOT NULL,
   ends_at bigint NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
+  cancelled_at bigint,
   CHECK (challenger_id <> opponent_id AND ends_at > starts_at)
 );
 CREATE INDEX duels_players ON duels (challenger_id, opponent_id, ends_at DESC);
 CREATE INDEX duels_xp_lookup ON learning_activities (user_id, created_at);
+CREATE INDEX friendships_requester ON friendships (requester_id, status);
+CREATE INDEX duels_opponent ON duels (opponent_id, ends_at DESC);

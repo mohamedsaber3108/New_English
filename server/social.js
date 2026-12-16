@@ -11,7 +11,8 @@ export const newCode = (pick = randomInt) => Array.from({length: 8}, () => ALPHA
 export const cleanCode = code => String(code || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
 export const shortName = name => {
   const p = String(name || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/).filter(Boolean);
-  return ((p[0] || 'Learner').slice(0, 16) + (p[1] ? ' ' + p[1][0].toUpperCase() + '.' : '')).trim();
+  const first = (p[0] || 'Learner').includes('@') ? 'Learner' : p[0]; // never show an email used as a name
+  return (first.slice(0, 16) + (p[1] && !p[1].includes('@') ? ' ' + p[1][0].toUpperCase() + '.' : '')).trim();
 };
 // Monday of the current Cairo week, matching the league's week (server/stage3/service.js).
 export function weekWindow(now = Date.now()) {
@@ -28,14 +29,14 @@ export function createSocial(repo) {
     const existing = await S.code(db, userId);
     if (existing) return existing;
     for (let i = 0; i < 6; i++) {
-      const code = await db.tx(q => S.setCode(q, userId, newCode()));
+      const code = await db.tx(q => S.insertCode(q, userId, newCode()));
       if (code) return code;
     }
     throw bad(503, 'Could not make a friend code. Try again.');
   }
   async function rotateCode(db, userId) {
     for (let i = 0; i < 6; i++) {
-      const code = await db.tx(q => S.setCode(q, userId, newCode()));
+      const code = await db.tx(q => S.rotateCode(q, userId, newCode()));
       if (code) return code;
     }
     throw bad(503, 'Could not make a friend code. Try again.');
@@ -63,6 +64,8 @@ export function createSocial(repo) {
         if (!accepted) throw bad(409, 'The request changed. Try again.');
         return {status: 'accepted', name: shortName(target.name)};
       }
+      // A decline is a no for a week; it does not become an open invitation to keep asking.
+      if (pair.respondedAt && Date.parse(pair.respondedAt) > Date.now() - 7 * DAY) throw bad(429, 'This learner declined recently. Try again later.');
       await S.reopenRequest(t, pair.id, userId, target.id);
       return {status: 'pending', name: shortName(target.name)};
     });
@@ -114,6 +117,21 @@ export function createSocial(repo) {
     };
   }
 
-  return {ensureCode, rotateCode, requestFriend, respond, challenge, status, duelView,
-    async removeFriend(db, userId, friendId) { if (typeof friendId !== 'string' || !friendId) throw bad(400, 'Choose a friend.'); const ok = await S.remove(db, userId, friendId); if (!ok) throw bad(404, 'That learner is not your friend.'); return {ok: true}; }};
+  async function removeFriend(db, userId, friendId, now = Date.now()) {
+    if (typeof friendId !== 'string' || !friendId) throw bad(400, 'Choose a friend.');
+    return db.tx(async t => {
+      const ok = await S.remove(t, userId, friendId);
+      if (!ok) throw bad(404, 'That learner is not your friend.');
+      await S.cancelDuels(t, userId, friendId, now);
+      return {ok: true};
+    });
+  }
+  async function cancelRequest(db, userId, requestId) {
+    const id = Number(requestId);
+    if (!Number.isInteger(id) || id <= 0) throw bad(400, 'Invalid request.');
+    if (!await S.cancelRequest(db, id, userId)) throw bad(404, 'That request is no longer waiting.');
+    return {ok: true};
+  }
+
+  return {ensureCode, rotateCode, requestFriend, respond, challenge, status, duelView, removeFriend, cancelRequest};
 }

@@ -243,10 +243,14 @@ export function customerRouter() {
   // C14: friends by code and seven-day duels. Names are shortened; no email or phone is exposed.
   router.get('/customer/social', requireUser, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
+    const rl = await authLimiter.consume(`social-read:${req.customer.id}`, 60, 60000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again in a minute.'});
     res.json(await social.status(await getDb(), req.customer.id));
   }));
   router.post('/customer/social/code', requireLearningAccess, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
+    const rl = await authLimiter.consume(`social-code:${req.customer.id}`, 5, 3600000);
+    if (!rl.allowed) return res.status(429).json({error: 'The code was changed recently. Try again later.'});
     res.json({code: await social.rotateCode(await getDb(), req.customer.id)});
   }));
   router.post('/customer/social/friends/request', requireLearningAccess, (req, res) => send(res, async () => {
@@ -254,9 +258,15 @@ export function customerRouter() {
     if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again later.'});
     res.json(await social.requestFriend(await getDb(), req.customer.id, req.body?.code));
   }));
-  router.post('/customer/social/friends/:id/accept', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.respond(await getDb(), req.customer.id, req.params.id, true))));
-  router.post('/customer/social/friends/:id/decline', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.respond(await getDb(), req.customer.id, req.params.id, false))));
-  router.delete('/customer/social/friends/:id', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.removeFriend(await getDb(), req.customer.id, req.params.id))));
+  const socialWrite = async (req, res, fn) => {
+    const rl = await authLimiter.consume(`social-write:${req.customer.id}`, 60, 3600000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many changes. Try again later.'});
+    const db = await getDb(); res.json(await fn(db));
+  };
+  router.post('/customer/social/friends/:id/accept', requireLearningAccess, (req, res) => send(res, async () => socialWrite(req, res, db => social.respond(db, req.customer.id, req.params.id, true))));
+  router.post('/customer/social/friends/:id/decline', requireLearningAccess, (req, res) => send(res, async () => socialWrite(req, res, db => social.respond(db, req.customer.id, req.params.id, false))));
+  router.delete('/customer/social/friends/:id', requireLearningAccess, (req, res) => send(res, async () => socialWrite(req, res, db => social.removeFriend(db, req.customer.id, req.params.id))));
+  router.delete('/customer/social/requests/:id', requireLearningAccess, (req, res) => send(res, async () => socialWrite(req, res, db => social.cancelRequest(db, req.customer.id, req.params.id))));
   router.post('/customer/social/duels', requireLearningAccess, (req, res) => send(res, async () => {
     const rl = await authLimiter.consume(`duel:${req.customer.id}`, 10, 3600000);
     if (!rl.allowed) return res.status(429).json({error: 'Too many duels started. Try again later.'});
@@ -334,6 +344,7 @@ export function customerRouter() {
       reviewTiming: await repo.learning.fsrsParams(db, u.id),
       friendCode: await repo.social.code(db, u.id),
       friends: (await repo.social.friends(db, u.id)).map(f => f.id),
+      friendRequests: {incoming: await repo.social.incoming(db, u.id), outgoing: await repo.social.outgoing(db, u.id)},
       duels: await repo.social.duelsFor(db, u.id, 50),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15

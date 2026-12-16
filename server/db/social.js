@@ -7,12 +7,19 @@ const toDuel = r => r && {id: r.id, challengerId: r.challenger_id, opponentId: r
 
 export const social = {
   async code(q, userId) { return (await q.query('SELECT code FROM friend_codes WHERE user_id = $1', [userId])).rows[0]?.code || null; },
-  // The code index is the last word on collisions. Replacing a code first frees the user's own row, so a clash can
-  // only be with another learner's code; the service then tries a fresh one.
-  async setCode(q, userId, code) {
-    await q.query('DELETE FROM friend_codes WHERE user_id = $1', [userId]);
-    const r = await q.query('INSERT INTO friend_codes (user_id, code) VALUES ($1,$2) ON CONFLICT (code) DO NOTHING RETURNING code', [userId, code]);
-    return r.rows[0]?.code || null;
+  // First code: concurrent tabs can both insert, so a conflict on the user row returns the code that won.
+  async insertCode(q, userId, code) {
+    const r = await q.query('INSERT INTO friend_codes (user_id, code) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING code', [userId, code]);
+    if (r.rows[0]) return r.rows[0].code;
+    return (await q.query('SELECT code FROM friend_codes WHERE user_id = $1', [userId])).rows[0]?.code || null;
+  },
+  // A deliberate rotation: the learner's row is locked, then the code changes only if the new one is free.
+  async rotateCode(q, userId, code) {
+    await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    const r = await q.query('UPDATE friend_codes SET code = $2, created_at = now() WHERE user_id = $1 AND NOT EXISTS (SELECT 1 FROM friend_codes WHERE code = $2) RETURNING code', [userId, code]);
+    if (r.rows[0]) return r.rows[0].code;
+    const ins = await q.query('INSERT INTO friend_codes (user_id, code) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM friend_codes WHERE code = $2) ON CONFLICT (user_id) DO NOTHING RETURNING code', [userId, code]);
+    return ins.rows[0]?.code || null;
   },
   async userByCode(q, code) { return (await q.query('SELECT u.id, u.name FROM friend_codes c JOIN users u ON u.id = c.user_id WHERE c.code = $1', [code])).rows[0] || null; },
   async userName(q, userId) { return (await q.query('SELECT name FROM users WHERE id = $1', [userId])).rows[0]?.name || null; },
@@ -49,16 +56,25 @@ export const social = {
     const r = await q.query("SELECT f.*, u.name FROM friendships f JOIN users u ON u.id = f.addressee_id WHERE f.requester_id = $1 AND f.status = 'pending' ORDER BY f.created_at LIMIT 100", [userId]);
     return r.rows.map(x => ({...toFriendship(x), name: x.name}));
   },
+  async cancelRequest(q, requestId, userId) {
+    const r = await q.query("DELETE FROM friendships WHERE id = $1 AND requester_id = $2 AND status = 'pending'", [requestId, userId]);
+    return r.rowCount > 0;
+  },
   async remove(q, userId, otherId) {
     const r = await q.query("DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2 OR requester_id = $2 AND addressee_id = $1) AND status = 'accepted'", [userId, otherId]);
     return r.rowCount > 0;
   },
+  // Unfriending also cancels active duels, so an ex-friend no longer sees the learner's live XP.
+  async cancelDuels(q, a, b, now) {
+    const r = await q.query('UPDATE duels SET cancelled_at = $3 WHERE ((challenger_id = $1 AND opponent_id = $2) OR (challenger_id = $2 AND opponent_id = $1)) AND ends_at > $3 AND cancelled_at IS NULL', [a, b, now]);
+    return r.rowCount;
+  },
   async duelById(q, id) {
-    const r = await q.query('SELECT * FROM duels WHERE id = $1', [id]);
+    const r = await q.query('SELECT * FROM duels WHERE id = $1 AND cancelled_at IS NULL', [id]);
     return toDuel(r.rows[0]);
   },
   async activeDuel(q, a, b, now) {
-    const r = await q.query('SELECT * FROM duels WHERE ((challenger_id = $1 AND opponent_id = $2) OR (challenger_id = $2 AND opponent_id = $1)) AND starts_at <= $3 AND ends_at > $3 ORDER BY starts_at DESC LIMIT 1', [a, b, now]);
+    const r = await q.query('SELECT * FROM duels WHERE ((challenger_id = $1 AND opponent_id = $2) OR (challenger_id = $2 AND opponent_id = $1)) AND starts_at <= $3 AND ends_at > $3 AND cancelled_at IS NULL ORDER BY starts_at DESC LIMIT 1', [a, b, now]);
     return toDuel(r.rows[0]);
   },
   async createDuel(q, d) {
@@ -66,7 +82,7 @@ export const social = {
     return d;
   },
   async duelsFor(q, userId, limit = 10) {
-    const r = await q.query('SELECT * FROM duels WHERE challenger_id = $1 OR opponent_id = $1 ORDER BY starts_at DESC LIMIT $2', [userId, Math.min(50, Math.max(1, limit))]);
+    const r = await q.query('SELECT * FROM duels WHERE (challenger_id = $1 OR opponent_id = $1) AND cancelled_at IS NULL ORDER BY starts_at DESC LIMIT $2', [userId, Math.min(50, Math.max(1, limit))]);
     return r.rows.map(toDuel);
   },
   async xpForDays(q, ids, startDay, endDay) {
