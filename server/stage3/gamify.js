@@ -99,8 +99,9 @@ const byXp = (a, b) => n(b.weekXp) - n(a.weekXp);
 // league has nothing above it and the bottom league has nothing below it. One rule feeds the screen and the weekly
 // move, so the colours a learner sees are exactly what happens.
 export function leagueZones(count, tier, config = {}) {
-  const c = {...DEFAULT_GAMIFY_CONFIG, ...config}, t = tier == null ? null : tierOf(tier), big = count > c.promote + c.demote; // no tier given: both zones
-  return rank => big && rank <= c.promote && (t === null || t < TOP_TIER) ? 'promote' : big && rank > count - c.demote && (t === null || t > 0) ? 'demote' : 'stay';
+  const c = {...DEFAULT_GAMIFY_CONFIG, ...config}, t = tier == null ? null : tierOf(tier); // no tier given: both zones
+  const up = Math.max(0, Math.trunc(Number(c.promote)) || 0), down = Math.max(0, Math.trunc(Number(c.demote)) || 0), big = count > up + down;
+  return rank => big && rank <= up && (t === null || t < TOP_TIER) ? 'promote' : big && rank > count - down && (t === null || t > 0) ? 'demote' : 'stay';
 }
 // rows: [{id, name, weekXp}] of ONE league -> sorted with rank and zone ('promote' | 'stay' | 'demote'). The zones
 // use the whole league; only the first `leagueSize` places (and the caller, marked me) are returned.

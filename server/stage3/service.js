@@ -482,26 +482,39 @@ export function createStage3(repo) {
     const start = new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
     return {start, resetsInDays: 7 - dow};
   }
-  const weekBefore = start => new Date(Date.parse(start + 'T12:00:00Z') - 7 * 86400000).toISOString().slice(0, 10);
+  const dayShift = (start, days) => new Date(Date.parse(start + 'T12:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+  // shortcut: a league is read up to LEAGUE_CAP learners. The table and the Monday move read the same rows through the
+  // same query, so they always agree; a league above the cap would need a count query and a per-learner rank.
+  const LEAGUE_CAP = 20000;
+  const leagueGroup = async (q, from, to, tier) => (await q.query(`SELECT u.id, u.name, sum(a.xp) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id LEFT JOIN league_tiers t ON t.user_id = u.id
+    WHERE u.status = 'active' AND a.day >= $1 AND a.day < $2 AND COALESCE(t.tier, 0) = $3 GROUP BY u.id, u.name HAVING sum(a.xp) > 0 ORDER BY sum(a.xp) DESC, u.id LIMIT ${LEAGUE_CAP}`, [from, to, tier])).rows;
   // D15: on the first league read of a new week the week that just ended is settled once. In each league the top
   // places go up and the bottom places go down (server/stage3/gamify.js leagueZones). The primary key on
   // league_settlements lets only one request do it, so a second server or a second tab cannot move anyone twice.
-  async function settleLeagueWeek(db, g, now = Date.now()) {
-    const week = leagueWeek(now), last = weekBefore(week.start);
-    if (settledWeek === week.start) return null;
-    if ((await db.query('SELECT 1 FROM league_settlements WHERE week_start = $1', [last])).rows.length) { settledWeek = week.start; return null; }
-    const done = await db.tx(async q => {
-      if (!(await q.query('INSERT INTO league_settlements (week_start) VALUES ($1) ON CONFLICT DO NOTHING RETURNING week_start', [last])).rows.length) return null;
-      const rows = (await q.query(`SELECT u.id, COALESCE(t.tier, 0) AS tier, sum(a.xp) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id LEFT JOIN league_tiers t ON t.user_id = u.id
-        WHERE u.status = 'active' AND a.day >= $1 AND a.day < $2 GROUP BY u.id, t.tier HAVING sum(a.xp) > 0 ORDER BY sum(a.xp) DESC, u.id`, [last, week.start])).rows;
-      const moves = settleLeague(rows.map(r => ({id: r.id, tier: num(r.tier), weekXp: num(r.week_xp)})), g);
-      for (const m of moves) await q.query(`INSERT INTO league_tiers (user_id, tier, changed_week, moved) VALUES ($1, $2, $3, $4)
-        ON CONFLICT (user_id) DO UPDATE SET tier = EXCLUDED.tier, changed_week = EXCLUDED.changed_week, moved = EXCLUDED.moved`, [m.id, m.to, week.start, m.to > m.from ? 1 : -1]);
-      await q.query('UPDATE league_settlements SET moved = $2 WHERE week_start = $1', [last, moves.length]);
-      return {week: last, moved: moves.length};
-    });
-    settledWeek = week.start; boardCache = new Map();
-    return done;
+  // Inside one server, requests that arrive together share one run (settling), so they do not each hold a connection.
+  let settling = null, settleFailedAt = 0;
+  function settleLeagueWeek(db, g, now = Date.now()) {
+    const week = leagueWeek(now);
+    if (settledWeek === week.start) return Promise.resolve(null);
+    if (settling && settling.week === week.start) return settling.promise;
+    const promise = (async () => {
+      const last = dayShift(week.start, -7);
+      if ((await db.query('SELECT 1 FROM league_settlements WHERE week_start = $1', [last])).rows.length) { settledWeek = week.start; return null; }
+      const done = await db.tx(async q => {
+        if (!(await q.query('INSERT INTO league_settlements (week_start) VALUES ($1) ON CONFLICT DO NOTHING RETURNING week_start', [last])).rows.length) return null;
+        const rows = [];
+        for (let tier = 0; tier < LEAGUES.length; tier++) for (const r of await leagueGroup(q, last, week.start, tier)) rows.push({id: r.id, tier, weekXp: num(r.week_xp)});
+        const moves = settleLeague(rows, g);
+        for (const m of moves) await q.query(`INSERT INTO league_tiers (user_id, tier, changed_week, moved) VALUES ($1, $2, $3, $4)
+          ON CONFLICT (user_id) DO UPDATE SET tier = EXCLUDED.tier, changed_week = EXCLUDED.changed_week, moved = EXCLUDED.moved`, [m.id, m.to, week.start, m.to > m.from ? 1 : -1]);
+        await q.query('UPDATE league_settlements SET moved = $2 WHERE week_start = $1', [last, moves.length]);
+        return {week: last, moved: moves.length};
+      });
+      settledWeek = week.start; boardCache = new Map();
+      return done;
+    })().finally(() => { if (settling && settling.week === week.start) settling = null; });
+    settling = {week: week.start, promise};
+    return promise;
   }
   async function leaderboard(q, ctl, meId = null) {
     const g = ctl.engines.gamification;
@@ -510,21 +523,24 @@ export function createStage3(repo) {
     // leagues; the table shows that league only. The rows are cached for 60 s per league (one aggregate per minute, not
     // per request); "me" is marked per caller.
     const week = leagueWeek();
-    try { await settleLeagueWeek(q, g); } catch { /* the table still shows; the next read tries again */ }
+    // A failed settlement is logged and tried again after a minute; the table still shows.
+    if (Date.now() - settleFailedAt > 60000) { try { await settleLeagueWeek(q, g); } catch (e) { settleFailedAt = Date.now(); console.error('league settlement failed:', e?.message || e); } }
     const mine = meId ? (await q.query('SELECT tier, changed_week::text AS changed, moved FROM league_tiers WHERE user_id = $1', [meId])).rows[0] : null;
     const tier = mine ? num(mine.tier) : 0, key = tier + ':' + week.start, hit = boardCache.get(key);
     let rows = hit && Date.now() - hit.at < 60000 ? hit.rows : null;
     if (!rows) {
-      rows = (await q.query(`SELECT u.id, u.name, sum(a.xp) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id LEFT JOIN league_tiers t ON t.user_id = u.id
-        WHERE u.status = 'active' AND a.day >= $1 AND COALESCE(t.tier, 0) = $2 GROUP BY u.id, u.name HAVING sum(a.xp) > 0 ORDER BY sum(a.xp) DESC, u.id LIMIT 5000`, [week.start, tier])).rows;
+      rows = await leagueGroup(q, week.start, dayShift(week.start, 7), tier);
       if (boardCache.size > 20) boardCache = new Map();
       boardCache.set(key, {at: Date.now(), rows});
     }
     // Names are free text: drop markup and control characters before showing them to other learners.
     const short = n => { const p = String(n || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/); return (p[0] || 'Learner').slice(0, 16) + (p[1] ? ' ' + p[1][0].toUpperCase() + '.' : ''); };
+    // The id other learners see is a one-way hash of the learner and the week, not a piece of the real id.
+    const alias = id => 'l' + createHash('sha256').update(week.start + ':' + id).digest('hex').slice(0, 10);
     const moved = mine && mine.changed === week.start ? (num(mine.moved) > 0 ? 'up' : 'down') : null;
-    return {enabled: true, weekStart: week.start, resetsInDays: week.resetsInDays, tier, tierName: LEAGUES[tier], topTier: tier === LEAGUES.length - 1, moved,
-      rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : 'l' + String(r.id).slice(0, 6), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g, tier)};
+    const moveAt = Math.max(0, Math.trunc(num(g.promote))) + Math.max(0, Math.trunc(num(g.demote))), big = rows.length > moveAt;
+    return {enabled: true, weekStart: week.start, resetsInDays: week.resetsInDays, tier, tierName: LEAGUES[tier], topTier: tier === LEAGUES.length - 1, moved, moveAt, movesUp: big && tier < LEAGUES.length - 1, movesDown: big && tier > 0,
+      rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : alias(r.id), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g, tier)};
   }
 
   // ---------------- admin insights
