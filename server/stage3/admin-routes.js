@@ -17,6 +17,7 @@ import {BUILTIN_SITUATIONS} from './situations.js';
 import {chat as aiChat, aiConfigured} from '../ai.js';
 import {cleanBrief, draftMessages, parseDraft, freeId} from './aidraft.js';
 import {TESTABLE} from './experiments.js';
+import {ACHIEVEMENT_CATALOG} from './gamify.js';
 import {createHash} from 'node:crypto';
 
 export const CONTROL_ROUTES = {
@@ -59,7 +60,7 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   router.get('/admin/control', requireAdmin('dashboard.read'), async (_req, res) => {
     try {
       const q = await db();
-      res.json({catalog: catalogView(), config: await stage3.control(q), history: await stage3.history(q), lastRun: noSample((await stage3.runs(q, 1))[0] || null)});
+      res.json({catalog: catalogView(), achievements: ACHIEVEMENT_CATALOG, config: await stage3.control(q), history: await stage3.history(q), lastRun: noSample((await stage3.runs(q, 1))[0] || null)});
     } catch (e) { fail(res, e); }
   });
   router.put('/admin/control/engines', requireAdmin('engines.write'), async (req, res) => {

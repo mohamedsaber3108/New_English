@@ -12,7 +12,7 @@ import {blankScene} from './sceneEditorModel.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
-const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['history', 'History', History]];
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['history', 'History', History]];
 
 export function ControlScreen({perms, onAuthLost}) {
   const [section, setSection] = useState('engines');
@@ -29,6 +29,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
         : section === 'experiments' ? <Experiments can={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'achievements' ? <AchievementsAdmin can={canEngines} onAuthLost={onAuthLost}/>
         : <HistoryView can={canEngines} onAuthLost={onAuthLost}/>}
     </div>
   </div>;
@@ -271,6 +272,38 @@ function Experiments({can, onAuthLost}) {
       <label className="cc-field wide"><span>Note (optional)</span><input maxLength={250} value={f.note} onChange={e => setF({...f, note: e.target.value})}/></label>
       <button className="ad-btn" disabled={act.busy || f.name.trim().length < 3}><Plus size={15}/> Save draft</button>
     </form>}
+  </div>;
+}
+
+// ---------------------------------------------------------------- achievements (D16)
+function AchievementsAdmin({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control', onAuthLost), act = useAction(onAuthLost);
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    if (!d) return;
+    const saved = d.config.engines.gamification.achievementEdits || {};
+    setRows(Object.fromEntries(d.achievements.map(a => [a.id, {title: saved[a.id]?.title ?? a.title, target: saved[a.id]?.target ?? a.target}])));
+  }, [d]);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d || !rows) return <LoadingState/>;
+  const hidden = new Set(d.config.engines.gamification.hiddenAchievements || []);
+  const edits = Object.fromEntries(d.achievements.flatMap(a => { const r = rows[a.id], e = {}; if (r.title.trim() && r.title.trim() !== a.title) e.title = r.title.trim(); if (!a.fixed && Number(r.target) !== a.target) e.target = Number(r.target); return Object.keys(e).length ? [[a.id, e]] : []; }));
+  const saved = d.config.engines.gamification.achievementEdits || {};
+  const changed = JSON.stringify(edits) !== JSON.stringify(saved);
+  const bad = d.achievements.some(a => !a.fixed && (!Number.isInteger(Number(rows[a.id].target)) || Number(rows[a.id].target) < a.min || Number(rows[a.id].target) > a.max)) || d.achievements.some(a => { const t = rows[a.id].title.trim(); return t.length < 2 || t.length > 40; });
+  const set = (id, patch) => setRows(r => ({...r, [id]: {...r[id], ...patch}}));
+  const save = async () => { if (await act.run(() => adminApi('control/engines', {method: 'PUT', body: {engines: {gamification: {achievementEdits: edits}}}, reasonHint: 'Why are you changing achievement titles or targets?'}), 'Saved. Learners see the new titles and targets within seconds. Anyone who already earned an achievement keeps it only if they still reach the new target.')) load(); };
+  return <div className="x-card"><h3><Award size={18}/> Achievements</h3>
+    <p className="cc-muted">Change a title or the number an achievement asks for. The text is built from the number, so it always matches. Achievements are worked out from each learner's records every time, so a changed target applies to everyone at once. To hide one, use Engines › Gamification.</p>
+    <Msg act={act}/>
+    <table className="cc-table"><thead><tr><th scope="col">Achievement</th><th scope="col">Title</th><th scope="col">Target</th><th scope="col">Shown to learners as</th><th scope="col"><span className="s3-sr">Reset</span></th></tr></thead>
+      <tbody>{d.achievements.map(a => { const r = rows[a.id], n = Number(r.target), shown = a.desc.replace('{n}', Number.isFinite(n) ? n.toLocaleString('en-US') : '?'); return <tr key={a.id}>
+        <th scope="row"><code>{a.id}</code>{hidden.has(a.id) && <small> (hidden)</small>}</th>
+        <td><input aria-label={`Title for ${a.id}`} value={r.title} maxLength={40} disabled={!can} onChange={e => set(a.id, {title: e.target.value})}/></td>
+        <td>{a.fixed ? <span className="cc-muted">fixed ({a.target})</span> : <input aria-label={`Target for ${a.id}`} type="number" min={a.min} max={a.max} step={1} value={r.target} disabled={!can} onChange={e => set(a.id, {target: e.target.value})}/>}</td>
+        <td>{shown}{!a.fixed && <small className="cc-muted"> ({a.min} to {a.max.toLocaleString('en-US')})</small>}</td>
+        <td>{can && <button type="button" className="ad-btn ghost" aria-label={`Reset ${a.id}`} disabled={r.title === a.title && Number(r.target) === a.target} onClick={() => set(a.id, {title: a.title, target: a.target})}><RotateCcw size={13}/></button>}</td></tr>; })}</tbody></table>
+    {can && <div className="ad-row"><button type="button" className="ad-btn" disabled={act.busy || !changed || bad} onClick={save}><Save size={14}/> Save changes</button>{bad && <span className="cc-muted" role="alert">A title needs 2 to 40 characters and a target must be a whole number inside its range.</span>}</div>}
   </div>;
 }
 

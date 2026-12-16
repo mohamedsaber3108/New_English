@@ -6,7 +6,7 @@
 // so a typo in the console can never break the learner app. Unknown keys are dropped.
 import {DEFAULT_PRONUNCIATION_CONFIG} from './pronounce.js';
 import {DEFAULT_ROLEPLAY_CONFIG} from './roleplay.js';
-import {DEFAULT_GAMIFY_CONFIG} from './gamify.js';
+import {DEFAULT_GAMIFY_CONFIG, cleanAchievementEdits} from './gamify.js';
 import {DEFAULT_CHALLENGE_CONFIG} from './challenges.js';
 
 export const CONTROL_KEY = 'control_center';
@@ -60,6 +60,7 @@ export const ENGINE_CATALOG = [
       leaderboard: bool(true, 'Public weekly leaderboard', 'Shows first names and initials only.'),
       achievementsOn: bool(true, 'Achievements'),
       hiddenAchievements: {type: 'list', max: 30, default: [], label: 'Hidden achievements (ids)', help: 'Hide any achievement from learners, for example streak-30. Learners keep what they unlocked; it is just not shown.'},
+      achievementEdits: {type: 'achievements', default: {}, label: 'Achievement titles and targets', help: 'Change the title or the number of an achievement. Edited in Control Center > Achievements.'},
       confetti: bool(true, 'Celebrations'),
     }},
   {id: 'challenges', name: 'Daily challenge engine', icon: 'Target', color: 'coral', public: true,
@@ -98,7 +99,7 @@ export const ENGINE_CATALOG = [
 ];
 
 export const engineById = id => ENGINE_CATALOG.find(e => e.id === id);
-export const defaultControl = () => ({version: 0, engines: Object.fromEntries(ENGINE_CATALOG.map(e => [e.id, Object.fromEntries(Object.entries(e.params).map(([k, p]) => [k, p.default]))]))});
+export const defaultControl = () => ({version: 0, engines: Object.fromEntries(ENGINE_CATALOG.map(e => [e.id, Object.fromEntries(Object.entries(e.params).map(([k, p]) => [k, JSON.parse(JSON.stringify(p.default))]))]))});
 
 function coerce(p, v, path) {
   switch (p.type) {
@@ -107,6 +108,7 @@ function coerce(p, v, path) {
     case 'enum': if (!p.options.includes(v)) throw Error(`${path} must be one of ${p.options.join(', ')}.`); return v;
     case 'multi': if (!Array.isArray(v) || v.some(x => !p.options.includes(x))) throw Error(`${path} must be a list of ${p.options.join(', ')}.`); return [...new Set(v)];
     case 'list': if (!Array.isArray(v) || v.length > p.max || v.some(x => typeof x !== 'string' || x.length > 60)) throw Error(`${path} must be a list of up to ${p.max} short names.`); return [...new Set(v)];
+    case 'achievements': return cleanAchievementEdits(v, path);
     case 'text': { const s = String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim(); if (s.length > p.max) throw Error(`${path} must be at most ${p.max} characters.`); return s; }
     default: throw Error(`${path}: unknown type.`);
   }
