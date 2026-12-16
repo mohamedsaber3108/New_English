@@ -803,3 +803,4 @@ export const wallet = {
 
 // C14: friends and duels live in their own module, re-exported here so callers keep one repo import.
 export {social} from './social.js';
+export {teacher} from './teacher.js';
