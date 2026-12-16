@@ -22,7 +22,7 @@ export default function PitchOverlay({text, capture}) {
     </svg>
     <div className="pitch-legend"><span><i className="model"/> Model melody</span>{learner && <span><i className="learner"/> Your pitch</span>}</div>
     {learner
-      ? <div className="pitch-feedback"><b>{comparison ? `Intonation match: ${comparison.match}%` : 'Pitch captured'}</b><p>{pitchFeedback(comparison)}</p>{comparison && <small className="s3-muted">Rising and falling in the same places: {comparison.direction}% · Voice range: {comparison.rangeSemitones} semitones</small>}</div>
-      : <p className="s3-muted pitch-hint">Press “Play, then record” and shadow the sentence. Your pitch line appears here. The model is a guide, not a recording of a teacher.</p>}
+      ? <div className="pitch-feedback" role="status" aria-live="polite"><b>{comparison ? `Intonation match: ${comparison.match}%` : 'Pitch captured'}</b><p>{pitchFeedback(comparison)}</p>{comparison && <small className="s3-muted">Rising and falling in the same places: {comparison.direction}% · Pitch range (middle 80%): {comparison.rangeSemitones} semitones</small>}</div>
+      : <p className="s3-muted pitch-hint" role="status">{capture ? (capture.unavailable ? 'Pitch needs microphone access. Allow it in your browser and try again.' : pitchFeedback(null)) : 'Press “Play, then record” and shadow the sentence. Your pitch line appears here. The model is a guide, not a recording of a teacher.'}</p>}
   </section>;
 }

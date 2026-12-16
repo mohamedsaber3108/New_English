@@ -26,14 +26,15 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
   const [custom, setCustom] = useState(''), [speaking, setSpeaking] = useState(-1), [recording, setRecording] = useState(false), [interim, setInterim] = useState('');
   const [levels, setLevels] = useState(Array(24).fill(.2)), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [typed, setTyped] = useState(''), [history, setHistory] = useState([]), [error, setError] = useState('');
   const stopRec = useRef(null), stopMeter = useRef(null), pitchStop = useRef(null), startedAt = useRef(0);
+  const mounted = useRef(true), sessionId = useRef(0), starting = useRef(false);
   // Upgrades 12 and 13: the learner's weak sounds (signed in) and sentences that practise them.
   const [weak, setWeak] = useState(null), [soundsTick, setSoundsTick] = useState(0);
   const [pitch, setPitch] = useState(null);
   useEffect(() => { let live = true; platform.mySounds?.().then(d => { if (live) setWeak(d); }).catch(() => {}); return () => { live = false; }; }, [soundsTick]);
   const forYou = focusSentences((weak?.sounds || []).map(s => s.id));
   const words = target.split(/\s+/);
-  useEffect(() => () => { stopRec.current?.(); stopMeter.current?.(); pitchStop.current?.stop(); globalThis.speechSynthesis?.cancel(); }, []);
-  useEffect(() => { setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; }, [target, mode]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; sessionId.current++; stopRec.current?.(); stopMeter.current?.(); pitchStop.current?.stop(); globalThis.speechSynthesis?.cancel(); }; }, []);
+  useEffect(() => { sessionId.current++; setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; }, [target, mode]);
   if (config.enabled === false) return <div className="page"><div className="s3-card s3-off"><AudioLines size={34}/><h2>The Voice Studio is resting</h2><p>The team has switched it off for a moment. Situations and the rest of your space are still open.</p></div></div>;
 
   // map a character index from the speech engine to the word being spoken (for the karaoke highlight)
@@ -58,18 +59,36 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
     setBusy(false);
   };
 
-  const finishPitch = async () => { const cap = pitchStop.current; pitchStop.current = null; if (cap) setPitch(await cap.stop()); };
+  const finishPitch = async session => {
+    const cap = pitchStop.current; pitchStop.current = null;
+    if (!cap) return;
+    const p = await cap.stop();
+    if (mounted.current && (session === undefined || session === sessionId.current)) setPitch(p);
+  };
   const record = async () => {
-    if (recording) { stopRec.current?.(); finishPitch(); return; }
+    if (recording) { stopRec.current?.(); finishPitch(sessionId.current); return; }
+    if (starting.current) return; // a start is already awaiting microphone permission or setup
     setError(''); setResult(null); setInterim('');
     if (!support.stt) { setError('Speech recognition needs Chrome or Edge with microphone access on HTTPS. You can still use "Listen & type".'); return; }
-    startedAt.current = Date.now();
-    stopMeter.current = await micMeter(setLevels);
-    // C11: shadowing also records the pitch contour locally, for the overlay. It is never uploaded.
-    if (mode === 'shadow') { setPitch(null); pitchStop.current = await capturePitch(); }
-    const stop = recognise({accent, onInterim: setInterim, onFinal: (text, conf) => { if (text) score(text, conf); else setError('We did not catch that. Check the microphone and try again.'); }, onEnd: () => { setRecording(false); stopMeter.current?.(); setLevels(Array(24).fill(.2)); finishPitch(); }});
-    if (!stop) { stopMeter.current?.(); setError('The microphone could not start. Allow microphone access and try again.'); return; }
-    stopRec.current = stop; setRecording(true);
+    starting.current = true;
+    const session = sessionId.current;
+    try {
+      startedAt.current = Date.now();
+      const meter = await micMeter(setLevels);
+      if (!mounted.current || session !== sessionId.current) { meter?.(); return; }
+      stopMeter.current = meter;
+      // C11: shadowing also records the pitch contour locally, for the overlay. It is never uploaded.
+      if (mode === 'shadow') {
+        setPitch(null);
+        const cap = await capturePitch();
+        if (!mounted.current || session !== sessionId.current) { cap?.stop(); return; }
+        pitchStop.current = cap;
+        if (!cap) setPitch({unavailable: true});
+      }
+      const stop = recognise({accent, onInterim: setInterim, onFinal: (text, conf) => { if (text) score(text, conf); else setError('We did not catch that. Check the microphone and try again.'); }, onEnd: () => { setRecording(false); stopMeter.current?.(); setLevels(Array(24).fill(.2)); finishPitch(session); }});
+      if (!stop) { stopMeter.current?.(); finishPitch(session); setError('The microphone could not start. Allow microphone access and try again.'); return; }
+      stopRec.current = stop; setRecording(true);
+    } finally { starting.current = false; }
   };
   const shadow = () => play(rate, () => record());
   const checkTyped = () => { if (typed.trim()) { startedAt.current = Date.now(); score(typed); } };

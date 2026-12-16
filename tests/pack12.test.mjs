@@ -16,6 +16,10 @@ for (const hz of [110, 150, 220, 330, 440]) {
   ok(got !== null && Math.abs(got - hz) < 1, `${hz} Hz is detected as ${got?.toFixed(2)} Hz`);
 }
 ok(detectPitch(new Float32Array(1024), 11025) === null && detectPitch(tone(220, 1024, 11025, 0.001), 11025) === null, 'silence and a very quiet frame have no pitch');
+ok(detectPitch(new Float32Array(1024).fill(0.5), 11025) === null, 'a constant DC signal is not mistaken for a high pitch');
+let walk = 0, lowSeed = 99; const low = Float32Array.from({length: 1024}, () => { lowSeed = (lowSeed * 1103515245 + 12345) & 0x7fffffff; walk = walk * 0.98 + ((lowSeed / 0x7fffffff) * 0.04 - 0.02); return walk; });
+const lowHz = detectPitch(low, 11025);
+ok(lowHz === null || lowHz < 480, 'a low, noisy signal does not create a spurious 500 Hz pitch');
 let seed = 12345; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; };
 const noise = Float32Array.from({length: 1024}, () => rnd() * 0.5);
 ok(detectPitch(noise, 11025) === null, 'a non-voiced signal is not called a pitch');
@@ -30,15 +34,21 @@ ok(rise[0] < rise.at(-1) && rise[0] < 0 && rise.at(-1) > 0, 'a rising voice is s
 ok(resample([1, 3], 5).join() === '1,1.5,2,2.5,3' && resample([], 4).length === 0, 'contours can be resampled to the chart width');
 const statement = modelContour('I would like a glass of water.');
 const question = modelContour('Could you help me?');
+const whQuestion = modelContour('What time does the shop open?');
 const comma = modelContour('First, we listen,');
 ok(statement.at(-1) < statement[0] && statement.at(-1) < -1, 'a statement falls at the end');
-ok(question.at(-1) > question[0] && question.at(-1) > 2, 'a question rises at the end');
+ok(question.at(-1) > question[0] && question.at(-1) > 2, 'a yes/no question rises at the end');
+ok(whQuestion.at(-1) < whQuestion[0] && whQuestion.at(-1) < -1, 'a wh-question falls at the end instead of teaching a rise');
 ok(comma.at(-1) > comma[0], 'a sentence ending in a comma rises a little');
 const same = compareContours(question, question);
 const inverted = compareContours(question, question.map(v => -v));
+const realistic = compareContours(question, question.map((v, i) => v + 0.2 * Math.sin(i / 3)));
 ok(same.match === 100 && same.direction === 100 && inverted.match < 50, `the same contour scores 100; an inverted melody scores low (${inverted.match})`);
+ok(realistic.direction > 0 && realistic.match >= 70, `a realistic learner contour gets a real direction score (${realistic.direction}%) and a fair match (${realistic.match})`);
+const withPause = pitchContour([{at: 0, hz: 200}, {at: 33, hz: 200}, {at: 66, hz: 200}, {at: 99, hz: 200}, {at: 500, hz: 200}, {at: 533, hz: 200}, {at: 566, hz: 200}, {at: 599, hz: 200}]);
+ok(withPause && withPause.length === 64 && withPause[0] === 0 && withPause.at(-1) === 0, 'pauses keep their place in the time-aligned contour');
 ok(compareContours(question, [1, 2]) === null && compareContours(question, [1, 2, 3]) === null, 'mismatched or short contours are refused');
-ok(pitchFeedback(null).includes('could not hear') && pitchFeedback({match: 80}).includes('closely') && pitchFeedback({match: 30}).includes('Copy'), 'feedback matches the result, including silence');
+ok(pitchFeedback(null).includes('could not hear') && pitchFeedback({match: 80}).includes('closely') && pitchFeedback({match: 30}).includes('Copy') && pitchFeedback({match: 30}).includes('wh-question'), 'feedback matches the result, including silence and wh-questions');
 
 console.log('-- privacy and wiring');
 const src = await readFile(new URL('../client/src/stage3/pitch.js', import.meta.url), 'utf8');
@@ -46,8 +56,8 @@ const voice = await readFile(new URL('../client/src/stage3/VoiceStudio.jsx', imp
 const overlay = await readFile(new URL('../client/src/stage3/PitchOverlay.jsx', import.meta.url), 'utf8');
 ok(!/fetch\(|XMLHttpRequest|sendBeacon|MediaRecorder/.test(src), 'the pitch module never uploads audio or opens a network request');
 ok(/capturePitch\(\)/.test(voice) && /mode === 'shadow'/.test(voice) && /<PitchOverlay/.test(voice), 'Voice Studio captures pitch only in shadowing mode and renders the overlay');
-ok(/pitchStop\.current\?\.stop\(\)/.test(voice) && /pitchStop\.current\?\.stop\(\); globalThis\.speechSynthesis/.test(voice), 'the microphone pitch stream is stopped on cleanup');
-ok(/aria-label=\{learner/.test(overlay) && /pitch-model/.test(overlay) && /pitch-learner/.test(overlay), 'the overlay is an accessible SVG with model and learner lines');
+ok(/pitchStop\.current\?\.stop\(\)/.test(voice) && /starting\.current/.test(voice) && /mounted\.current/.test(voice) && /cap\?\.stop\(\)/.test(voice) && /finishPitch\(session\)/.test(voice), 'the pitch stream is stopped on cleanup, a failed start, a late start and a stale session');
+ok(/aria-label=\{learner/.test(overlay) && /pitch-model/.test(overlay) && /pitch-learner/.test(overlay) && /role=\"status\"/.test(overlay) && /Pitch range/.test(overlay), 'the overlay is an accessible SVG with model and learner lines and a live result');
 ok((await capturePitch()) === null, 'outside a browser there is no microphone to capture');
 
 if (failures) { console.error(`\nPack 12 tests FAILED (${failures}).`); process.exit(1); }

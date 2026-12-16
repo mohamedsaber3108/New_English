@@ -5,7 +5,7 @@
 .pitch-grid{stroke:var(--border);stroke-width:1;stroke-dasharray:3 5}
 .pitch-axis{stroke:var(--border);stroke-width:1.5}
 .pitch-label{fill:var(--muted);font-size:11px}
-.pitch-model{stroke:var(--mint);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.pitch-model{stroke:var(--mint);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:8 6}
 .pitch-learner{stroke:var(--coral);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .pitch-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;margin-top:4px}
 .pitch-legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
