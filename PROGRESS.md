@@ -70,6 +70,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B20 | Pack 14: teacher mode | ✅ | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) |
 | B21 | Pack 15: A/B tests on engine settings | ✅ | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) |
 | B22 | Pack 16: visual scene editor | ✅ | [#131](https://github.com/mohamedsaber3108/New_English/pull/131) |
+| B23 | Browser test for the screens of packs 13 to 16 (friends and duels, classes for teacher and learner, experiments, scene editor) | ✅ | `tests/e2e/pack-ui.e2e.mjs`, runs in CI with the other browser tests. It found one wrong message (a hidden draft said "live"), fixed |
 
 ## C. New features (owner list of 20)
 
