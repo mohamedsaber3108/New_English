@@ -51,12 +51,14 @@ export function cleanAchievementEdits(value, path = 'achievementEdits') {
     if (!e || typeof e !== 'object' || Array.isArray(e)) throw Error(`${path}.${id} must be {title, target}.`);
     const edit = {};
     if (e.title !== undefined) {
-      const t = String(e.title).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (typeof e.title !== 'string') throw Error(`${path}.${id}.title must be text.`);
+      const t = e.title.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
       if (t.length < 2 || t.length > ACHIEVEMENT_EDIT_MAX_TITLE) throw Error(`${path}.${id}.title must be 2 to ${ACHIEVEMENT_EDIT_MAX_TITLE} characters.`);
       if (t !== a.title) edit.title = t;
     }
     if (e.target !== undefined) {
-      const x = Number(e.target);
+      if (typeof e.target !== 'number') throw Error(`${path}.${id}.target must be a number.`);
+      const x = e.target;
       if (a.fixed) { if (x !== a.target) throw Error(`${path}.${id}: this achievement has no number to change.`); }
       else {
         if (!Number.isInteger(x) || x < a.min || x > a.max) throw Error(`${path}.${id}.target must be a whole number from ${a.min} to ${a.max}.`);
