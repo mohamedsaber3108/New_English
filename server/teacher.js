@@ -26,7 +26,7 @@ export function cleanAssignment(body = {}, now = Date.now()) {
   if (kind !== 'custom' && kind !== 'review' && kind !== 'writing' && !ref) throw bad(400, `A ${kind} assignment needs a ref.`);
   let dueAt = null;
   if (body.dueAt != null && body.dueAt !== '') {
-    dueAt = Number(body.dueAt);
+    dueAt = Math.trunc(Number(body.dueAt));
     if (!Number.isFinite(dueAt) || dueAt < now - DAY || dueAt > now + 365 * DAY) throw bad(400, 'dueAt must be a date within the next year.');
   }
   return {title, kind, ref, note: clean(body.note, LIMITS.note), dueAt};
@@ -42,7 +42,7 @@ export function createTeacher(repo) {
     const joined = await T.classesFor(db, user.id);
     const out = {enabled: true, teacher, joined: []};
     for (const c of joined) {
-      const assignments = await T.assignmentsOf(db, c.id, 30);
+      const assignments = await T.assignmentsOf(db, c.id, LIMITS.assignments);
       const done = await T.completedFor(db, user.id, assignments.map(a => a.id));
       out.joined.push({id: c.id, name: c.name, teacher: shortName(c.teacherName), assignments: assignments.map(a => ({id: a.id, title: a.title, kind: a.kind, ref: a.ref, note: a.note, dueAt: a.dueAt, done: done.has(a.id)}))});
     }
@@ -89,8 +89,12 @@ export function createTeacher(repo) {
     const cls = await T.classByCode(db, code);
     if (!cls) throw bad(404, 'No class has that code.');
     if (cls.teacherId === user.id) throw bad(400, 'This is your own class.');
+    // A class whose teacher is no longer on the teacher list cannot take new members.
+    const owner = await repo.users.byId(db, cls.teacherId);
+    if (!isTeacher(owner)) throw bad(404, 'No class has that code.');
     return db.tx(async q => {
-      await q.query('SELECT 1 FROM classes WHERE id = $1 FOR UPDATE', [cls.id]); // serializes the member cap for this class
+      // serializes the member cap for this class; a class deleted since the lookup is a plain 404
+      if (!(await q.query('SELECT 1 FROM classes WHERE id = $1 FOR UPDATE', [cls.id])).rows.length) throw bad(404, 'No class has that code.');
       if (await T.isMember(q, cls.id, user.id)) return {id: cls.id, name: cls.name, already: true};
       if (await T.memberCount(q, cls.id) >= LIMITS.members) throw bad(409, 'This class is full.');
       await T.join(q, cls.id, user.id);

@@ -61,7 +61,7 @@ export default function Classes({preview}) {
         <button className="btn primary" disabled={busy === 'join' || code.length !== 8}>Join</button></form>
       {data.joined.map(c => <section className="panel" key={c.id} aria-label={`Class ${c.name}`}>
         <div className="class-head"><div><h3>{c.name}</h3><small>Teacher: {c.teacher}</small></div><button className="btn ghost" disabled={!!busy} onClick={() => { if (confirm(`Leave ${c.name}?`)) act('leave' + c.id, () => customerApi(`classes/${c.id}/leave`, 'POST', {})); }}>Leave</button></div>
-        {c.assignments.length === 0 ? <p className="s3-muted">No assignments yet.</p> : c.assignments.map(a => <div className="class-row" key={a.id}><span><b>{a.title}</b><small>{KINDS.find(k => k[0] === a.kind)?.[1]}{a.dueAt ? ` · due ${due(a.dueAt)}` : ''}</small>{a.note && <small>{a.note}</small>}</span>
+        {c.assignments.length === 0 ? <p className="s3-muted">No assignments yet.</p> : c.assignments.map(a => <div className="class-row" key={a.id}><span><b>{a.title}</b><small>{KINDS.find(k => k[0] === a.kind)?.[1]}{a.ref ? `: ${a.ref}` : ''}{a.dueAt ? ` · due ${due(a.dueAt)}` : ''}</small>{a.note && <small>{a.note}</small>}</span>
           <span className="friends-actions">{LINKS[a.kind] && <a className="btn ghost" href={LINKS[a.kind]}>Open</a>}{a.done ? <span className="class-done" role="status">Done ✓</span> : <button className="btn" disabled={!!busy} aria-label={`Mark ${a.title} done`} onClick={() => act('done' + a.id, () => customerApi(`classes/${c.id}/assignments/${a.id}/complete`, 'POST', {}))}>Mark done</button>}</span></div>)}
       </section>)}
       {data.teacher && <>

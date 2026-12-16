@@ -372,7 +372,8 @@ export function customerRouter() {
       friends: (await repo.social.friends(db, u.id)).map(f => f.id),
       friendRequests: {incoming: (await repo.social.incoming(db, u.id)).map(r => ({...r, name: shortName(r.name)})), outgoing: (await repo.social.outgoing(db, u.id)).map(r => ({...r, name: shortName(r.name)}))},
       duels: await repo.social.duelsFor(db, u.id, 50),
-      classesJoined: await repo.teacher.classesFor(db, u.id),
+      classesJoined: (await repo.teacher.classesFor(db, u.id)).map(c => ({...c, teacherName: shortName(c.teacherName)})),
+      assignmentCompletions: await repo.teacher.completionsOf(db, u.id),
       classesTaught: (await repo.teacher.classesOf(db, u.id)).map(c => ({id: c.id, name: c.name, members: c.members})),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15

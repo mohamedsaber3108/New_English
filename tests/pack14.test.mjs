@@ -23,6 +23,9 @@ try {
   console.log('-- flag and teacher list');
   delete process.env.TEACHER_MODE; process.env.TEACHER_EMAILS = 't-one@example.com, T-TWO@example.com';
   ok(!teacherModeOn() && !isTeacher(U('t-one')) && (await teacher.status(db, U('t-one'))).enabled === false && await code(() => teacher.createClass(db, U('t-one'), {name: 'Hidden class'}), 404), 'with TEACHER_MODE off nothing works and the page says so');
+  const gone = {};
+  for (const [name, fn] of Object.entries({join: () => teacher.join(db, U('l-a'), 'ABCD2345'), leave: () => teacher.leave(db, U('l-a'), 'x'), complete: () => teacher.complete(db, U('l-a'), 'x', 'y'), classView: () => teacher.classView(db, U('t-one'), 'x'), addAssignment: () => teacher.addAssignment(db, U('t-one'), 'x', {title: 'Hello', kind: 'custom'}), rotateCode: () => teacher.rotateCode(db, U('t-one'), 'x')})) gone[name] = await code(fn, 404);
+  ok(Object.values(gone).every(Boolean), 'with TEACHER_MODE off every action answers 404, not only status and create');
   process.env.TEACHER_MODE = 'on';
   ok(isTeacher(U('t-one')) && isTeacher(U('t-two')) && !isTeacher(U('l-a')) && !isTeacher({...U('t-one'), emailVerified: false}), 'only verified emails in TEACHER_EMAILS are teachers (case-insensitive)');
   ok(await code(() => teacher.createClass(db, U('l-a'), {name: 'My class'}), 403), 'a learner cannot make a class');
@@ -42,6 +45,7 @@ try {
   console.log('-- assignments');
   ok(await code(() => teacher.addAssignment(db, U('l-a'), cls.id, {title: 'Do this', kind: 'custom'}), 403) && await code(() => teacher.addAssignment(db, U('t-two'), cls.id, {title: 'Do this', kind: 'custom'}), 404), 'a learner or another teacher cannot add assignments');
   ok(await code(() => teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Bad kind', kind: 'virus'}), 400) && await code(() => teacher.addAssignment(db, U('t-one'), cls.id, {title: 'No ref', kind: 'scene'}), 400) && await code(() => teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Odd ref', kind: 'scene', ref: '../x'}), 400) && await code(() => teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Far', kind: 'custom', dueAt: NOW + 900 * DAY}), 400), 'kind, ref and due date are checked');
+  ok(cleanAssignment({title: 'Half a day', kind: 'custom', dueAt: NOW + DAY + 0.5}).dueAt === Math.trunc(NOW + DAY + 0.5), 'a fractional due date is made a whole number instead of failing in the database');
   ok(cleanAssignment({title: ' Café <i>order</i> ', kind: 'scene', ref: 'cafe-order', note: 'Try it twice'}).title === 'Café order', 'titles lose markup');
   const a1 = await teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Order at the cafe', kind: 'scene', ref: 'cafe-order', dueAt: NOW + 3 * DAY});
   const a2 = await teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Read the story', kind: 'custom'});
@@ -64,11 +68,19 @@ try {
   const rotated = await teacher.rotateCode(db, U('t-one'), cls.id);
   ok(rotated.code !== cls.code && await code(() => teacher.join(db, U('t-two'), cls.code), 404), 'a new class code replaces the old one');
 
+  const many = [];
+  for (let i = 0; i < LIMITS.assignments - 2; i++) many.push(await teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Filler ' + i, kind: 'custom'}));
+  ok((await teacher.status(db, U('l-a'))).joined[0].assignments.length === LIMITS.assignments && await code(() => teacher.addAssignment(db, U('t-one'), cls.id, {title: 'Too many', kind: 'custom'}), 409), `a member sees all ${LIMITS.assignments} assignments, and the 51st is refused`);
+  for (const a of many) await teacher.removeAssignment(db, U('t-one'), a.id);
+
   console.log('-- leaving, removing, deleting');
   ok(await code(() => teacher.removeMember(db, U('t-two'), cls.id, 'l-b'), 404) && (await teacher.removeMember(db, U('t-one'), cls.id, 'l-b')).ok, 'only the class teacher removes a member');
   ok((await teacher.leave(db, U('l-a'), cls.id)).ok && await code(() => teacher.leave(db, U('l-a'), cls.id), 404), 'a member can leave');
   ok(await code(() => teacher.removeAssignment(db, U('t-two'), a2.id), 404) && (await teacher.removeAssignment(db, U('t-one'), a2.id)).ok, 'only the owner removes an assignment');
   await teacher.join(db, U('l-a'), rotated.code);
+  process.env.TEACHER_EMAILS = 't-two@example.com';
+  ok(await code(() => teacher.join(db, U('l-b'), rotated.code), 404), 'a class whose teacher left the teacher list cannot take new members');
+  process.env.TEACHER_EMAILS = 't-one@example.com, T-TWO@example.com';
   ok(await code(() => teacher.deleteClass(db, U('t-two'), cls.id), 404) && (await teacher.deleteClass(db, U('t-one'), cls.id)).ok, 'only the owner deletes a class');
   ok((await db.query('SELECT count(*) AS n FROM assignments WHERE class_id = $1', [cls.id])).rows[0].n == 0 && (await db.query('SELECT count(*) AS n FROM class_members WHERE class_id = $1', [cls.id])).rows[0].n == 0, 'deleting a class removes its assignments and members');
 

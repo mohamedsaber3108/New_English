@@ -36,6 +36,10 @@ export const teacher = {
     const r = await q.query('SELECT c.id, c.name, u.name AS teacher_name FROM class_members m JOIN classes c ON c.id = m.class_id JOIN users u ON u.id = c.teacher_id WHERE m.learner_id = $1 ORDER BY m.joined_at DESC LIMIT 20', [learnerId]);
     return r.rows.map(x => ({id: x.id, name: x.name, teacherName: x.teacher_name}));
   },
+  async completionsOf(q, learnerId) {
+    const r = await q.query('SELECT c.assignment_id, c.completed_at FROM assignment_completions c WHERE c.learner_id = $1 ORDER BY c.completed_at DESC LIMIT 500', [learnerId]);
+    return r.rows.map(x => ({assignmentId: x.assignment_id, completedAt: iso(x.completed_at)}));
+  },
   async isMember(q, classId, learnerId) { return (await q.query('SELECT 1 FROM class_members WHERE class_id = $1 AND learner_id = $2', [classId, learnerId])).rows.length > 0; },
   async assignmentCount(q, classId) { return Number((await q.query('SELECT count(*) AS n FROM assignments WHERE class_id = $1', [classId])).rows[0].n); },
   async createAssignment(q, a) {
@@ -58,7 +62,7 @@ export const teacher = {
     return new Set(r.rows.map(x => x.assignment_id));
   },
   // Teacher's progress view: one row per member, with their completions for the class's assignments and the XP the
-  // server recorded since the class was created (first name plus initial is applied by the service).
+  // server recorded since `sinceIso` (the service passes 7 days ago; first name plus initial is applied there).
   async roster(q, classId, sinceIso) {
     const r = await q.query(`SELECT u.id, u.name, m.joined_at,
         (SELECT count(*) FROM assignment_completions c JOIN assignments a ON a.id = c.assignment_id WHERE a.class_id = $1 AND c.learner_id = u.id) AS done,

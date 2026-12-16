@@ -30,9 +30,11 @@ CREATE TABLE assignments (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX assignments_class ON assignments (class_id, created_at DESC);
+CREATE INDEX assignments_teacher ON assignments (teacher_id);
 CREATE TABLE assignment_completions (
   assignment_id text NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
   learner_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   completed_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (assignment_id, learner_id)
 );
+CREATE INDEX assignment_completions_learner ON assignment_completions (learner_id);
