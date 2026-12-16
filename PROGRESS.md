@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 74% (see the count at the end).**
+**Overall: about 76% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -17,6 +17,7 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
 
 **Merged since the handover:** pack 12 (PR 125) fixed the review findings and merged with green CI. C11 is done.
+Pack 13 (PR 128) adds friends and duels; see the open PR for its review.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
@@ -64,6 +65,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
 | B18 | Pack 12: shadowing with a pitch overlay | ✅ | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) |
+| B19 | Pack 13: friends and duels | ✅ | this PR |
 
 ## C. New features (owner list of 20)
 
@@ -82,7 +84,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C11 | Shadowing with pitch overlay | ✅ | pack 12: Voice Studio > Shadowing shows a model melody and the learner's own pitch line, with a match score. Pitch is measured in the browser; no audio is uploaded. The model is a guide, not a teacher's recording |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
-| C14 | Friends and duels | ❌ | |
+| C14 | Friends and duels | ✅ | pack 13: friend codes, requests and seven-day XP duels; scores come from server-recorded learning XP, names are shortened and no email or phone is shared | |
 | C15 | Teacher mode | ❌ | |
 | C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
@@ -127,8 +129,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 79. Done ✅ 49, partial 🟡 19, blocked ⛔ 7, not started ❌ 4.
-Weighted (✅ 1, 🟡 0.5): 74% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 80. Done ✅ 51, partial 🟡 19, blocked ⛔ 7, not started ❌ 3.
+Weighted (✅ 1, 🟡 0.5): 76% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
