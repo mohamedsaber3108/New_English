@@ -13,6 +13,7 @@ import {log} from './observability.js';
 import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
 import {fitStatus, MIN_FIT_REVIEWS} from './fsrs-fit.js';
+import {createSocial} from './social.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
@@ -22,6 +23,7 @@ import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} fro
 import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, verifyUrl as certificateVerifyUrl} from './certificates.js';
 
 const learning = createLearning(repo);
+const social = createSocial(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacyFile = process.env.CUSTOMER_DB_FILE || join(root, 'data', 'customers.json');
 const maxAge = 30 * 24 * 60 * 60 * 1000;
@@ -238,6 +240,34 @@ export function customerRouter() {
     if (!rl.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((rl.retryAfterMs || 1000) / 1000)))); return res.status(429).json({error: 'A fit was run recently. Try again later.'}); }
     res.json(await learning.fitReviewTiming(await getDb(), req.customer.id));
   }));
+  // C14: friends by code and seven-day duels. Names are shortened; no email or phone is exposed.
+  router.get('/customer/social', requireUser, (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await social.status(await getDb(), req.customer.id));
+  }));
+  router.post('/customer/social/code', requireLearningAccess, (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({code: await social.rotateCode(await getDb(), req.customer.id)});
+  }));
+  router.post('/customer/social/friends/request', requireLearningAccess, (req, res) => send(res, async () => {
+    const rl = await authLimiter.consume(`friend-request:${req.customer.id}`, 10, 3600000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again later.'});
+    res.json(await social.requestFriend(await getDb(), req.customer.id, req.body?.code));
+  }));
+  router.post('/customer/social/friends/:id/accept', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.respond(await getDb(), req.customer.id, req.params.id, true))));
+  router.post('/customer/social/friends/:id/decline', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.respond(await getDb(), req.customer.id, req.params.id, false))));
+  router.delete('/customer/social/friends/:id', requireLearningAccess, (req, res) => send(res, async () => res.json(await social.removeFriend(await getDb(), req.customer.id, req.params.id))));
+  router.post('/customer/social/duels', requireLearningAccess, (req, res) => send(res, async () => {
+    const rl = await authLimiter.consume(`duel:${req.customer.id}`, 10, 3600000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many duels started. Try again later.'});
+    res.json(await social.challenge(await getDb(), req.customer.id, req.body?.friendId));
+  }));
+  router.get('/customer/social/duels/:id', requireUser, (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    const db = await getDb(), d = await repo.social.duelById(db, String(req.params.id));
+    if (!d) return res.status(404).json({error: 'Duel not found.'});
+    res.json(await social.duelView(db, req.customer.id, d));
+  }));
   // FEA-9: next best activity and a weekly plan, only with NEXT_ACTIVITY_PLAN=true. Read-only: it reads the learner
   // model and the review cards and writes nothing (no legacy import here either); nothing is stored.
   // The flag is checked first, so with it off the route is 404 for everyone, signed in or not.
@@ -302,6 +332,9 @@ export function customerRouter() {
       reviewCards: await repo.learning.cards(db, u.id),
       reviewEvents: await repo.learning.reviewEvents(db, u.id, 2000),
       reviewTiming: await repo.learning.fsrsParams(db, u.id),
+      friendCode: await repo.social.code(db, u.id),
+      friends: (await repo.social.friends(db, u.id)).map(f => f.id),
+      duels: await repo.social.duelsFor(db, u.id, 50),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
