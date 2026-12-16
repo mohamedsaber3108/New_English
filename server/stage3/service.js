@@ -9,7 +9,7 @@ import {challengeFor} from './challenges.js';
 import {grammarConfigured} from '../grammar.js';
 import {createExperiments} from './experiments.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
-import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
+import {achievements, levelFromXp, leagueTable, settleLeague, LEAGUES, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
 export const SCHEDULE_KEY = 'control_center_schedule', RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
@@ -475,26 +475,56 @@ export function createStage3(repo) {
     const g = ctl.engines.gamification;
     return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g)};
   }
-  let boardCache = {at: 0, key: '', rows: null};
+  let boardCache = new Map(), settledWeek = '';
   // Monday of the current Cairo week, and how many days are left until the next Monday (1-7).
   function leagueWeek(now = Date.now()) {
     const today = learnerDay(now), d = new Date(today + 'T12:00:00Z'), dow = (d.getUTCDay() + 6) % 7; // Monday = 0
     const start = new Date(d.getTime() - dow * 86400000).toISOString().slice(0, 10);
     return {start, resetsInDays: 7 - dow};
   }
+  const weekBefore = start => new Date(Date.parse(start + 'T12:00:00Z') - 7 * 86400000).toISOString().slice(0, 10);
+  // D15: on the first league read of a new week the week that just ended is settled once. In each league the top
+  // places go up and the bottom places go down (server/stage3/gamify.js leagueZones). The primary key on
+  // league_settlements lets only one request do it, so a second server or a second tab cannot move anyone twice.
+  async function settleLeagueWeek(db, g, now = Date.now()) {
+    const week = leagueWeek(now), last = weekBefore(week.start);
+    if (settledWeek === week.start) return null;
+    if ((await db.query('SELECT 1 FROM league_settlements WHERE week_start = $1', [last])).rows.length) { settledWeek = week.start; return null; }
+    const done = await db.tx(async q => {
+      if (!(await q.query('INSERT INTO league_settlements (week_start) VALUES ($1) ON CONFLICT DO NOTHING RETURNING week_start', [last])).rows.length) return null;
+      const rows = (await q.query(`SELECT u.id, COALESCE(t.tier, 0) AS tier, sum(a.xp) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id LEFT JOIN league_tiers t ON t.user_id = u.id
+        WHERE u.status = 'active' AND a.day >= $1 AND a.day < $2 GROUP BY u.id, t.tier HAVING sum(a.xp) > 0 ORDER BY sum(a.xp) DESC, u.id`, [last, week.start])).rows;
+      const moves = settleLeague(rows.map(r => ({id: r.id, tier: num(r.tier), weekXp: num(r.week_xp)})), g);
+      for (const m of moves) await q.query(`INSERT INTO league_tiers (user_id, tier, changed_week, moved) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (user_id) DO UPDATE SET tier = EXCLUDED.tier, changed_week = EXCLUDED.changed_week, moved = EXCLUDED.moved`, [m.id, m.to, week.start, m.to > m.from ? 1 : -1]);
+      await q.query('UPDATE league_settlements SET moved = $2 WHERE week_start = $1', [last, moves.length]);
+      return {week: last, moved: moves.length};
+    });
+    settledWeek = week.start; boardCache = new Map();
+    return done;
+  }
   async function leaderboard(q, ctl, meId = null) {
     const g = ctl.engines.gamification;
     if (!g.enabled || !g.leaderboard) return {enabled: false, rows: []};
-    // Upgrade 15: the league is the calendar week (Monday to Sunday, Cairo days) and starts again every Monday.
-    // The rows are cached for 60 s (one aggregate per minute, not per request); "me" is marked per caller.
+    // Upgrade 15 and D15: the league is the calendar week (Monday to Sunday, Cairo days). Each learner is in one of five
+    // leagues; the table shows that league only. The rows are cached for 60 s per league (one aggregate per minute, not
+    // per request); "me" is marked per caller.
     const week = leagueWeek();
-    const key = String(g.leagueSize) + ':' + week.start;
-    if (!boardCache.rows || boardCache.key !== key || Date.now() - boardCache.at > 60000) boardCache = {at: Date.now(), key, rows: (await q.query(`SELECT u.id, u.name, COALESCE(sum(a.xp), 0) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id
-      WHERE u.status = 'active' AND a.day >= $1 GROUP BY u.id, u.name ORDER BY week_xp DESC LIMIT $2`, [week.start, g.leagueSize])).rows};
-    const rows = boardCache.rows;
+    try { await settleLeagueWeek(q, g); } catch { /* the table still shows; the next read tries again */ }
+    const mine = meId ? (await q.query('SELECT tier, changed_week::text AS changed, moved FROM league_tiers WHERE user_id = $1', [meId])).rows[0] : null;
+    const tier = mine ? num(mine.tier) : 0, key = tier + ':' + week.start, hit = boardCache.get(key);
+    let rows = hit && Date.now() - hit.at < 60000 ? hit.rows : null;
+    if (!rows) {
+      rows = (await q.query(`SELECT u.id, u.name, sum(a.xp) AS week_xp FROM users u JOIN learning_activities a ON a.user_id = u.id LEFT JOIN league_tiers t ON t.user_id = u.id
+        WHERE u.status = 'active' AND a.day >= $1 AND COALESCE(t.tier, 0) = $2 GROUP BY u.id, u.name HAVING sum(a.xp) > 0 ORDER BY sum(a.xp) DESC, u.id LIMIT 5000`, [week.start, tier])).rows;
+      if (boardCache.size > 20) boardCache = new Map();
+      boardCache.set(key, {at: Date.now(), rows});
+    }
     // Names are free text: drop markup and control characters before showing them to other learners.
     const short = n => { const p = String(n || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/); return (p[0] || 'Learner').slice(0, 16) + (p[1] ? ' ' + p[1][0].toUpperCase() + '.' : ''); };
-    return {enabled: true, weekStart: week.start, resetsInDays: week.resetsInDays, rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : 'l' + String(r.id).slice(0, 6), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g)};
+    const moved = mine && mine.changed === week.start ? (num(mine.moved) > 0 ? 'up' : 'down') : null;
+    return {enabled: true, weekStart: week.start, resetsInDays: week.resetsInDays, tier, tierName: LEAGUES[tier], topTier: tier === LEAGUES.length - 1, moved,
+      rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : 'l' + String(r.id).slice(0, 6), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g, tier)};
   }
 
   // ---------------- admin insights
@@ -512,5 +542,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig, experiments, controlFor: experiments.controlFor,
-    rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, settleLeagueWeek, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }
