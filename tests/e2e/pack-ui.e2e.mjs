@@ -188,6 +188,11 @@ try {
   const back = (await (await sana.ctx.request.get(o + '/api/platform/me')).json()).achievements.find(a => a.id === 'streak-3');
   ok(back.title === 'Warming up' && back.target === 3, 'resetting returns the built-in title and number');
 
+  // ---------------------------------------------------------------- leagues with promotion and demotion
+  console.log('-- league');
+  const board = await (await sana.ctx.request.get(o + '/api/platform/leaderboard')).json();
+  ok(board.enabled === true && board.tier === 0 && board.tierName === 'Bronze' && board.topTier === false && board.moved === null && Array.isArray(board.rows), 'a new learner is in the Bronze league with no move message, on the real server and database');
+
   ok(!errors.length, `no page errors (${errors.join(' | ').slice(0, 300)})`);
 } catch (e) { ok(false, 'unexpected error ' + (e?.stack || e)); }
 finally {

@@ -90,11 +90,39 @@ export function achievements(stats = {}, config = {}) {
 export const newlyUnlocked = (before, after, config) => { const was = new Set(achievements(before, config).filter(a => a.unlocked).map(a => a.id)); return achievements(after, config).filter(a => a.unlocked && !was.has(a.id)); };
 
 export const LEAGUES = ['Bronze', 'Silver', 'Gold', 'Emerald', 'Diamond'];
-// rows: [{id, name, weekXp}] -> sorted with rank and zone ('promote' | 'stay' | 'demote').
-export function leagueTable(rows, config = {}) {
-  const c = {...DEFAULT_GAMIFY_CONFIG, ...config};
-  const sorted = [...rows].sort((a, b) => n(b.weekXp) - n(a.weekXp) || String(a.name).localeCompare(String(b.name))).slice(0, c.leagueSize);
-  return sorted.map((r, i) => ({...r, rank: i + 1, zone: i < c.promote ? 'promote' : i >= sorted.length - c.demote && sorted.length > c.promote + c.demote ? 'demote' : 'stay'}));
+const TOP_TIER = LEAGUES.length - 1;
+const tierOf = v => Math.min(TOP_TIER, Math.max(0, Math.trunc(Number(v)) || 0));
+// Equal XP keeps the order the caller gave (the server lists equal XP by learner id), so the screen and the Monday move agree.
+const byXp = (a, b) => n(b.weekXp) - n(a.weekXp);
+// Where each place in one league ends up on Monday. The top `promote` places go up and the bottom `demote` places
+// go down, but only when the league is big enough to have a middle (more than promote + demote people), the top
+// league has nothing above it and the bottom league has nothing below it. One rule feeds the screen and the weekly
+// move, so the colours a learner sees are exactly what happens.
+export function leagueZones(count, tier, config = {}) {
+  const c = {...DEFAULT_GAMIFY_CONFIG, ...config}, t = tier == null ? null : tierOf(tier); // no tier given: both zones
+  const up = Math.max(0, Math.trunc(Number(c.promote)) || 0), down = Math.max(0, Math.trunc(Number(c.demote)) || 0), big = count > up + down;
+  return rank => big && rank <= up && (t === null || t < TOP_TIER) ? 'promote' : big && rank > count - down && (t === null || t > 0) ? 'demote' : 'stay';
+}
+// rows: [{id, name, weekXp}] of ONE league -> sorted with rank and zone ('promote' | 'stay' | 'demote'). The zones
+// use the whole league; only the first `leagueSize` places (and the caller, marked me) are returned.
+export function leagueTable(rows, config = {}, tier) {
+  const c = {...DEFAULT_GAMIFY_CONFIG, ...config}, sorted = [...rows].sort(byXp), zone = leagueZones(sorted.length, tier, c);
+  return sorted.map((r, i) => ({...r, rank: i + 1, zone: zone(i + 1)})).filter(r => r.rank <= c.leagueSize || r.me);
+}
+// rows: [{id, tier, weekXp}] for the learners who earned XP in the finished week -> the moves to make.
+// Learners with no XP that week are not in the table and stay where they are.
+export function settleLeague(rows, config = {}) {
+  const by = new Map(), moves = [];
+  for (const r of rows) { if (!(n(r.weekXp) > 0)) continue; const t = tierOf(r.tier); if (!by.has(t)) by.set(t, []); by.get(t).push({...r, tier: t}); }
+  for (const [t, list] of [...by].sort((a, b) => a[0] - b[0])) {
+    const zone = leagueZones(list.length, t, config);
+    list.sort(byXp).forEach((r, i) => {
+      const z = zone(i + 1);
+      if (z === 'promote') moves.push({id: r.id, from: t, to: t + 1});
+      else if (z === 'demote') moves.push({id: r.id, from: t, to: t - 1});
+    });
+  }
+  return moves;
 }
 
 export function dailyRing(todayXp, config = {}) { const c = {...DEFAULT_GAMIFY_CONFIG, ...config}; return {goal: c.dailyGoalXp, xp: n(todayXp), percent: Math.min(100, Math.round(n(todayXp) / c.dailyGoalXp * 100)), done: n(todayXp) >= c.dailyGoalXp}; }

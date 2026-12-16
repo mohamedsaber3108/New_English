@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 81% (see the count at the end).**
+**Overall: about 82% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -116,7 +116,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D12 | Weak-sounds history | ✅ pack 5 (`GET /platform/me/sounds`, last 8 weeks) |
 | D13 | Sentence library by weak sounds | ✅ pack 5 ("For you" tab) |
 | D14 | Rate limit on scoring | ✅ PR 112 |
-| D15 | Weekly league reset | 🟡 pack 7: the league is the calendar week and starts again every Monday; league tiers (promotion between leagues) are not built, and the screen no longer claims them |
+| D15 | Weekly league reset | ✅ pack 7 calendar week; pack 18 five leagues (Bronze to Diamond): on the first league read of a new week the server settles the week that ended, the top places go up and the bottom places go down (one settlement per week, safe with many servers); table shows your league only; migration 027 with down file; flags: none (uses the existing promote/demote numbers in Control Center > Gamification) |
 | D16 | Achievements editable by admin | ✅ pack 17 (Control Center > Achievements: change a title or the number; the text follows the number; limits per achievement; audited; the unlock celebration and the learner page follow it) |
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
@@ -135,8 +135,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 85. Done ✅ 60, partial 🟡 18, blocked ⛔ 7, not started ❌ 0.
-Weighted (✅ 1, 🟡 0.5): 81% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 85. Done ✅ 61, partial 🟡 17, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 82% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
