@@ -7,6 +7,7 @@ import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {challengeFor} from './challenges.js';
 import {grammarConfigured} from '../grammar.js';
+import {createExperiments} from './experiments.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
@@ -19,6 +20,8 @@ const FACTS_PAGE = 2000, BROADCAST_BATCH = 5000, PRUNE_CHUNK = 5000, PRUNE_MAX_C
 export function createStage3(repo) {
   let cache = null, cacheAt = 0;
   const CACHE_MS = 5000;
+  // C19: A/B tests on engine settings (server/stage3/experiments.js).
+  const experiments = createExperiments(repo, {control, controlCached});
 
   // Every read of the settings also sets the streak freeze rule used by the whole app (learning.js).
   async function control(q) { const c = mergeControl(await repo.meta.get(q, CONTROL_KEY)); const g = c.engines?.gamification; setStreakFreezes(g?.enabled ? g.streakFreezes ?? 1 : 0); return c; }
@@ -152,8 +155,10 @@ export function createStage3(repo) {
   }
 
   // ---------------- public config
-  async function platformConfig(getDb) {
-    const ctl = await controlCached(getDb), db = await getDb();
+  async function platformConfig(getDb, userId = null) {
+    // A signed-in learner in a running A/B test sees their group's value; everyone else sees the Control Center's.
+    const ctl = userId ? await experiments.controlFor(getDb, userId) : await controlCached(getDb), db = await getDb();
+    if (userId) experiments.expose(getDb, userId).catch(() => {}); // recorded once; a failure never affects the learner
     const pub = publicControl(ctl);
     const situations = pub.engines.situations.enabled ? (await allSituations(db, ctl)).map(situationCard) : [];
     return {...pub, situations, grammar: grammarConfigured()};
@@ -506,6 +511,6 @@ export function createStage3(repo) {
     return {byDay, topSituations: top, voice: {attempts: num(voice.n), avgScore: voice.avg == null ? null : Math.round(Number(voice.avg))}, totals: {users: num(totals.users), suspended: num(totals.suspended), active7: num(totals.active7), messages: num(totals.messages)}};
   }
 
-  return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig,
+  return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig, experiments, controlFor: experiments.controlFor,
     rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

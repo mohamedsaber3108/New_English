@@ -2,7 +2,7 @@
 // situation content (built-in visibility and custom branching scenes), learner broadcasts, engine insights and a
 // versioned change history with one-click rollback. English UI. Every change sends a written reason (audited).
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {Activity, AudioLines, Award, Bot, CalendarDays, Copy, Download, Upload, Eye, EyeOff, History, Info, Megaphone, MessagesSquare, Play, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Target, Trash2, Workflow, Zap} from 'lucide-react';
+import {Activity, AudioLines, Award, Bot, CalendarDays, Copy, Download, Upload, Eye, EyeOff, FlaskConical, History, Info, Megaphone, MessagesSquare, Play, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Target, Trash2, Workflow, Zap} from 'lucide-react';
 import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
 import {ErrorState, LoadingState} from './AdminStates.jsx';
 import './adminControl.css';
@@ -10,7 +10,7 @@ import {fillPreview} from './fillPreview.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
-const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['history', 'History', History]];
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['history', 'History', History]];
 
 export function ControlScreen({perms, onAuthLost}) {
   const [section, setSection] = useState('engines');
@@ -26,6 +26,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
+        : section === 'experiments' ? <Experiments can={canEngines} onAuthLost={onAuthLost}/>
         : <HistoryView can={canEngines} onAuthLost={onAuthLost}/>}
     </div>
   </div>;
@@ -222,6 +223,50 @@ function Calendar({onAuthLost}) {
   </div>;
 }
 
+
+// ---------------------------------------------------------------- A/B experiments (C19)
+const STATUS_TONE = {draft: 'neutral', running: 'success', stopped: 'neutral'};
+const show = v => typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v);
+function Experiments({can, onAuthLost}) {
+  const ex = useLoad('control/experiments', onAuthLost), ctl = useLoad('control', onAuthLost), act = useAction(onAuthLost);
+  const [f, setF] = useState({name: '', engine: 'voice', param: 'ttsRate', value: null, split: 50, note: ''}), [res, setRes] = useState(null);
+  if (ex.err) return <ErrorState message={ex.err} onRetry={ex.load}/>;
+  if (ctl.err) return <ErrorState message={ctl.err} onRetry={ctl.load}/>;
+  if (!ex.d || !ctl.d) return <LoadingState/>;
+  const eng = ctl.d.catalog.find(e => e.id === f.engine), p = eng?.params.find(x => x.key === f.param);
+  const current = ctl.d.config.engines[f.engine]?.[f.param];
+  const value = f.value ?? current;
+  const create = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/experiments', {method: 'POST', body: {...f, value}, reasonHint: 'Why are you creating this experiment?'}), 'Draft saved. Start it when you are ready.')) { setF({...f, name: '', note: '', value: null}); ex.load(); } };
+  const doit = async (path, method, hint, ok) => { if (await act.run(() => adminApi(path, {method, body: {}, reasonHint: hint}), ok)) { ex.load(); setRes(null); } };
+  const showResults = async id => { const r = await act.run(() => adminApi(`control/experiments/${encodeURIComponent(id)}/results`), 'Results updated.'); if (r) setRes(r); };
+  return <div className="cc-split">
+    <div className="x-card"><h3>Experiments</h3>
+      <p className="cc-muted">Try one setting on a share of signed-in learners. They are not told. After the test, compare how many came back at least a day later. The test never changes the Control Center value: if B wins, change the setting yourself in Engines.</p>
+      <Msg act={act}/>
+      {ex.d.items.length === 0 ? <p className="cc-muted">No experiments yet.</p> : <ul className="cc-list">{ex.d.items.map(x => <li key={x.id}><div><b>{x.name}</b> <Badge tone={STATUS_TONE[x.status]}>{x.status}</Badge><small>{x.engine}.{x.param}: {show(x.control)} → {show(x.value)} · {x.split}% get B{x.startedAt ? ` · started ${fmtDate(x.startedAt)}` : ''}{x.stoppedAt ? ` · stopped ${fmtDate(x.stoppedAt)}` : ''}</small></div>
+        <span className="ad-row">
+          {x.startedAt && <button className="ad-btn ghost" disabled={act.busy} onClick={() => showResults(x.id)}>Results</button>}
+          {can && x.status === 'draft' && <button className="ad-btn" disabled={act.busy} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/start`, 'POST', `Why are you starting "${x.name}"? Learners will start seeing B.`, 'Started. Learners see their group within seconds.')}>Start</button>}
+          {can && x.status === 'running' && <button className="ad-btn" disabled={act.busy} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/stop`, 'POST', `Why are you stopping "${x.name}"?`, 'Stopped. Everyone is back on the Control Center value.')}>Stop</button>}
+          {can && x.status !== 'running' && <button className="ad-btn ghost" disabled={act.busy} aria-label={`Delete ${x.name}`} onClick={() => confirm(`Delete "${x.name}" and its records?`) && doit(`control/experiments/${encodeURIComponent(x.id)}`, 'DELETE', `Why are you deleting "${x.name}"?`, 'Deleted.')}><Trash2 size={14}/></button>}
+        </span></li>)}</ul>}
+      {res && <div className="x-card" role="status" aria-live="polite"><h4>Results: {res.experiment.name}</h4>
+        <table className="cc-table"><thead><tr><th scope="col">Group</th><th scope="col">Learners</th><th scope="col">Counted for comeback</th><th scope="col">Came back</th><th scope="col">Avg XP</th></tr></thead>
+          <tbody>{['A', 'B'].map(g => <tr key={g}><td>{g === 'A' ? 'A (current)' : 'B (test)'}</td><td>{res[g].n}</td><td>{res[g].eligible}</td><td>{res[g].returnRate == null ? '—' : res[g].returnRate + '%'}</td><td>{res[g].avgXp ?? '—'}</td></tr>)}</tbody></table>
+        <p>{res.summary}</p><p className="cc-muted">Came back: practised at least 24 hours after first seeing their version. Only learners shown their version a day ago or more are counted.</p></div>}
+    </div>
+    {can && <form className="x-card cc-form" onSubmit={create}><h3><FlaskConical size={18}/> New experiment</h3>
+      <label className="cc-field wide"><span>Name</span><input required minLength={3} maxLength={80} value={f.name} onChange={e => setF({...f, name: e.target.value})}/></label>
+      <div className="cc-grid2"><label className="cc-field"><span>Engine</span><select value={f.engine} onChange={e => setF({...f, engine: e.target.value, param: ex.d.testable[e.target.value][0], value: null})}>{Object.keys(ex.d.testable).map(k => <option key={k}>{k}</option>)}</select></label>
+        <label className="cc-field"><span>Setting</span><select value={f.param} onChange={e => setF({...f, param: e.target.value, value: null})}>{ex.d.testable[f.engine].map(k => <option key={k}>{k}</option>)}</select></label></div>
+      <p className="cc-muted">Current value (group A): <b>{show(current)}</b>. Choose the value to test (group B):</p>
+      {p && <Field p={p} value={value} onChange={v => setF({...f, value: v})}/>}
+      <label className="cc-field"><span>Learners who get B: <b>{f.split}%</b></span><input type="range" min={10} max={90} step={5} value={f.split} onChange={e => setF({...f, split: Number(e.target.value)})}/></label>
+      <label className="cc-field wide"><span>Note (optional)</span><input maxLength={250} value={f.note} onChange={e => setF({...f, note: e.target.value})}/></label>
+      <button className="ad-btn" disabled={act.busy || f.name.trim().length < 3}><Plus size={15}/> Save draft</button>
+    </form>}
+  </div>;
+}
 
 function Insights({onAuthLost}) {
   const {d, err, load} = useLoad('control/insights', onAuthLost);

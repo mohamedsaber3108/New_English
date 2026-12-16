@@ -39,8 +39,11 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   const countAsync = (id, node) => { getDb().then(q => stage3.countStep(q, id, node)).catch(e => log('warn', 'scene count failed', {error: String(e?.message || e).slice(0, 120)})); };
   const optionalUser = async req => { try { return (await customer.sessionFromRequest(req))?.user || null; } catch { return null; } };
 
-  router.get('/platform/config', async (_req, res) => {
-    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb)); } catch (e) { fail(res, e); }
+  // C19: the signed-in learner's id, but only while an A/B test is running (no extra session lookup otherwise).
+  const expUser = async req => (await stage3.experiments.running(getDb)).length ? ((await optionalUser(req))?.id || null) : null;
+
+  router.get('/platform/config', async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb, await expUser(req))); } catch (e) { fail(res, e); }
   });
 
   router.get('/platform/challenge', async (req, res) => {
@@ -81,7 +84,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
   router.post('/platform/pronunciation/score', async (req, res) => {
     try {
-      const v = (await stage3.controlCached(getDb)).engines.voice;
+      const v = (await stage3.controlFor(getDb, await expUser(req))).engines.voice;
       if (!v.enabled) return off(res, 'The Voice Studio');
       const b = req.body || {};
       res.json(scorePronunciation({target: String(b.target || '').slice(0, 400), transcript: String(b.transcript || '').slice(0, 600), durationMs: Math.min(120000, Math.max(0, Number(b.durationMs) || 0)), confidence: typeof b.confidence === 'number' ? b.confidence : null, config: {passScore: v.passScore, l1Tips: v.arabicSpeakerTips !== false}}));
@@ -89,7 +92,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
 
   const loadSituation = async (req, res) => {
-    const ctl = await stage3.controlCached(getDb);
+    const ctl = await stage3.controlFor(getDb, await expUser(req));
     if (!ctl.engines.situations.enabled) { off(res, 'Situations'); return null; }
     const s = await stage3.situationById(await getDb(), ctl, String(req.params.id || '').slice(0, 40));
     if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
@@ -116,11 +119,11 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   router.get('/platform/leaderboard', customer.requireUser, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json(await stage3.leaderboard(await getDb(), await stage3.controlCached(getDb), req.customer.id));
+      res.json(await stage3.leaderboard(await getDb(), await stage3.controlFor(getDb, req.customer.id), req.customer.id));
     } catch (e) { fail(res, e); }
   });
   router.get('/platform/me', customer.requireUser, async (req, res) => {
-    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlCached(getDb))); } catch (e) { fail(res, e); }
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlFor(getDb, req.customer.id))); } catch (e) { fail(res, e); }
   });
   // Upgrade 12: the learner's own weak sounds over the last 8 weeks (from their Voice Studio attempts).
   router.get('/platform/me/sounds', customer.requireUser, async (req, res) => {

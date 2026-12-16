@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 77% (see the count at the end).**
+**Overall: about 79% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -17,12 +17,13 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
 
 **Merged since the handover:** pack 12 (PR 125, pitch overlay), pack 13 (PR 128, friends and duels, migration 024)
-and pack 14 (PR 129, teacher mode, migration 025). Each had a review and green CI. C11, C14 and C15 are done.
+pack 14 (PR 129, teacher mode, migration 025) and pack 15 (PR 130, A/B tests, migration 026). Each had a review and
+green CI. C11, C14, C15 and C19 are done.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
 
-**Not started:** C19 A/B tests and D8 visual scene editor.
+**Not started:** D8 visual scene editor.
 
 **What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
 (`english/integration` → `main`), then run `DEPLOY.md` steps 2-6.
@@ -67,6 +68,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B18 | Pack 12: shadowing with a pitch overlay | ✅ | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) |
 | B19 | Pack 13: friends and duels | ✅ | [#128](https://github.com/mohamedsaber3108/New_English/pull/128) |
 | B20 | Pack 14: teacher mode | ✅ | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) |
+| B21 | Pack 15: A/B tests on engine settings | ✅ | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) |
 
 ## C. New features (owner list of 20)
 
@@ -90,7 +92,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
 | C18 | Listening lessons with clickable transcript | ✅ | pack 2: each sentence plays on click, "listen to all" marks the current sentence |
-| C19 | A/B tests on engine settings | ❌ | |
+| C19 | A/B tests on engine settings | ✅ | pack 15: Control Center > Experiments. One setting, B for 10-90% of signed-in learners (stable hash, not told), comeback rate and XP per group with a z-test, up to 3 running. Only per-learner settings can be tested; it never changes the Control Center value itself. Audited |
 | C20 | Arabic help toggle for beginners | ✅ | pack 8: Voice Studio, Situations and the reader; off by default; remembered in the browser |
 
 ## D. Upgrades (owner list of 30)
@@ -126,12 +128,12 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js`, a smoke and load test of the public learner routes at N virtual users, with pass lines; running it needs a staging copy (not the live site); 100k-learner data is not simulated |
 | D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
 | D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
-| D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect needs A/B tests (C19) |
+| D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect is read per test in Control Center > Experiments (pack 15) |
 
 ## Count
 
-Rows: 81. Done ✅ 53, partial 🟡 19, blocked ⛔ 7, not started ❌ 2.
-Weighted (✅ 1, 🟡 0.5): 77% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 82. Done ✅ 55, partial 🟡 19, blocked ⛔ 7, not started ❌ 1.
+Weighted (✅ 1, 🟡 0.5): 79% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
