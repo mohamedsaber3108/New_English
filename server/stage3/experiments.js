@@ -196,9 +196,10 @@ export function createExperiments(repo, {control, controlCached}) {
     if (!exp) throw bad(404, 'No experiment with that id.');
     if (!exp.startedAt) return {experiment: publicView(exp), ...analyse({})};
     const end = exp.stoppedAt ? Date.parse(exp.stoppedAt) : now;
-    // If the Control Center value was edited after the test began, group A is no longer the value the test started with.
+    // While a test runs, an edit of the tested value means group A is no longer the value the test started with.
+    // After a stop, edits cannot affect the outcome (a winner is applied by hand), so no warning is shown.
     const nowValue = (await control(db)).engines?.[exp.engine]?.[exp.param];
-    const warning = !same(nowValue, exp.control) ? `The ${exp.engine}.${exp.param} setting was changed in the Control Center after this test started (from ${JSON.stringify(exp.control)} to ${JSON.stringify(nowValue)}). Group A may not be what you meant to compare. Stop this test and start a new one.` : null;
+    const warning = exp.status === 'running' && !same(nowValue, exp.control) ? `The ${exp.engine}.${exp.param} setting was changed in the Control Center after this test started (from ${JSON.stringify(exp.control)} to ${JSON.stringify(nowValue)}). Group A may not be what you meant to compare. Stop this test and start a new one.` : null;
     return {experiment: publicView(exp), warning, ...analyse(await experimentsDb.outcomes(db, id, new Date(end).toISOString()))};
   }
   return {list, create, start, stop, remove, results, controlFor, expose, running, invalidate};

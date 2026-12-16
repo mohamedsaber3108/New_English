@@ -250,10 +250,11 @@ function Experiments({can, onAuthLost}) {
           {can && x.status === 'running' && <button className="ad-btn" disabled={act.busy} aria-label={`Stop ${x.name}`} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/stop`, 'POST', `Why are you stopping "${x.name}"?`, 'Stopped. Everyone is back on the Control Center value.')}>Stop</button>}
           {can && x.status !== 'running' && <button className="ad-btn ghost" disabled={act.busy} aria-label={`Delete ${x.name}`} onClick={() => confirm(`Delete "${x.name}" and its records?`) && doit(`control/experiments/${encodeURIComponent(x.id)}`, 'DELETE', `Why are you deleting "${x.name}"?`, 'Deleted.')}><Trash2 size={14}/></button>}
         </span></li>)}</ul>}
+      <p role="status">{res ? res.summary : ''}</p>
       {res && <div className="x-card"><h4>Results: {res.experiment.name}</h4>{res.warning && <Notice kind="error">{res.warning}</Notice>}
         <table className="cc-table"><thead><tr><th scope="col">Group</th><th scope="col">Learners</th><th scope="col">Counted for comeback</th><th scope="col">Came back</th><th scope="col">Avg XP</th></tr></thead>
           <tbody>{['A', 'B'].map(g => <tr key={g}><td>{g === 'A' ? 'A (current)' : 'B (test)'}</td><td>{res[g].n}</td><td>{res[g].eligible}</td><td>{res[g].returnRate == null ? '—' : res[g].returnRate + '%'}</td><td>{res[g].avgXp ?? '—'}</td></tr>)}</tbody></table>
-        <p role="status">{res.summary}</p><p className="cc-muted">Came back: practised at least 24 hours after first seeing their version. Only learners shown their version a day ago or more are counted.</p></div>}
+        <p className="cc-muted">Came back: practised at least 24 hours after first seeing their version. Only learners shown their version a day ago or more are counted.</p></div>}
     </div>
     {can && <form className="x-card cc-form" onSubmit={create}><h3><FlaskConical size={18}/> New experiment</h3>
       <label className="cc-field wide"><span>Name</span><input required minLength={3} maxLength={80} value={f.name} onChange={e => setF({...f, name: e.target.value})}/></label>

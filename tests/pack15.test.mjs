@@ -113,6 +113,7 @@ try {
   ok(/changed in the Control Center after this test started/.test((await X.results(db, draft.id)).warning || ''), 'results warn when the tested setting was edited after the start');
   console.log('-- stop and delete');
   const stopped = await X.stop(db, draft.id, {reason: 'done', actor});
+  ok((await X.results(db, draft.id)).warning === null, 'after a stop an edit of the setting no longer shows a warning'); 
   ok(stopped.status === 'stopped' && stopped.stoppedAt && (await X.running(getDb)).length === 0, 'stopping ends the test at once');
   X.invalidate();
   ok((await stage3.platformConfig(getDb, bUsers[0])).engines.voice.ttsRate === 0.7, 'after the stop every learner is back on the Control Center value');
