@@ -7,6 +7,8 @@ import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
 import {ErrorState, LoadingState} from './AdminStates.jsx';
 import './adminControl.css';
 import {fillPreview} from './fillPreview.js';
+import SceneEditor from './SceneEditor.jsx';
+import {blankScene} from './sceneEditorModel.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
@@ -133,7 +135,7 @@ const TEMPLATE = {id: 'my-scene', title: 'At the pharmacy', level: 'A2', categor
     how: {say: 'These tablets will help. Any questions?', hint: 'Ask: "How often should I take them?"', intents: [{id: 'often', label: 'Ask how often', match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: 'Twice a day, after meals.'}]},
     bye: {say: 'Feel better soon!', end: 'success'}}};
 function SituationsAdmin({can, canEngines, onAuthLost}) {
-  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState(''), [brief, setBrief] = useState({topic: '', level: 'A2'}), [draftErr, setDraftErr] = useState([]);
+  const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState(''), [brief, setBrief] = useState({topic: '', level: 'A2'}), [draftErr, setDraftErr] = useState([]), [mode, setMode] = useState('visual');
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   const hidden = new Set(d.hidden || []);
@@ -155,11 +157,14 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
         {importErr && <Notice kind="error">{importErr}</Notice>}
         {d.custom.length ? <ul className="cc-list">{d.custom.map(s => <li key={s.id}><div><b>{s.title}</b><small>{s.id} · {s.level} · {s.enabled === false ? 'draft (hidden)' : 'live'} · updated {fmtDate(s.updatedAt)}</small></div>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(s)}>Edit</button><button type="button" className="ad-icon" aria-label={`Delete ${s.title}`} onClick={() => del(s.id)}><Trash2 size={14}/></button></div>}</li>)}</ul> : <p className="cc-muted">None yet. Start from the template or copy a built-in scene.</p>}
       </div>
-      <div className="x-card cc-editor"><div className="cc-bar"><h3>Scene editor</h3>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => edit(TEMPLATE)}><Plus size={14}/> Template</button><button type="button" className="ad-btn" disabled={!text.trim() || act.busy} onClick={save}><Save size={14}/> Validate & publish</button></div>}</div>
-        <p className="cc-muted">A scene is a graph: each node is what the partner says plus the intents a learner may answer with (match = phrases or keywords, next = the node it leads to, goal = the goal it ticks). Set <code>"enabled": false</code> to keep it as a hidden draft. The server checks every link before publishing.</p>
+      <div className="x-card cc-editor"><div className="cc-bar"><h3>Scene editor</h3>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => { if (!text.trim() || confirm('Replace the scene in the editor? Unsaved changes will be lost.')) edit(blankScene()); }}><Plus size={14}/> New scene</button><button type="button" className="ad-btn ghost" onClick={() => { if (!text.trim() || confirm('Replace the scene in the editor? Unsaved changes will be lost.')) edit(TEMPLATE); }}>Example</button><button type="button" className="ad-btn" disabled={!text.trim() || act.busy} onClick={save}><Save size={14}/> Validate & publish</button></div>}</div>
+        <p className="cc-muted">A scene is a set of steps: what the partner says, and the answers a learner can give (words that match, the step it leads to, the goal it ticks). The Visual view builds the scene with forms and a map and lets you try it; the JSON view is the same scene as text. Turn off "Live for learners" to keep a hidden draft. The server checks every link before publishing.</p>
         {can && <div className="cc-grid2 cc-draft"><label className="cc-field"><span>Draft with AI: describe the scene</span><input value={brief.topic} maxLength={200} placeholder="At the pharmacy, ask for something for a cold" onChange={e => setBrief({...brief, topic: e.target.value})}/></label><label className="cc-field"><span>Level</span><select value={brief.level} onChange={e => setBrief({...brief, level: e.target.value})}>{['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(l => <option key={l}>{l}</option>)}</select></label><button type="button" className="ad-btn ghost" disabled={act.busy || brief.topic.trim().length < 5} onClick={draft}><Sparkles size={14}/> Draft with AI</button></div>}
         {draftErr.length > 0 && <Notice kind="error"><b>Fix before saving:</b> {draftErr.slice(0, 5).join(' ')}</Notice>}
-        <textarea className="cc-code" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="Click Template, or copy a built-in scene, to start." disabled={!can} aria-label="Situation JSON"/>
+        <div className="cc-modes" role="group" aria-label="Editor view"><button type="button" className="ad-btn ghost" aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}>Visual</button><button type="button" className="ad-btn ghost" aria-pressed={mode === 'json'} onClick={() => setMode('json')}>JSON</button></div>
+        {mode === 'visual' && text.trim() ? <SceneEditor text={text} onChange={setText} disabled={!can}/>
+          : mode === 'visual' ? <p className="cc-muted">Click New scene, or Edit / Copy a scene, to start.</p>
+          : <textarea className="cc-code" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="Click New scene, or copy a built-in scene, to start." disabled={!can} aria-label="Situation JSON"/>}
         {parseErr && <Notice kind="error">{parseErr}</Notice>}
       </div>
     </div>

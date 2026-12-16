@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 79% (see the count at the end).**
+**Overall: about 80% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -17,13 +17,13 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
 
 **Merged since the handover:** pack 12 (PR 125, pitch overlay), pack 13 (PR 128, friends and duels, migration 024)
-pack 14 (PR 129, teacher mode, migration 025) and pack 15 (PR 130, A/B tests, migration 026). Each had a review and
-green CI. C11, C14, C15 and C19 are done.
+pack 14 (PR 129, teacher mode, migration 025) and pack 15 (PR 130, A/B tests, migration 026) and pack 16 (PR 131, visual scene editor). Each had a review and
+green CI. C11, C14, C15, C19 and D8 are done.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
 
-**Not started:** D8 visual scene editor.
+**Not started:** nothing. The remaining rows are partial (🟡) or blocked on the owner (⛔).
 
 **What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
 (`english/integration` → `main`), then run `DEPLOY.md` steps 2-6.
@@ -69,6 +69,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B19 | Pack 13: friends and duels | ✅ | [#128](https://github.com/mohamedsaber3108/New_English/pull/128) |
 | B20 | Pack 14: teacher mode | ✅ | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) |
 | B21 | Pack 15: A/B tests on engine settings | ✅ | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) |
+| B22 | Pack 16: visual scene editor | ✅ | [#131](https://github.com/mohamedsaber3108/New_English/pull/131) |
 
 ## C. New features (owner list of 20)
 
@@ -106,7 +107,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D5 | Weekly cap on automatic messages | ✅ PR 112 |
 | D6 | Channels (push, email) | ⛔ needs push keys and an email service |
 | D7 | Message templates with live preview | ✅ pack 3 |
-| D8 | Visual scene editor | ❌ |
+| D8 | Visual scene editor | ✅ pack 16 (Control Center > Situations: forms for steps, answers and goals, a map of steps with warnings for unreachable steps and goals, live server checks and a try-it panel; the JSON view stays; no database change) |
 | D9 | Import and export scenes | ✅ pack 3 (all checked before any is saved, audited) |
 | D10 | Scene drop-off report | ✅ pack 3 (anonymous counts, migration 020) |
 | D11 | Adaptive hints in scenes | ✅ pack 9 (after 3 misses in a scene the next hint shows at once; Control Center switch) |
@@ -132,8 +133,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 82. Done ✅ 55, partial 🟡 19, blocked ⛔ 7, not started ❌ 1.
-Weighted (✅ 1, 🟡 0.5): 79% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 83. Done ✅ 57, partial 🟡 19, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 80% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
