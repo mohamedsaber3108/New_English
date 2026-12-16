@@ -64,7 +64,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
-| B18 | Pack 12: shadowing with a pitch overlay | 🟡 | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) open, not merged; review requested changes |
+| B18 | Pack 12: shadowing with a pitch overlay | 🟡 | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) fixes pushed, re-review |
 
 ## C. New features (owner list of 20)
 
@@ -80,7 +80,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
 | C9 | Review timing fitted per learner | ✅ | pack 11: each learner's FSRS-6 weights fit their own review history (after 60 reviews, weekly after that), kept only when they beat the defaults on held-out reviews; runs with `SCHEDULER=fsrs` |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
-| C11 | Shadowing with pitch overlay | 🟡 | PR 125 is built and pushed but not verified: review found the direction score stays 0, a microphone stream can leak on a failed start, and wh-questions get the wrong melody. Needs fixes and re-review before merge | |
+| C11 | Shadowing with pitch overlay | 🟡 | pack 12: the review findings are fixed (direction scoring, microphone cleanup, wh-questions, DC/500 Hz spikes, timing and accessibility). Fixes pushed; re-review before merge |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ❌ | |
