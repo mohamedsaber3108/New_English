@@ -7,7 +7,7 @@
 // Only settings that are safe to differ per learner can be tested (TESTABLE). Shared or global ones (the daily
 // challenge, streak freezes, automation, announcements, "engine on") are not on the list.
 import {createHash, randomUUID} from 'node:crypto';
-import {validateControl} from './control.js';
+import {validateControl, ENGINE_CATALOG} from './control.js';
 import {experimentsDb} from '../db/experiments.js';
 
 export const EXPERIMENTS_KEY = 'experiments';
@@ -46,6 +46,9 @@ export function cleanExperiment(input = {}, currentCtl) {
   if (!isTestable(engine, param)) throw bad(400, `"${engine}.${param}" cannot be tested. Testable settings: ${Object.entries(TESTABLE).map(([e, p]) => `${e} (${p.join(', ')})`).join('; ')}.`);
   const split = input.split == null || input.split === '' ? 50 : Number(input.split);
   if (!Number.isInteger(split) || split < LIMITS.minSplit || split > LIMITS.maxSplit) throw bad(400, `split is the percentage of learners who get B, a whole number from ${LIMITS.minSplit} to ${LIMITS.maxSplit}.`);
+  // The value must already be the right kind: the Control Center's own coercion would turn null, '' or true into 0 or 1.
+  const type = ENGINE_CATALOG.find(e => e.id === engine)?.params[param]?.type;
+  if ((type === 'number' && !(typeof input.value === 'number' && Number.isFinite(input.value))) || (type === 'boolean' && typeof input.value !== 'boolean') || (type === 'enum' && typeof input.value !== 'string')) throw bad(400, `B must be a ${type === 'number' ? 'number' : type === 'boolean' ? 'true or false value' : 'listed choice'}.`);
   // The same checks the Control Center applies to the setting itself (type, range, allowed values).
   const value = validateControl(currentCtl, {[engine]: {[param]: input.value}})[engine][param];
   if (same(value, currentCtl.engines[engine][param])) throw bad(400, 'B is the same as the current value. Choose a different value to test.');
@@ -121,8 +124,8 @@ export function createExperiments(repo, {control, controlCached}) {
       const key = `${exp.id}:${userId}`;
       if (seen.has(key)) continue;
       if (seen.size > 50000) seen.clear();
-      seen.add(key);
       if (await experimentsDb.expose(await getDb(), exp.id, userId, variantFor(exp, userId))) n++;
+      seen.add(key); // only after the write worked, so a failed write is tried again on the next visit
     }
     return n;
   }
@@ -193,7 +196,10 @@ export function createExperiments(repo, {control, controlCached}) {
     if (!exp) throw bad(404, 'No experiment with that id.');
     if (!exp.startedAt) return {experiment: publicView(exp), ...analyse({})};
     const end = exp.stoppedAt ? Date.parse(exp.stoppedAt) : now;
-    return {experiment: publicView(exp), ...analyse(await experimentsDb.outcomes(db, id, new Date(end).toISOString()))};
+    // If the Control Center value was edited after the test began, group A is no longer the value the test started with.
+    const nowValue = (await control(db)).engines?.[exp.engine]?.[exp.param];
+    const warning = !same(nowValue, exp.control) ? `The ${exp.engine}.${exp.param} setting was changed in the Control Center after this test started (from ${JSON.stringify(exp.control)} to ${JSON.stringify(nowValue)}). Group A may not be what you meant to compare. Stop this test and start a new one.` : null;
+    return {experiment: publicView(exp), warning, ...analyse(await experimentsDb.outcomes(db, id, new Date(end).toISOString()))};
   }
   return {list, create, start, stop, remove, results, controlFor, expose, running, invalidate};
 }

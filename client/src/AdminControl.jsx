@@ -245,15 +245,15 @@ function Experiments({can, onAuthLost}) {
       <Msg act={act}/>
       {ex.d.items.length === 0 ? <p className="cc-muted">No experiments yet.</p> : <ul className="cc-list">{ex.d.items.map(x => <li key={x.id}><div><b>{x.name}</b> <Badge tone={STATUS_TONE[x.status]}>{x.status}</Badge><small>{x.engine}.{x.param}: {show(x.control)} → {show(x.value)} · {x.split}% get B{x.startedAt ? ` · started ${fmtDate(x.startedAt)}` : ''}{x.stoppedAt ? ` · stopped ${fmtDate(x.stoppedAt)}` : ''}</small></div>
         <span className="ad-row">
-          {x.startedAt && <button className="ad-btn ghost" disabled={act.busy} onClick={() => showResults(x.id)}>Results</button>}
-          {can && x.status === 'draft' && <button className="ad-btn" disabled={act.busy} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/start`, 'POST', `Why are you starting "${x.name}"? Learners will start seeing B.`, 'Started. Learners see their group within seconds.')}>Start</button>}
-          {can && x.status === 'running' && <button className="ad-btn" disabled={act.busy} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/stop`, 'POST', `Why are you stopping "${x.name}"?`, 'Stopped. Everyone is back on the Control Center value.')}>Stop</button>}
+          {x.startedAt && <button className="ad-btn ghost" disabled={act.busy} aria-label={`Results for ${x.name}`} onClick={() => showResults(x.id)}>Results</button>}
+          {can && x.status === 'draft' && <button className="ad-btn" disabled={act.busy} aria-label={`Start ${x.name}`} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/start`, 'POST', `Why are you starting "${x.name}"? Learners will start seeing B.`, 'Started. Learners see their group within seconds.')}>Start</button>}
+          {can && x.status === 'running' && <button className="ad-btn" disabled={act.busy} aria-label={`Stop ${x.name}`} onClick={() => doit(`control/experiments/${encodeURIComponent(x.id)}/stop`, 'POST', `Why are you stopping "${x.name}"?`, 'Stopped. Everyone is back on the Control Center value.')}>Stop</button>}
           {can && x.status !== 'running' && <button className="ad-btn ghost" disabled={act.busy} aria-label={`Delete ${x.name}`} onClick={() => confirm(`Delete "${x.name}" and its records?`) && doit(`control/experiments/${encodeURIComponent(x.id)}`, 'DELETE', `Why are you deleting "${x.name}"?`, 'Deleted.')}><Trash2 size={14}/></button>}
         </span></li>)}</ul>}
-      {res && <div className="x-card" role="status" aria-live="polite"><h4>Results: {res.experiment.name}</h4>
+      {res && <div className="x-card"><h4>Results: {res.experiment.name}</h4>{res.warning && <Notice kind="error">{res.warning}</Notice>}
         <table className="cc-table"><thead><tr><th scope="col">Group</th><th scope="col">Learners</th><th scope="col">Counted for comeback</th><th scope="col">Came back</th><th scope="col">Avg XP</th></tr></thead>
           <tbody>{['A', 'B'].map(g => <tr key={g}><td>{g === 'A' ? 'A (current)' : 'B (test)'}</td><td>{res[g].n}</td><td>{res[g].eligible}</td><td>{res[g].returnRate == null ? '—' : res[g].returnRate + '%'}</td><td>{res[g].avgXp ?? '—'}</td></tr>)}</tbody></table>
-        <p>{res.summary}</p><p className="cc-muted">Came back: practised at least 24 hours after first seeing their version. Only learners shown their version a day ago or more are counted.</p></div>}
+        <p role="status">{res.summary}</p><p className="cc-muted">Came back: practised at least 24 hours after first seeing their version. Only learners shown their version a day ago or more are counted.</p></div>}
     </div>
     {can && <form className="x-card cc-form" onSubmit={create}><h3><FlaskConical size={18}/> New experiment</h3>
       <label className="cc-field wide"><span>Name</span><input required minLength={3} maxLength={80} value={f.name} onChange={e => setF({...f, name: e.target.value})}/></label>

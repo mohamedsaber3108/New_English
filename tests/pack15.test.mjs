@@ -25,6 +25,7 @@ const good = cleanExperiment({name: ' Slower <b>voice</b> ', engine: 'voice', pa
 ok(good.name === 'Slower voice' && good.value === 0.8 && good.control === ctl.engines.voice.ttsRate && good.split === 40, 'a valid experiment keeps the current value as the control');
 ok(cleanExperiment({name: 'Default split', engine: 'voice', param: 'shadowing', value: false}, ctl).split === 50, 'the default split is 50%');
 const bad400 = input => code(() => cleanExperiment(input, ctl), 400);
+ok(await bad400({name: 'Wrong type', engine: 'situations', param: 'hintsAfterMisses', value: true}) && await bad400({name: 'Wrong type', engine: 'situations', param: 'hintsAfterMisses', value: null}) && await bad400({name: 'Wrong type', engine: 'voice', param: 'shadowing', value: 0}) && await bad400({name: 'Wrong type', engine: 'voice', param: 'accent', value: 5}), 'the test value must be the right kind, not coerced from true, null or 0');
 ok(await bad400({name: 'x', engine: 'voice', param: 'ttsRate', value: 0.8}) && await bad400({name: 'Bad one', engine: 'voice', param: 'enabled', value: false}) && await bad400({name: 'Bad one', engine: 'voice', param: 'ttsRate', value: 99}) && await bad400({name: 'Bad one', engine: 'situations', param: 'strictness', value: 'wild'}) && await bad400({name: 'Same', engine: 'voice', param: 'ttsRate', value: ctl.engines.voice.ttsRate}), 'name, setting, range, allowed values and "same as now" are checked');
 ok(await bad400({name: 'Split', engine: 'voice', param: 'ttsRate', value: 0.8, split: 5}) && await bad400({name: 'Split', engine: 'voice', param: 'ttsRate', value: 0.8, split: 95}) && await bad400({name: 'Split', engine: 'voice', param: 'ttsRate', value: 0.8, split: 50.5}), 'the split is a whole number from 10 to 90');
 
@@ -97,18 +98,24 @@ try {
   for (const id of bUsers.slice(0, 3)) await db.tx(q => repo.learning.insertActivity(q, activity(id, 30, Date.now() - DAY)));      // came back
   for (const id of aUsers.slice(0, 1)) await db.tx(q => repo.learning.insertActivity(q, activity(id, 20, Date.now() - DAY)));
   await db.tx(q => repo.learning.insertActivity(q, activity(aUsers[1], 50, Date.now() - 3 * DAY + 1000))); // same day: XP but not "came back"
+  await db.tx(q => repo.learning.insertActivity(q, {...activity(aUsers[2], 500, Date.now() - DAY), kind: 'bonus'}));
   const out = await experimentsDb.outcomes(db, draft.id, new Date().toISOString());
   ok(out.B.returned === 3 && out.A.returned === 1 && out.B.n === bUsers.length && out.A.n === aUsers.length && out.A.eligible === aUsers.length && out.B.xp === 90 && out.A.xp === 70, 'outcomes count who came back (a day later) and XP per group');
+  ok(out.A.returned === 1 && out.A.xp === 70, 'bonus-XP rows (for example from a win-back message) are not a comeback and not practice XP');
   const res = await X.results(db, draft.id);
+  ok(res.warning === null, 'no warning while the Control Center value is unchanged');
   ok(res.experiment.id === draft.id && res.verdict === 'not-enough-data' && res.A.n === aUsers.length && !JSON.stringify(res).includes('@example.com'), 'results are read per group, with no learner details');
   await db.tx(q => q.query("UPDATE experiment_exposures SET exposed_at = now() WHERE experiment_id = $1", [draft.id]));
   ok((await experimentsDb.outcomes(db, draft.id, new Date().toISOString())).A.eligible === 0, 'a learner shown their version less than a day ago does not count in the comeback rate yet');
 
+  await stage3.saveControl(db, {voice: {ttsRate: 0.7}}, {email: 'admin@example.com'});
+  stage3.invalidate();
+  ok(/changed in the Control Center after this test started/.test((await X.results(db, draft.id)).warning || ''), 'results warn when the tested setting was edited after the start');
   console.log('-- stop and delete');
   const stopped = await X.stop(db, draft.id, {reason: 'done', actor});
   ok(stopped.status === 'stopped' && stopped.stoppedAt && (await X.running(getDb)).length === 0, 'stopping ends the test at once');
   X.invalidate();
-  ok((await stage3.platformConfig(getDb, bUsers[0])).engines.voice.ttsRate === ctl.engines.voice.ttsRate, 'after the stop every learner is back on the Control Center value');
+  ok((await stage3.platformConfig(getDb, bUsers[0])).engines.voice.ttsRate === 0.7, 'after the stop every learner is back on the Control Center value');
   const newcomer = 'lrn-late'; await db.tx(q => repo.users.create(q, {id: newcomer, email: 'late@example.com', name: 'Late', password: 'x'}));
   await stage3.platformConfig(getDb, newcomer); await new Promise(r => setTimeout(r, 100));
   ok((await db.query('SELECT 1 FROM experiment_exposures WHERE user_id = $1', [newcomer])).rows.length === 0, 'no one is recorded after a test has stopped');

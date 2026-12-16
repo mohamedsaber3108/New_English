@@ -40,7 +40,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   const optionalUser = async req => { try { return (await customer.sessionFromRequest(req))?.user || null; } catch { return null; } };
 
   // C19: the signed-in learner's id, but only while an A/B test is running (no extra session lookup otherwise).
-  const expUser = async req => (await stage3.experiments.running(getDb)).length ? ((await optionalUser(req))?.id || null) : null;
+  // If the test list cannot be read, learners get the plain settings instead of an error.
+  const expUser = async req => { try { return (await stage3.experiments.running(getDb)).length ? ((await optionalUser(req))?.id || null) : null; } catch { return null; } };
 
   router.get('/platform/config', async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb, await expUser(req))); } catch (e) { fail(res, e); }
