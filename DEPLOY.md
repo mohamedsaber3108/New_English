@@ -21,6 +21,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 13: friends by code and seven-day duels | [#128](https://github.com/mohamedsaber3108/New_English/pull/128) | `024_friends_duels` (three new tables and indexes) |
 | Pack 14: teacher mode (off unless `TEACHER_MODE=on`) | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) | `025_teacher_mode` (four new tables) |
 | Pack 15: A/B tests on engine settings (Control Center > Experiments; nothing runs until an admin starts a test) | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) | `026_experiments` (one new table) |
+| Pack 16: visual scene editor (Control Center > Situations; scenes are saved by the same route as before) | [#131](https://github.com/mohamedsaber3108/New_English/pull/131) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).
