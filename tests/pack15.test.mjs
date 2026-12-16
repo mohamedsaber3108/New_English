@@ -105,8 +105,8 @@ try {
   const res = await X.results(db, draft.id);
   ok(res.warning === null, 'no warning while the Control Center value is unchanged');
   ok(res.experiment.id === draft.id && res.verdict === 'not-enough-data' && res.A.n === aUsers.length && !JSON.stringify(res).includes('@example.com'), 'results are read per group, with no learner details');
-  await db.tx(q => q.query("UPDATE experiment_exposures SET exposed_at = now() WHERE experiment_id = $1", [draft.id]));
-  ok((await experimentsDb.outcomes(db, draft.id, new Date().toISOString())).A.eligible === 0, 'a learner shown their version less than a day ago does not count in the comeback rate yet');
+  await db.tx(q => q.query("UPDATE experiment_exposures SET exposed_at = now() - interval '1 hour' WHERE experiment_id = $1", [draft.id]));
+  ok((await experimentsDb.outcomes(db, draft.id, new Date().toISOString())).A.eligible === 0 && (await experimentsDb.outcomes(db, draft.id, new Date().toISOString())).A.n === aUsers.length, 'a learner shown their version less than a day ago is counted, but not yet in the comeback rate');
 
   await stage3.saveControl(db, {voice: {ttsRate: 0.7}}, {email: 'admin@example.com'});
   stage3.invalidate();
