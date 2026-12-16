@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 76% (see the count at the end).**
+**Overall: about 77% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -16,16 +16,16 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 - Pack 11 (PR 124): per-learner FSRS-6 review timing, on only with `SCHEDULER=fsrs` (migration 023).
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
 
-**Merged since the handover:** pack 12 (PR 125) fixed the review findings and merged with green CI. C11 is done.
-Pack 13 (PR 128) adds friends and duels; see the open PR for its review.
+**Merged since the handover:** pack 12 (PR 125, pitch overlay), pack 13 (PR 128, friends and duels, migration 024)
+and pack 14 (PR 129, teacher mode, migration 025). Each had a review and green CI. C11, C14 and C15 are done.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
 
-**Not started:** C14 friends and duels, C15 teacher mode, C19 A/B tests and D8 visual scene editor.
+**Not started:** C19 A/B tests and D8 visual scene editor.
 
 **What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
-(`english/integration` → `main`), then run `DEPLOY.md` steps 2-6. Do not merge PR 125 until its fixes are reviewed.
+(`english/integration` → `main`), then run `DEPLOY.md` steps 2-6.
 
 ## A. Audit request (2026-12-10)
 
@@ -65,7 +65,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
 | B18 | Pack 12: shadowing with a pitch overlay | ✅ | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) |
-| B19 | Pack 13: friends and duels | ✅ | this PR |
+| B19 | Pack 13: friends and duels | ✅ | [#128](https://github.com/mohamedsaber3108/New_English/pull/128) |
+| B20 | Pack 14: teacher mode | ✅ | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) |
 
 ## C. New features (owner list of 20)
 
@@ -85,7 +86,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ✅ | pack 13: friend codes, requests and seven-day XP duels; scores come from server-recorded learning XP, names are shortened and no email or phone is shared |
-| C15 | Teacher mode | ❌ | |
+| C15 | Teacher mode | ✅ code / ⛔ needs `TEACHER_MODE=on` and `TEACHER_EMAILS` | pack 14: classes joined by an 8-character code, assignments and completions, teacher view with shortened names, completions and 7-day XP. Off by default; teachers are the verified emails the owner lists |
 | C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
 | C18 | Listening lessons with clickable transcript | ✅ | pack 2: each sentence plays on click, "listen to all" marks the current sentence |
@@ -129,8 +130,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 80. Done ✅ 51, partial 🟡 19, blocked ⛔ 7, not started ❌ 3.
-Weighted (✅ 1, 🟡 0.5): 76% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 81. Done ✅ 53, partial 🟡 19, blocked ⛔ 7, not started ❌ 2.
+Weighted (✅ 1, 🟡 0.5): 77% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
@@ -140,6 +141,7 @@ Weighted (✅ 1, 🟡 0.5): 76% of rows. Some ✅ rows are built but wait for a 
 | Privacy policy and terms naming the Mastercard Gateway and Bank of Alexandria | B5 | approved text (legal) |
 | AI provider key and a monthly spend limit | A4, C4, C5 (scene drafts are built and wait for the key) | `OPENAI_API_KEY` (or chosen provider) and a number |
 | A small CPU server, or yes to run Whisper and LanguageTool on this one | C3, C7 (grammar checks are built and wait for `LANGUAGETOOL_URL`) | decision |
+| Who may teach: the verified emails for `TEACHER_EMAILS`, and a yes to switch on `TEACHER_MODE=on` (default taken: off, no teachers) | C15 | decision |
 | Whether to switch review timing to FSRS (`SCHEDULER=fsrs`). It replaces SM-2; per-learner fits start after 60 reviews and only beat the defaults when held-out reviews are better | C9 | decision |
 | Privacy page: one line saying writing sent to "Check grammar" goes to our own grammar server and is not stored (the studio already shows this notice in English and Arabic; LanguageTool keeps no texts by default, and our request log stores no bodies) | C7 | text (legal text is yours) |
 | Push notification keys (VAPID) | C12, D6 | yes to generate them on the server |

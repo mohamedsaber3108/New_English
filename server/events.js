@@ -18,7 +18,7 @@ export const ACTIVITY_IDS = ['airport', 'cafe', 'interview', 'investor', 'hotel'
 // fails when the client has a page that is missing here.
 export const PAGES = ['landing', 'languages', 'method', 'pricing', 'groups', 'contact', 'faq', 'about', 'account', 'support', 'privacy', 'terms', 'resources', 'placement',
   'forgot-password', 'reset-password', 'verify-email', 'payment-result', 'refund', 'acceptable', 'accessibility', 'data',
-  'home', 'path', 'coach', 'practice', 'world', 'review', 'progress', 'pronunciation', 'writing', 'story', 'group', 'friends', 'settings', 'engines', 'admin', 'situations', 'voice', 'achievements', 'reader'];
+  'home', 'path', 'coach', 'practice', 'world', 'review', 'progress', 'pronunciation', 'writing', 'story', 'group', 'friends', 'classes', 'settings', 'engines', 'admin', 'situations', 'voice', 'achievements', 'reader'];
 
 export const EVENT_CATALOG = {
   page_view: {description: 'A page or screen was opened.', meta: {}},

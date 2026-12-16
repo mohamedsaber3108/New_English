@@ -14,6 +14,7 @@ import {arCount} from './aiusage.js';
 import {createLearning, learnerCard} from './learning.js';
 import {fitStatus, MIN_FIT_REVIEWS} from './fsrs-fit.js';
 import {createSocial, shortName} from './social.js';
+import {createTeacher} from './teacher.js';
 import {learnerModel} from './learnermodel.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
@@ -24,6 +25,7 @@ import {certificatesEnabled, issue as issueCertificate, listFor as listCertifica
 
 const learning = createLearning(repo);
 const social = createSocial(repo);
+const teacher = createTeacher(repo);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacyFile = process.env.CUSTOMER_DB_FILE || join(root, 'data', 'customers.json');
 const maxAge = 30 * 24 * 60 * 60 * 1000;
@@ -272,6 +274,30 @@ export function customerRouter() {
     if (!rl.allowed) return res.status(429).json({error: 'Too many duels started. Try again later.'});
     res.json(await social.challenge(await getDb(), req.customer.id, req.body?.friendId));
   }));
+  // C15: teacher mode (TEACHER_MODE=on). Teachers are the verified emails in TEACHER_EMAILS. A class is visible only
+  // to its teacher and its members; the teacher sees shortened names, completions and recent XP.
+  const teacherRoute = (limitName, limit, fn) => (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rl = await authLimiter.consume(`${limitName}:${req.customer.id}`, limit, 3600000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again later.'});
+    res.json(await fn(await getDb(), req.customer, req));
+  });
+  router.get('/customer/classes', requireUser, (req, res) => send(res, async () => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rl = await authLimiter.consume(`classes-read:${req.customer.id}`, 60, 60000);
+    if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again in a minute.'});
+    res.json(await teacher.status(await getDb(), req.customer));
+  }));
+  router.post('/customer/classes', requireLearningAccess, teacherRoute('class-create', 20, (db, u, req) => teacher.createClass(db, u, req.body)));
+  router.post('/customer/classes/join', requireLearningAccess, teacherRoute('class-join', 20, (db, u, req) => teacher.join(db, u, req.body?.code)));
+  router.get('/customer/classes/:id', requireUser, (req, res) => send(res, async () => { res.setHeader('Cache-Control', 'no-store'); res.json(await teacher.classView(await getDb(), req.customer, req.params.id)); }));
+  router.post('/customer/classes/:id/code', requireLearningAccess, teacherRoute('class-code', 10, (db, u, req) => teacher.rotateCode(db, u, req.params.id)));
+  router.delete('/customer/classes/:id', requireLearningAccess, teacherRoute('class-delete', 20, (db, u, req) => teacher.deleteClass(db, u, req.params.id)));
+  router.post('/customer/classes/:id/leave', requireLearningAccess, teacherRoute('class-leave', 30, (db, u, req) => teacher.leave(db, u, req.params.id)));
+  router.post('/customer/classes/:id/assignments', requireLearningAccess, teacherRoute('assignment-create', 60, (db, u, req) => teacher.addAssignment(db, u, req.params.id, req.body)));
+  router.delete('/customer/classes/assignments/:id', requireLearningAccess, teacherRoute('assignment-delete', 60, (db, u, req) => teacher.removeAssignment(db, u, req.params.id)));
+  router.post('/customer/classes/:id/assignments/:aid/complete', requireLearningAccess, teacherRoute('assignment-complete', 200, (db, u, req) => teacher.complete(db, u, req.params.id, req.params.aid)));
+  router.delete('/customer/classes/:id/members/:learnerId', requireLearningAccess, teacherRoute('class-member', 60, (db, u, req) => teacher.removeMember(db, u, req.params.id, req.params.learnerId)));
   router.get('/customer/social/duels/:id', requireUser, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
     const db = await getDb(), d = await repo.social.duelById(db, String(req.params.id));
@@ -346,6 +372,8 @@ export function customerRouter() {
       friends: (await repo.social.friends(db, u.id)).map(f => f.id),
       friendRequests: {incoming: (await repo.social.incoming(db, u.id)).map(r => ({...r, name: shortName(r.name)})), outgoing: (await repo.social.outgoing(db, u.id)).map(r => ({...r, name: shortName(r.name)}))},
       duels: await repo.social.duelsFor(db, u.id, 50),
+      classesJoined: await repo.teacher.classesFor(db, u.id),
+      classesTaught: (await repo.teacher.classesOf(db, u.id)).map(c => ({id: c.id, name: c.name, members: c.members})),
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
