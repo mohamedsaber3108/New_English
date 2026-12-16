@@ -16,6 +16,7 @@ import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {chat as aiChat, aiConfigured} from '../ai.js';
 import {cleanBrief, draftMessages, parseDraft, freeId} from './aidraft.js';
+import {TESTABLE} from './experiments.js';
 import {createHash} from 'node:crypto';
 
 export const CONTROL_ROUTES = {
@@ -40,6 +41,12 @@ export const CONTROL_ROUTES = {
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
   'GET /admin/control/insights': 'dashboard.read',
+  'GET /admin/control/experiments': 'dashboard.read',
+  'POST /admin/control/experiments': 'engines.write',
+  'POST /admin/control/experiments/:id/start': 'engines.write',
+  'POST /admin/control/experiments/:id/stop': 'engines.write',
+  'DELETE /admin/control/experiments/:id': 'engines.write',
+  'GET /admin/control/experiments/:id/results': 'dashboard.read',
 };
 
 export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can = () => false}) {
@@ -195,6 +202,42 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       await d.tx(q => audit(q, {event: 'situation_ai_drafted', actor: actorOf(req), target, meta: {reason, topic: brief.topic, level: brief.level, draftId: situation?.id || null, valid: !parsed.errors.length}}));
       res.json({situation, errors});
     } catch (e) { fail(res, e); }
+  });
+  // Feature C19: A/B tests on engine settings. Starting one changes one setting for a share of learners; it is audited
+  // like any other settings change and never changes the Control Center value itself.
+  router.get('/admin/control/experiments', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.json({items: await stage3.experiments.list(await db()), testable: TESTABLE}); } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/experiments', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.experiments.create(d, {input: req.body, by: req.admin?.email || req.admin?.id || null, reason, actor: actorOf(req)});
+      res.json({item, items: await stage3.experiments.list(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/experiments/:id/start', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.experiments.start(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
+      res.json({item, items: await stage3.experiments.list(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/control/experiments/:id/stop', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      const item = await stage3.experiments.stop(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
+      res.json({item, items: await stage3.experiments.list(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.delete('/admin/control/experiments/:id', requireAdmin('engines.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db();
+      await stage3.experiments.remove(d, String(req.params.id).slice(0, 64), {reason, actor: actorOf(req)});
+      res.json({items: await stage3.experiments.list(d)});
+    } catch (e) { fail(res, e); }
+  });
+  router.get('/admin/control/experiments/:id/results', requireAdmin('dashboard.read'), async (req, res) => {
+    try { res.json(await stage3.experiments.results(await db(), String(req.params.id).slice(0, 64))); } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }

@@ -20,6 +20,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 12: shadowing with a pitch overlay | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) | none (pitch is measured in the browser; no audio is uploaded) |
 | Pack 13: friends by code and seven-day duels | [#128](https://github.com/mohamedsaber3108/New_English/pull/128) | `024_friends_duels` (three new tables and indexes) |
 | Pack 14: teacher mode (off unless `TEACHER_MODE=on`) | [#129](https://github.com/mohamedsaber3108/New_English/pull/129) | `025_teacher_mode` (four new tables) |
+| Pack 15: A/B tests on engine settings (Control Center > Experiments; nothing runs until an admin starts a test) | [#130](https://github.com/mohamedsaber3108/New_English/pull/130) | `026_experiments` (one new table) |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).
@@ -81,14 +82,14 @@ fi
 ## Step 5. Pull, install, build, migrate, restart (on the server; paste once)
 
 `deploy.sh` does all of it: it fetches `main`, installs packages (`npm ci`), builds the site, switches the release,
-restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021, 022, 023, 024 and 025 run when the app starts. Migration 024 builds its index on `learning_activities` inside the start-up migration; run the deploy in the low-traffic window you use for schema changes.
+restarts the `usam-language` service and waits for `/api/ready`. Migrations 020, 021, 022, 023, 024, 025 and 026 run when the app starts. Migration 024 builds its index on `learning_activities` inside the start-up migration; run the deploy in the low-traffic window you use for schema changes.
 If the app is not ready, it puts the old release back by itself.
 
 ```bash
 if [ -s "$HOME/english-prev-live.txt" ]; then
   if sudo -u usam-language DEPLOY_REF=main /opt/usam-language/repo/scripts/deploy.sh; then
     echo "DEPLOYED=$(sudo cat /opt/usam-language/current/REVISION)"
-    psql "$DATABASE_URL" -c "SELECT name FROM schema_migrations WHERE name IN ('020_situation_funnel.sql', '021_voice_sounds.sql', '022_activity_day_index.sql', '023_fsrs_learner_fit.sql', '024_friends_duels.sql', '025_teacher_mode.sql') ORDER BY name;"
+    psql "$DATABASE_URL" -c "SELECT name FROM schema_migrations WHERE name IN ('020_situation_funnel.sql', '021_voice_sounds.sql', '022_activity_day_index.sql', '023_fsrs_learner_fit.sql', '024_friends_duels.sql', '025_teacher_mode.sql', '026_experiments.sql') ORDER BY name;"
     sudo systemctl status usam-language --no-pager | head -3
     echo "STEP 5 OK"
   else
@@ -99,7 +100,7 @@ else
 fi
 ```
 
-You should see all six migration names. The line `curl: (7) Failed to connect` during the restart is normal.
+You should see all seven migration names. The line `curl: (7) Failed to connect` during the restart is normal.
 
 ## Step 6. Check that the site works (on the server)
 
