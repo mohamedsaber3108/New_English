@@ -23,7 +23,7 @@ try { await access('dist/index.html'); } catch { console.error('pack-ui.e2e: dis
 const dir = await mkdtemp(join(tmpdir(), 'usam-packui-'));
 const people = {owner: `owner-${RUN}@example.com`, teacher: `tara-${RUN}@example.com`, gina: `gina-${RUN}@example.com`, hank: `hank-${RUN}@example.com`, sana: `sana-${RUN}@example.com`};
 const env = {...process.env, NODE_ENV: 'test', DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), PGLITE_DATA_DIR: join(dir, 'pglite'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '5000',
-  AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: 'e2e-mfa-key-0123456789abcdef', ACCESS_ENFORCEMENT: 'open', TEACHER_MODE: 'on', TEACHER_EMAILS: people.teacher, VITE_STATIC_PREVIEW: ''};
+  AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: rnd(), ACCESS_ENFORCEMENT: 'open', TEACHER_MODE: 'on', TEACHER_EMAILS: people.teacher, VITE_STATIC_PREVIEW: ''};
 const run = (args, extra = {}) => new Promise(res => { const p = spawn(process.execPath, args, {env: {...env, ...extra}, stdio: ['ignore', 'pipe', 'pipe']}); let o = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('exit', c => res({c, o})); });
 
 let server, browser;
