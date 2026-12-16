@@ -17,15 +17,15 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 9: adaptive hints in scenes, hidden achievements | PR 122 | none |
 | Pack 10: AI scene drafts (needs a key), grammar checks for signed-in learners (needs LanguageTool) | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) | none |
 | Pack 11: per-learner FSRS review timing (on when `SCHEDULER=fsrs`) | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) | `023_fsrs_learner_fit` (two new tables; review history stays per learner) |
-| Pack 12: shadowing with a pitch overlay | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) (open, not merged yet) | none (pitch is measured in the browser; no audio is uploaded) |
+| Pack 12: shadowing with a pitch overlay | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) | none (pitch is measured in the browser; no audio is uploaded) |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
-[PR 118](https://github.com/mohamedsaber3108/New_English/pull/118). Pack 12 (PR 125) is NOT in this release: its review found bugs and it is not merged.
+[PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).
 All new migrations only add tables and indexes. Payments, certificates and automatic messages stay off. FSRS review timing stays off until `SCHEDULER=fsrs` is set.
 
 ## Step 1. Merge on GitHub (your computer, browser)
 
-Open [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118) (`english/integration` into `main`) and merge it (button "Merge pull request"). Do not merge PR 125.
+Open [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118) (`english/integration` into `main`) and merge it (button "Merge pull request").
 Then note the new `main` commit. On your computer:
 
 ```bash

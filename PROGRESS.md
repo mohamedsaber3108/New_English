@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 73% (see the count at the end).**
+**Overall: about 74% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -16,8 +16,7 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 - Pack 11 (PR 124): per-learner FSRS-6 review timing, on only with `SCHEDULER=fsrs` (migration 023).
 - `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
 
-**Not merged:** pack 12 (PR 125) is open. Its review found a pitch-scoring bug, microphone cleanup races and a
-wrong question melody. It must be fixed and re-reviewed before it can merge. C11 is therefore not done.
+**Merged since the handover:** pack 12 (PR 125) fixed the review findings and merged with green CI. C11 is done.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
 grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
@@ -64,7 +63,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | B15 | Pack 9: adaptive hints, hidden achievements | ✅ | PR 122 |
 | B16 | Pack 10: AI scene drafts, grammar checks | ✅ | [#123](https://github.com/mohamedsaber3108/New_English/pull/123) |
 | B17 | Pack 11: per-learner FSRS review timing | ✅ | [#124](https://github.com/mohamedsaber3108/New_English/pull/124) |
-| B18 | Pack 12: shadowing with a pitch overlay | 🟡 | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) fixes pushed, re-review |
+| B18 | Pack 12: shadowing with a pitch overlay | ✅ | [#125](https://github.com/mohamedsaber3108/New_English/pull/125) |
 
 ## C. New features (owner list of 20)
 
@@ -80,7 +79,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | C8 | Adaptive placement test | ✅ | already built: `server/placement.js`, flag `PLACEMENT_V2` (off) |
 | C9 | Review timing fitted per learner | ✅ | pack 11: each learner's FSRS-6 weights fit their own review history (after 60 reviews, weekly after that), kept only when they beat the defaults on held-out reviews; runs with `SCHEDULER=fsrs` |
 | C10 | Example sentences with audio (Tatoeba) | ⛔ | licence (CC-BY) and attribution decision |
-| C11 | Shadowing with pitch overlay | 🟡 | pack 12: the review findings are fixed (direction scoring, microphone cleanup, wh-questions, DC/500 Hz spikes, timing and accessibility). Fixes pushed; re-review before merge |
+| C11 | Shadowing with pitch overlay | ✅ | pack 12: Voice Studio > Shadowing shows a model melody and the learner's own pitch line, with a match score. Pitch is measured in the browser; no audio is uploaded. The model is a guide, not a teacher's recording |
 | C12 | Web push reminders | ⛔ | needs VAPID keys and a push library decision |
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ❌ | |
@@ -128,8 +127,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 79. Done ✅ 47, partial 🟡 21, blocked ⛔ 7, not started ❌ 4.
-Weighted (✅ 1, 🟡 0.5): 73% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 79. Done ✅ 49, partial 🟡 19, blocked ⛔ 7, not started ❌ 4.
+Weighted (✅ 1, 🟡 0.5): 74% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
