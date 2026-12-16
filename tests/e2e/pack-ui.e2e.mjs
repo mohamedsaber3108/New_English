@@ -22,7 +22,7 @@ try { await access('dist/index.html'); } catch { console.error('pack-ui.e2e: dis
 
 const dir = await mkdtemp(join(tmpdir(), 'usam-packui-'));
 const people = {owner: `owner-${RUN}@example.com`, teacher: `tara-${RUN}@example.com`, gina: `gina-${RUN}@example.com`, hank: `hank-${RUN}@example.com`, sana: `sana-${RUN}@example.com`};
-const env = {...process.env, NODE_ENV: 'test', DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '5000',
+const env = {...process.env, NODE_ENV: 'test', DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), PGLITE_DATA_DIR: join(dir, 'pglite'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', API_RATE_LIMIT_PER_MIN: '5000',
   AUDIT_HMAC_KEY: rnd(), ADMIN_MFA_KEY: 'e2e-mfa-key-0123456789abcdef', ACCESS_ENFORCEMENT: 'open', TEACHER_MODE: 'on', TEACHER_EMAILS: people.teacher, VITE_STATIC_PREVIEW: ''};
 const run = (args, extra = {}) => new Promise(res => { const p = spawn(process.execPath, args, {env: {...env, ...extra}, stdio: ['ignore', 'pipe', 'pipe']}); let o = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('exit', c => res({c, o})); });
 
@@ -60,7 +60,7 @@ try {
   await hank.page.getByLabel('Friend code').fill(code);
   await hank.page.getByRole('button', {name: 'Send request'}).click();
   await hank.page.getByText(/Friend request sent to Gina G\./).waitFor({timeout: 10000});
-  ok(true, 'a friend request by code is sent and shows only a short name');
+  ok(await hank.page.getByText('Waiting for').isVisible() && !(await hank.page.locator('main').innerText()).includes('Gina Green'), 'a friend request by code is sent and shows only a short name');
   await gina.page.getByRole('button', {name: /Refresh/}).click();
   await gina.page.getByRole('button', {name: 'Accept Hank H.'}).click();
   await gina.page.getByText('Hank H.').first().waitFor({timeout: 10000});
@@ -71,7 +71,7 @@ try {
   ok(!bodyText.includes('@example.com') && !bodyText.includes('Hank Hill'), 'the page shows no email and no full name');
   await hank.page.getByRole('button', {name: /Refresh/}).click();
   await hank.page.getByText('You vs Gina G.').waitFor({timeout: 10000});
-  ok(true, 'the other learner sees the same duel');
+  ok(await hank.page.getByRole('img', {name: /You 0 XP, Gina G\. 0 XP/}).isVisible(), 'the other learner sees the same duel');
 
   // ---------------------------------------------------------------- classes
   console.log('-- classes');
@@ -86,10 +86,11 @@ try {
   await cls.getByLabel('Title', {exact: true}).fill('Order a coffee');
   await cls.getByRole('button', {name: /Add assignment/}).click();
   await cls.getByText('Order a coffee').first().waitFor({timeout: 10000});
-  ok(true, 'the teacher adds an assignment');
+  ok(/0\/0 done/.test(await cls.innerText()), 'the teacher adds an assignment (no one has finished it yet)');
   await sana.page.goto(o + '/#classes');
+  await sana.page.getByLabel('Class code').waitFor({timeout: 15000}); // the learner view has rendered (the join form is always there)
   const notTeacher = await sana.page.getByRole('heading', {name: 'Your classes'}).count();
-  ok(notTeacher === 0, 'a learner who is not on the teacher list does not see the teacher tools');
+  ok(notTeacher === 0 && await sana.page.getByLabel('Class name').count() === 0, 'a learner who is not on the teacher list does not see the teacher tools');
   await sana.page.getByLabel('Class code').fill(classCode);
   await sana.page.getByRole('button', {name: 'Join', exact: true}).click();
   const mine = sana.page.locator('section[aria-label="Class Evening Group"]').first();
@@ -128,7 +129,7 @@ try {
   await editor.getByLabel('Your reply').fill('I need some help please');
   await editor.getByLabel('Your reply').press('Enter');
   await editor.getByText(/Scene finished: success/).waitFor({timeout: 10000});
-  ok(true, 'Try it plays the new scene to a successful end with the real engine');
+  ok(/Goals reached: 1 of 1/.test(await editor.innerText()), 'Try it plays the new scene to a successful end with the real engine and reaches its goal');
   await ap.getByRole('button', {name: 'JSON', exact: true}).click();
   const json = await ap.getByLabel('Situation JSON').inputValue();
   ok(/"id": "e2e-cafe"/.test(json) && /"start": "welcome"/.test(json) && /"enabled": false/.test(json), 'the JSON view shows the same scene (a hidden draft)');
@@ -148,14 +149,18 @@ try {
   await ap.getByRole('button', {name: 'Start E2E speed test'}).click();
   await confirmReason('E2E start');
   await ap.locator('li', {hasText: 'E2E speed test'}).getByText('running').first().waitFor({timeout: 10000});
-  ok(true, 'an experiment is created as a draft and started from the Control Center');
+  ok(/voice\.ttsRate: 0\.95 → 0\.7/.test(await ap.locator('li', {hasText: 'E2E speed test'}).innerText()), 'an experiment is created as a draft and started from the Control Center (voice.ttsRate 0.95 to 0.7)');
   const cfg = await (await sana.ctx.request.get(o + '/api/platform/config')).json();
   ok([0.95, 0.7].includes(cfg.engines.voice.ttsRate) && !JSON.stringify(cfg).includes('E2E speed test'), `a signed-in learner gets their group's value (${cfg.engines.voice.ttsRate}) and no sign of the test`);
-  await sleep(600);
-  await ap.getByRole('button', {name: 'Results for E2E speed test'}).click();
-  await ap.locator('table.cc-table tbody tr').nth(1).waitFor({timeout: 10000});
-  const rows = await ap.locator('table.cc-table tbody tr').allInnerTexts();
-  const n = rows.reduce((s, r) => s + Number(r.split(/\s+/).filter(x => /^\d+$/.test(x))[0] || 0), 0);
+  // The exposure is written just after the answer: ask for the results until it shows (up to 10 s), instead of guessing a delay.
+  let rows = [], n = 0;
+  for (let i = 0; i < 20 && n < 1; i++) {
+    await ap.getByRole('button', {name: 'Results for E2E speed test'}).click();
+    await ap.locator('table.cc-table tbody tr').nth(1).waitFor({timeout: 10000});
+    rows = await ap.locator('table.cc-table tbody tr').allInnerTexts();
+    n = rows.reduce((s, r) => s + Number(r.split(/\s+/).filter(x => /^\d+$/.test(x))[0] || 0), 0);
+    if (n < 1) await sleep(500);
+  }
   ok(rows.length === 2 && n === 1, `results list both groups and count the one learner who opened the app (${n})`);
   ok(await ap.getByText(/Not enough data yet/).isVisible(), 'with one learner the result says there is not enough data');
   await ap.getByRole('button', {name: 'Stop E2E speed test'}).click();

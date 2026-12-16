@@ -8,6 +8,8 @@ import {createDb, pgliteDirFromEnv} from '../../server/db/index.js';
 import * as repo from '../../server/db/repo.js';
 import {passwordHash} from '../../server/passwords.js';
 
+// Test use only: it must never write into a real database.
+if (process.env.NODE_ENV !== 'test' || process.env.DATABASE_URL) { console.error('seed-pack-ui: refuses to run unless NODE_ENV=test and DATABASE_URL is empty.'); process.exit(2); }
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const users = JSON.parse(process.env.SEED_USERS || '[]'), password = process.env.SEED_PASSWORD;
 if (!password || !users.length) { console.error('SEED_USERS and SEED_PASSWORD are required.'); process.exit(2); }
