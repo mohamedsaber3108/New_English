@@ -44,11 +44,14 @@ try {
     const draft = await X.create(db, {input: {name: 'Bigger goal', engine: 'gamification', param: 'dailyGoalXp', value: ctl0.engines.gamification.dailyGoalXp + 100, split: 50}, by: 'a@x', reason: 'view test', actor});
     await X.start(db, draft.id, {reason: 'go', actor});
     X.invalidate?.();
-    const goals = new Set(); for (const id of ['s1', 's2', 's3', 's4']) goals.add((await s3.asLearner(db, id)).me.ring.goal);
+    // The split depends on the test's own random id, so use many learners: with 40 the chance that all land in one group is 1 in 5e11.
+    for (let i = 0; i < 40; i++) await mk('ab' + i, 'Group Test ' + i);
+    const ids = Array.from({length: 40}, (_, i) => 'ab' + i), goals = new Set(), plain = ctl0.engines.gamification.dailyGoalXp;
+    for (const id of ids) goals.add((await s3.asLearner(db, id)).me.ring.goal);
     const exposed0 = Number((await db.query('SELECT count(*) AS n FROM experiment_exposures')).rows[0].n);
-    for (const id of ['s1', 's2', 's3', 's4']) await s3.asLearner(db, id);
+    for (const id of ids) await s3.asLearner(db, id);
     ok(Number((await db.query('SELECT count(*) AS n FROM experiment_exposures')).rows[0].n) === exposed0 && exposed0 === 0, 'with a test running, looking at learners records no exposure');
-    ok(goals.size === 2, `the daily goal shown is the one the learner gets: both groups appear among 4 learners (${[...goals].join(' and ')})`);
+    ok(goals.size === 2 && goals.has(plain) && goals.has(plain + 100), `the daily goal shown is the one the learner gets: both groups appear among 40 learners (${[...goals].join(' and ')})`);
     await X.stop(db, draft.id, {reason: 'done', actor});
     X.invalidate?.();
   }
