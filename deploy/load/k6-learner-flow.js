@@ -14,7 +14,7 @@ const BASE = __ENV.BASE_URL || 'http://127.0.0.1:4100';
 const VUS = Number(__ENV.VUS || 100);
 export const options = {
   scenarios: {learners: {executor: 'ramping-vus', startVUs: 0, stages: [{duration: '1m', target: VUS}, {duration: '3m', target: VUS}, {duration: '1m', target: 0}]}},
-  thresholds: {http_req_duration: ['p(95)<500'], http_req_failed: ['rate<0.01'], 'http_req_duration{name:score}': ['p(95)<800'], 'http_req_duration{name:turn}': ['p(95)<800']},
+  thresholds: {checks: ['rate>0.99'], http_req_duration: ['p(95)<500'], http_req_failed: ['rate<0.01'], 'http_req_duration{name:score}': ['p(95)<800'], 'http_req_duration{name:turn}': ['p(95)<800']},
 };
 const json = name => ({headers: {'Content-Type': 'application/json'}, tags: {name}});
 

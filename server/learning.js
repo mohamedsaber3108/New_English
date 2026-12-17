@@ -9,7 +9,7 @@ import {award as awardPoints, awardActivity, pointsLedgerEnabled} from './points
 
 // ---------------------------------------------------------------- rules (pure)
 export const KINDS = ['simulation', 'coach', 'story', 'writing', 'pronunciation'];
-const KIND_BY_REF = {coach: 'coach', story: 'story', writing: 'writing', pronunciation: 'pronunciation'};
+const KIND_BY_REF = {coach: 'coach', story: 'story', reader: 'story', writing: 'writing', pronunciation: 'pronunciation'};
 // Same mapping the learner UI has always used for "evidence" per skill.
 const SKILL_BY_KIND = {writing: 'Writing', story: 'Reading', pronunciation: 'Pronunciation', coach: 'Conversation', simulation: 'Functional English'};
 export const XP_PER_ACTIVITY = 25;

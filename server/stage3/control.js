@@ -41,7 +41,7 @@ export const ENGINE_CATALOG = [
       hintsAfterMisses: num(0, 5, DEFAULT_ROLEPLAY_CONFIG.hintsAfterMisses, 1, 'Show hint after misses', '0 shows the hint right away.'),
       xpPerGoal: num(0, 100, DEFAULT_ROLEPLAY_CONFIG.xpPerGoal, 1, 'Scene points per goal', 'Points shown during a scene and used for its score.'),
       xpFinish: num(0, 200, DEFAULT_ROLEPLAY_CONFIG.xpFinish, 1, 'Scene points for finishing'),
-      adaptiveHints: bool(true, 'Adaptive hints', 'After 3 misses in a scene, show the next hint at once.'),
+      adaptiveHints: bool(true, 'Adaptive hints', 'After 3 misses in a scene (counted over the whole scene), the next hint shows at once from then on.'),
       voiceReplies: bool(true, 'Partner speaks replies aloud'),
       showSuggestions: bool(true, 'Show reply suggestions'),
       disabledBuiltins: {type: 'list', max: 50, default: [], label: 'Hidden built-in situations'},

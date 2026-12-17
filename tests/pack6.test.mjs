@@ -27,6 +27,7 @@ const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
 const s3 = createStage3(repo);
 const audits = async ev => (await repo.audit.list(db, {event: ev, page: 1, pageSize: 50})).items;
 const owner = {type: 'admin', id: 'a1', role: 'owner'};
+await db.query("INSERT INTO admins (id, email, name, role, status, password, created_at) VALUES ('a1', 'a1@example.test', 'A One', 'owner', 'active', 'x', now())"); // a scheduled change is applied only while its administrator is still active with the same role (pack 25)
 let e1 = null; try { await s3.scheduleChange(db, {engines: {gamification: {dailyGoalXp: 80}}, at: new Date(Date.now() + 10000).toISOString(), reason: 'too soon', actor: owner}); } catch (e) { e1 = e; }
 let e2 = null; try { await s3.scheduleChange(db, {engines: {gamification: {dailyGoalXp: 99999}}, at: new Date(Date.now() + 3600000).toISOString(), reason: 'bad value', actor: owner}); } catch (e) { e2 = e; }
 ok(e1?.status === 400 && e2?.status === 400, 'a time less than a minute away, or an invalid value, is refused when scheduling');

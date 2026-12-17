@@ -100,7 +100,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     return {s, cfg: ctl.engines.situations};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {
-    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); countAsync(x.s.id, 'start'); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
+    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); countAsync(x.s.id, '_start:'); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
   });
   router.post('/platform/situations/:id/turn', async (req, res) => {
     try {
@@ -110,7 +110,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
       const reply = String(req.body?.reply || '').slice(0, 500);
       if (!reply.trim()) return res.status(400).json({error: 'Type or say a reply first.'});
       const out = roleplayTurn(x.s, state, reply, x.cfg);
-      if (out.status !== 'ongoing') countAsync(x.s.id, '_end:' + out.status); else if (out.node && out.node !== state.node) countAsync(x.s.id, out.node);
+      // Counted only when this turn moves an ongoing scene on: a finished state sent again (the browser holds the state) counts nothing.
+      if (state.status === 'ongoing') { if (out.status !== 'ongoing') countAsync(x.s.id, '_end:' + out.status); else if (out.node && out.node !== state.node) countAsync(x.s.id, out.node); }
       if (!x.cfg.showSuggestions) out.suggestions = [];
       res.json({...out, summary: out.status !== 'ongoing' ? summarise(x.s, out) : null});
     } catch (e) { fail(res, e); }

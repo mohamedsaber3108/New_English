@@ -762,6 +762,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const orders = can(req.admin.role, 'orders.read') ? (await repo.orders.listForUser(d, u.id)).map(o => ({at: o.createdAt, type: 'order', title: `${o.plan} ${o.term} · ${o.amount} EGP`, detail: `${o.reference} · ${o.status}`})) : [];
       const items = [...acts, ...msgs, ...orders, {at: u.createdAt, type: 'signup', title: 'Account created', detail: ''}]
         .filter(x => x.at).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, 150);
+      await d.tx(q => audit(q, {event: 'admin_viewed_learner', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {view: 'timeline'}}));
       res.setHeader('Cache-Control', 'no-store');
       res.json({items, ordersHidden: !can(req.admin.role, 'orders.read')});
     } catch (e) { fail(res, e); }

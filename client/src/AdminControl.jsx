@@ -112,7 +112,7 @@ function Automation({can, onAuthLost}) {
           <select value={c.field} disabled={!can} onChange={e => { const nf = d.fields[e.target.value]; upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, field: e.target.value, op: nf.type === 'enum' ? 'eq' : 'gte', value: nf.type === 'enum' ? nf.options[0] : 1} : x)}); }}>{Object.entries(d.fields).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select>
           <select value={c.op} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, op: e.target.value} : x)})}>{Object.entries(d.ops).filter(([o]) => f?.type !== 'enum' || ['eq', 'neq'].includes(o)).map(([o, sym]) => <option key={o} value={o}>{sym}</option>)}</select>
           {f?.type === 'enum' ? <select value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: e.target.value} : x)})}>{f.options.map(o => <option key={o}>{o}</option>)}</select> : <input type="number" min="0" value={c.value} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, value: Number(e.target.value)} : x)})}/>}
-          <select aria-label="Group" value={c.group || 0} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, group: Number(e.target.value)} : x)})}>{['A', 'B', 'C', 'D'].map((g, n) => <option key={g} value={n}>Group {g}</option>)}</select>
+          <select aria-label={`Group for condition ${k + 1}`} value={c.group || 0} disabled={!can} onChange={e => upd(i, {conditions: r.conditions.map((x, j) => j === k ? {...x, group: Number(e.target.value)} : x)})}>{['A', 'B', 'C', 'D'].map((g, n) => <option key={g} value={n}>Group {g}</option>)}</select>
           {can && r.conditions.length > 1 && <button type="button" className="ad-icon" aria-label="Remove condition" onClick={() => upd(i, {conditions: r.conditions.filter((_, j) => j !== k)})}><Trash2 size={14}/></button>}
         </div>; })}
         {can && r.conditions.length < 8 && <button type="button" className="ad-btn ghost" onClick={() => upd(i, {conditions: [...r.conditions, {field: 'xp', op: 'gte', value: 100}]})}><Plus size={14}/> Add condition</button>}
@@ -240,7 +240,7 @@ function Cohorts({onAuthLost}) {
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   const cell = v => v == null ? '—' : v + '%';
-  return <div className="x-card"><h3>Who keeps practising · signup weeks</h3><p className="cc-muted">Each row is the learners who signed up that week; each column is the share who practised in their 1st, 2nd, 3rd and 4th week. "—" means that week has not happened yet.</p>
+  return <div className="x-card"><h3>Who keeps practising · signup weeks</h3><p className="cc-muted">Each row is the learners who signed up that week; each column is the share who practised in their 1st, 2nd, 3rd and 4th week. "—" means that week has not happened yet. Each week counts only the learners whose week has finished, so the percentages in one row use different group sizes.</p>
     <table className="cc-table"><thead><tr><th scope="col">Week starting</th><th scope="col">Signups</th><th scope="col">Week 1</th><th scope="col">Week 2</th><th scope="col">Week 3</th><th scope="col">Week 4</th></tr></thead><tbody>{d.cohorts.map(c => <tr key={c.weekStarting}><td>{c.weekStarting}</td><td>{c.signups}</td>{c.active.map((v, i) => <td key={i}>{cell(v)}</td>)}</tr>)}</tbody></table>
   </div>;
 }

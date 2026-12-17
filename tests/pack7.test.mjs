@@ -52,7 +52,7 @@ ok(db.applied.includes('022_activity_day_index.sql'), 'migration 022 adds the in
 
 console.log('-- files');
 let k6 = ''; try { k6 = await src('deploy/load/k6-learner-flow.js'); } catch {}
-ok(/thresholds: \{http_req_duration: \['p\(95\)<500'\]/.test(k6) && /BASE_URL/.test(k6) && /never against the live site/.test(k6), 'the k6 script has pass lines, a target address and a staging-only warning');
+ok(/thresholds: \{checks: \['rate>0\.99'\], http_req_duration: \['p\(95\)<500'\]/.test(k6) && /BASE_URL/.test(k6) && /never against the live site/.test(k6), 'the k6 script has pass lines, a target address and a staging-only warning');
 let plan = false; try { await access(new URL('../docs/ARCHIVE_PLAN.md', import.meta.url)); plan = true; } catch {}
 ok(plan, 'the archive plan is written down');
 const trophy = await src('client/src/stage3/Trophy.jsx');
