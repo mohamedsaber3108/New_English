@@ -28,6 +28,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 20: captions and keyboard use in the scene player | [#136](https://github.com/mohamedsaber3108/New_English/pull/136) | none |
 | Pack 21: view as the learner, read only (Learners > View as this learner) | [#137](https://github.com/mohamedsaber3108/New_English/pull/137) | none |
 | Pack 22: security fixes from the review (see `docs/SECURITY_REVIEW.md`) | [#138](https://github.com/mohamedsaber3108/New_English/pull/138) | none |
+| Pack 23: step-up needs the authenticator code too for administrators with MFA | [#139](https://github.com/mohamedsaber3108/New_English/pull/139) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).
@@ -141,6 +142,7 @@ The new tables stay; the old code does not use them. The step 4 backup is only f
 |---|---|
 | `PRACTICE_RATE_LIMIT_PER_MIN` | optional, default 40 |
 | `SCRYPT_CONCURRENCY`, `SCRYPT_QUEUE`, `ORDER_CREATE_LIMIT`, `ROOM_SOCKETS_PER_IP` | optional, defaults 4, 64, 10 an hour, 100: limits from the security review (`docs/SECURITY_REVIEW.md`) |
+| `ADMIN_STEP_UP_CODE=off` | optional, on by default: administrators with MFA now enter the authenticator code (or a recovery code) as well as the password at a step-up (refunds, prices, broadcasts, exports, publishing). Tell the administrators before the deploy |
 | `SITE_ORIGIN`, `AUDIT_HMAC_KEY` | make sure both are set (the review asks for it); check with `sudo grep -c -E '^(SITE_ORIGIN|AUDIT_HMAC_KEY)=' /etc/usam-language.env` (it should print 2) |
 | `OPENAI_API_KEY` | optional: turns on "Draft with AI" in Control Center (and the AI coach); set a spend limit first |
 | `LANGUAGETOOL_URL` | optional: turns on "Check grammar" in the writing studio, for example `http://127.0.0.1:8010` if you run LanguageTool on this server. Plain `http` works only for a local, private or container address; use `https` for anything else. No user, password or `?query` in the address |

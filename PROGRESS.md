@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 84% (see the count at the end).**
+**Overall: about 85% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -130,13 +130,13 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D26 | Browser e2e for Stage 3 screens | ✅ pack 8 (`tests/e2e/stage3.e2e.mjs`, in CI) |
 | D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js`, a smoke and load test of the public learner routes at N virtual users, with pass lines; running it needs a staging copy (not the live site); 100k-learner data is not simulated |
 | D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
-| D29 | CSP nonces, stricter step-up | 🟡 step-up on mass actions done (PR 109) |
+| D29 | CSP nonces, stricter step-up | ✅ pack 23: administrators with MFA need the authenticator code (or a recovery code) as well as the password at a step-up; no replay of a code; same answer for a wrong password or code; audit records the factor. The page policy already has no inline script (nonces are not needed, pack 22 also narrowed web sockets to this site); `style-src 'unsafe-inline'` stays because React style attributes need it (accepted, written in `docs/SECURITY_REVIEW.md`) |
 | D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect is read per test in Control Center > Experiments (pack 15) |
 
 ## Count
 
-Rows: 85. Done ✅ 65, partial 🟡 13, blocked ⛔ 7, not started ❌ 0.
-Weighted (✅ 1, 🟡 0.5): 84% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 85. Done ✅ 66, partial 🟡 12, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 85% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 

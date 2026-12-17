@@ -744,9 +744,10 @@ function MfaPanel({session, onAuthLost, onChanged}) {
 // ---------------------------------------------------------------- step-up dialog
 // Asks for the password again (and a written reason when the action did not carry one). Paste is allowed, focus
 // stays inside the dialog, Esc cancels, and the previously focused control gets focus back.
-function StepUpDialog({request, onDone}) {
+function StepUpDialog({request, onDone, mfa = false}) {
   const {needPassword, needReason, hint} = request;
-  const [password, setPassword] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const needCode = needPassword && mfa;
+  const [password, setPassword] = useState(''), [code, setCode] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const box = useRef(null), first = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -763,23 +764,25 @@ function StepUpDialog({request, onDone}) {
     if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
     else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
   };
-  const valid = (!needPassword || password) && (!needReason || reason.trim().length >= 5);
+  const valid = (!needPassword || password) && (!needCode || /^\s*\d{6}\s*$/.test(code) || /^[A-Za-z0-9-]{8,}$/.test(code.trim())) && (!needReason || reason.trim().length >= 5);
   const submit = async e => {
     e.preventDefault(); if (!valid) return;
     setBusy(true); setError('');
     try {
-      if (needPassword) await rawApi('auth/step-up', {method: 'POST', body: {password}});
+      // 6 digits are an authenticator code; anything longer is taken as a recovery code
+      if (needPassword) await rawApi('auth/step-up', {method: 'POST', body: needCode ? {password, ...(/^\s*\d{6}\s*$/.test(code) ? {code: code.trim()} : {recoveryCode: code.trim()})} : {password}});
       onDone({reason: needReason ? reason.trim() : ''});
     } catch (err) {
       if (err.status === 401) onDone(null, err);
-      else { setError(err.status === 403 ? 'Wrong password.' : err.message); setPassword(''); setBusy(false); first.current?.focus(); }
+      else { setError(err.status === 403 ? (needCode ? 'Wrong password or code.' : 'Wrong password.') : err.message); setPassword(''); setCode(''); setBusy(false); first.current?.focus(); }
     }
   };
   return <div className="ad-modal-back" onKeyDown={onKey}>
     <form ref={box} className="x-card ad-modal" role="dialog" aria-modal="true" aria-labelledby="ad-su-title" aria-describedby="ad-su-help" onSubmit={submit}>
       <h2 id="ad-su-title"><ShieldCheck size={20} aria-hidden="true"/> Confirm a sensitive action</h2>
-      <p id="ad-su-help">{needPassword ? 'Enter your password again to continue. The confirmation stays valid for 5 minutes.' : 'Write the reason for this action. It is recorded in the audit log.'}</p>
+      <p id="ad-su-help">{needPassword ? (needCode ? 'Enter your password and the code from your authenticator app to continue. The confirmation stays valid for 5 minutes.' : 'Enter your password again to continue. The confirmation stays valid for 5 minutes.') : 'Write the reason for this action. It is recorded in the audit log.'}</p>
       {needPassword && <label>Password<input ref={first} type="password" lang="en" dir="ltr" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required/></label>}
+      {needCode && <label>Authenticator code<input type="text" inputMode="numeric" lang="en" dir="ltr" autoComplete="one-time-code" maxLength={64} value={code} onChange={e => setCode(e.target.value)} required aria-describedby="ad-su-code-help"/><small id="ad-su-code-help">Six digits. A recovery code also works.</small></label>}
       {needReason && <label><span>Reason (at least 5 characters, recorded in the audit log)</span><textarea ref={needPassword ? undefined : first} rows={3} minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} required aria-describedby={hint ? 'ad-su-hint' : undefined}/></label>}
       {needReason && hint && <p id="ad-su-hint" className="ad-hint">{hint}</p>}
       <Notice kind="error">{error}</Notice>
@@ -847,7 +850,7 @@ export default function AdminConsole() {
     return () => clearInterval(t);
   }, [hasSession, idleMs, onAuthLost]);
   const extend = async () => { try { await adminApi('auth/me'); setIdleWarn(false); } catch { onAuthLost(); } };
-  const overlay = suReq && <StepUpDialog request={suReq.req} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
+  const overlay = suReq && <StepUpDialog request={suReq.req} mfa={!!session?.admin?.mfaEnabled} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
   const idleBanner = idleWarn && <div className="ad-notice info ad-idle" role="alert"><span>Your session will end soon because of inactivity (less than two minutes).</span> <button type="button" className="ad-btn primary" onClick={extend}>Stay signed in</button></div>;
   if (session === undefined) return <section className="x-page"><div className="x-card">Checking your session…</div></section>;
   if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions) && (!Array.isArray(d.modules) || d.modules.includes(t.id))); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;

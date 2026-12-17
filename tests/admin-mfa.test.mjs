@@ -115,7 +115,23 @@ try {
   const ownerId = (await call('/api/admin/auth/me', {cookie: ownerB})).data.admin.id;
   const vw = (await login(viewer)).cookie;
   ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {reason: 'lost phone ticket'}})).data.stepUp === true, 'MFA reset needs a recent password re-entry (step-up)');
-  ok((await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerB, body: {password: PW}})).status === 200, 'owner re-enters the password');
+  // D29: with MFA on, a step-up needs the authenticator (or a recovery code) as well as the password
+  const su0 = await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerB, body: {password: PW}});
+  ok(su0.status === 400 && su0.data.needCode === true, 'a step-up with only the password is refused: the code is needed too');
+  const su1 = await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerB, body: {password: PW, code: '000000'}});
+  const su2 = await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerB, body: {password: 'wrong-password-000', code: codes[3]}});
+  ok(su1.status === 403 && su2.status === 403 && su1.data.error === su2.data.error && /password or code/i.test(su1.data.error), 'a wrong code, or a wrong password with a good code, gives the same answer (it does not say which)');
+  ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {reason: 'lost phone ticket'}})).data.stepUp === true, 'and nothing was unlocked by those tries');
+  const su3 = await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerB, body: {password: PW, recoveryCode: codes[3]}});
+  ok(su3.status === 200, 'owner re-enters the password and a recovery code');
+  const ownerC = (await call('/api/admin/auth/mfa', {method: 'POST', cookie: (await login(owner)).cookie, body: {recoveryCode: codes[4]}})).cookie;
+  ok((await call('/api/admin/auth/step-up', {method: 'POST', cookie: ownerC, body: {password: PW, recoveryCode: codes[3]}})).status === 403, 'a recovery code used for a step-up cannot be used again');
+  const tcode = next(s4);
+  const t1 = await call('/api/admin/auth/step-up', {method: 'POST', cookie: fv, body: {password: PW, code: tcode}});
+  ok(t1.status === 200, 'an authenticator code and the password unlock a step-up');
+  ok((await call('/api/admin/auth/step-up', {method: 'POST', cookie: fv, body: {password: PW, code: tcode}})).status === 403, 'the same authenticator code cannot be used again (replay)');
+  const ev2 = (await call('/api/admin/audit?event=admin_step_up', {cookie: ownerB})).data;
+  ok(JSON.stringify(ev2).includes('recovery') && !JSON.stringify(ev2).includes(codes[3]), 'the audit row says which factor was used and never holds the code');
   ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: vw, body: {reason: 'lost phone ticket'}})).status === 403, 'a viewer cannot reset someone else\'s MFA');
   ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {}})).status === 400, 'MFA reset requires a reason');
   ok((await call(`/api/admin/admins/${ownerId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {reason: 'self reset attempt'}})).status === 409, 'an admin cannot reset their own MFA through the admin endpoint');
