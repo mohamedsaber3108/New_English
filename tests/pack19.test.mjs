@@ -85,7 +85,7 @@ try {
 
 console.log('-- routes and screen');
 const routes = await src('server/stage3/admin-routes.js'), ui = await src('client/src/AdminControl.jsx');
-ok(/req\.query\.custom/.test(routes) && /audienceText: describeAudience\(cleanAudience\(b\.audience\)\)/.test(routes), 'the preview reads a custom audience and the audit log records it in words');
+ok(/req\.query\.custom/.test(routes) && /audienceText: describeAudience\(aud\)/.test(routes) && /audience: aud, audienceText/.test(routes) && !/audience: b\.audience/.test(routes), 'the preview reads a custom audience; the audit log records the cleaned audience (never the raw request) and its plain words');
 ok(/<option value="custom">Custom \(build your own\)<\/option>/.test(ui) && /<AudienceBuilder value=\{f\.custom\}/.test(ui) && /aria-label=\{`Rule \$\{i \+ 1\} field`\}/.test(ui) && /aria-label=\{`Remove rule \$\{i \+ 1\}`\}/.test(ui) && /role="alert"/.test(ui), 'the Broadcast screen has a custom audience with labelled rule boxes and an error line');
 ok(Object.keys(AUDIENCE_FIELDS).length === 4, 'four things to build an audience from');
 

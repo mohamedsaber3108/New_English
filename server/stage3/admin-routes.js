@@ -134,10 +134,10 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   });
   router.post('/admin/control/broadcast', requireAdmin('engines.write'), stepUp, async (req, res) => {
     try {
-      const reason = reasonOf(req), d = await db(), b = req.body || {};
-      await d.tx(q => audit(q, {event: 'learner_broadcast_started', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', audienceText: describeAudience(cleanAudience(b.audience)), title: String(b.title || '').slice(0, 100)}}));
-      const r = await stage3.broadcast(d, {title: b.title, body: b.body, tone: b.tone || 'info', audience: b.audience || 'all'});
-      await d.tx(q => audit(q, {event: 'learner_broadcast_sent', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', sent: r.sent, title: String(b.title || '').slice(0, 100)}}));
+      const reason = reasonOf(req), d = await db(), b = req.body || {}, aud = cleanAudience(b.audience); // checked first: a bad audience is a 400 before anything is written
+      await d.tx(q => audit(q, {event: 'learner_broadcast_started', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: aud, audienceText: describeAudience(aud), title: String(b.title || '').slice(0, 100)}}));
+      const r = await stage3.broadcast(d, {title: b.title, body: b.body, tone: b.tone || 'info', audience: aud});
+      await d.tx(q => audit(q, {event: 'learner_broadcast_sent', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: aud, sent: r.sent, title: String(b.title || '').slice(0, 100)}}));
       res.json(r);
     } catch (e) { fail(res, e); }
   });
