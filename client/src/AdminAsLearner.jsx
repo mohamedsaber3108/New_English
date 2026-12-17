@@ -10,13 +10,13 @@ const nice = id => ENGINE_NAME[id] || String(id).replace(/[-_]/g, ' ').replace(/
 const ZONE_TEXT = {promote: 'in the places that move up on Monday', demote: 'in the places that move down on Monday', stay: 'in the middle: stays in this league'};
 
 export function AsLearnerView({id, onClose, onAuthLost}) {
-  const [data, setData] = useState(null), [error, setError] = useState('');
+  const [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true; setData(null); setError('');
     adminApi(`users/${encodeURIComponent(id)}/as-learner`).then(d => { if (live) setData(d); }).catch(e => { if (e.status === 401) onAuthLost?.(); else if (live) setError(e.message || 'Could not load this view.'); });
     return () => { live = false; };
-  }, [id]);
-  if (error) return <ErrorState message={error}/>;
+  }, [id, tick]);
+  if (error) return <ErrorState message={error} onRetry={() => setTick(t => t + 1)}/>;
   if (!data) return <LoadingState text="Loading the learner's view…"/>;
   const {learner, me, league, messages, enginesOn, enginesOff} = data, lv = me.level, ring = me.ring, unlocked = me.achievements.filter(a => a.unlocked).length;
   return <section className="ad-aslearner" aria-label={`What ${learner.name} sees (read only)`}>

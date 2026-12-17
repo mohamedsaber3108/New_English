@@ -38,6 +38,28 @@ try {
   ok(e404b && e404b.status === 404, 'a missing id is a 404');
   ok((await s3.asLearner(db, "s1' OR '1'='1").catch(e => e.status)) === 404, 'an id that looks like SQL is just an unknown id');
 
+  console.log('-- A/B group: it shows the learner\'s numbers and records nothing');
+  {
+    const X = s3.experiments, actor = {type: 'admin', id: 'a1'}, ctl0 = await s3.control(db);
+    const draft = await X.create(db, {input: {name: 'Bigger goal', engine: 'gamification', param: 'dailyGoalXp', value: ctl0.engines.gamification.dailyGoalXp + 100, split: 50}, by: 'a@x', reason: 'view test', actor});
+    await X.start(db, draft.id, {reason: 'go', actor});
+    X.invalidate?.();
+    const goals = new Set(); for (const id of ['s1', 's2', 's3', 's4']) goals.add((await s3.asLearner(db, id)).me.ring.goal);
+    const exposed0 = Number((await db.query('SELECT count(*) AS n FROM experiment_exposures')).rows[0].n);
+    for (const id of ['s1', 's2', 's3', 's4']) await s3.asLearner(db, id);
+    ok(Number((await db.query('SELECT count(*) AS n FROM experiment_exposures')).rows[0].n) === exposed0 && exposed0 === 0, 'with a test running, looking at learners records no exposure');
+    ok(goals.size === 2, `the daily goal shown is the one the learner gets: both groups appear among 4 learners (${[...goals].join(' and ')})`);
+    await X.stop(db, draft.id, {reason: 'done', actor});
+    X.invalidate?.();
+  }
+  console.log('-- league: it shows the stored league and settles nothing');
+  {
+    await db.query("INSERT INTO league_tiers (user_id, tier, changed_week, moved) VALUES ('s2', 2, $1, 1)", [week.start]);
+    const v2 = await s3.asLearner(db, 's2');
+    ok(v2.league.tierName === 'Gold' && v2.league.moved === 'up' && v2.league.rank === 1 && v2.league.size === 1, 'a learner in Gold sees Gold, moved up, and their place in the Gold league');
+    ok((await db.query('SELECT count(*) AS n FROM league_settlements')).rows[0].n == 0, 'and no week was settled by looking (the week before this one is still unsettled)');
+  }
+
   console.log('-- it only reads');
   const count = async t => Number((await db.query(`SELECT count(*) AS n FROM ${t}`)).rows[0].n);
   const before = {settle: await count('league_settlements'), tiers: await count('league_tiers'), unread: Number((await db.query('SELECT count(*) AS n FROM learner_messages WHERE read_at IS NULL')).rows[0].n), exp: await count('experiment_exposures'), acts: await count('learning_activities'), msgs: await count('learner_messages')};

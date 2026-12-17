@@ -519,6 +519,15 @@ export function createStage3(repo) {
     settling = {week: week.start, promise};
     return promise;
   }
+  // One league's rows for this week, cached for 60 s per league (shared by the learner table and the admin view).
+  async function groupRows(q, week, tier) {
+    const key = tier + ':' + week.start, hit = boardCache.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.rows;
+    const rows = await leagueGroup(q, week.start, dayShift(week.start, 7), tier);
+    if (boardCache.size > 20) boardCache = new Map();
+    boardCache.set(key, {at: Date.now(), rows});
+    return rows;
+  }
   async function leaderboard(q, ctl, meId = null) {
     const g = ctl.engines.gamification;
     if (!g.enabled || !g.leaderboard) return {enabled: false, rows: []};
@@ -529,13 +538,8 @@ export function createStage3(repo) {
     // A failed settlement is logged and tried again after a minute; the table still shows.
     if (Date.now() - settleFailedAt > 60000) { try { await settleLeagueWeek(q, g); } catch (e) { settleFailedAt = Date.now(); console.error('league settlement failed:', e?.message || e); } }
     const mine = meId ? (await q.query('SELECT tier, changed_week::text AS changed, moved FROM league_tiers WHERE user_id = $1', [meId])).rows[0] : null;
-    const tier = mine ? num(mine.tier) : 0, key = tier + ':' + week.start, hit = boardCache.get(key);
-    let rows = hit && Date.now() - hit.at < 60000 ? hit.rows : null;
-    if (!rows) {
-      rows = await leagueGroup(q, week.start, dayShift(week.start, 7), tier);
-      if (boardCache.size > 20) boardCache = new Map();
-      boardCache.set(key, {at: Date.now(), rows});
-    }
+    const tier = mine ? num(mine.tier) : 0;
+    const rows = await groupRows(q, week, tier);
     // Names are free text: drop markup and control characters before showing them to other learners.
     const short = n => { const p = String(n || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().split(/\s+/); return (p[0] || 'Learner').slice(0, 16) + (p[1] ? ' ' + p[1][0].toUpperCase() + '.' : ''); };
     // The id other learners see is a one-way hash of the learner and the week, not a piece of the real id.
@@ -553,7 +557,7 @@ export function createStage3(repo) {
     const week = leagueWeek(now);
     const mine = (await q.query('SELECT tier, changed_week::text AS changed, moved FROM league_tiers WHERE user_id = $1', [userId])).rows[0];
     const tier = mine ? num(mine.tier) : 0;
-    const rows = await leagueGroup(q, week.start, dayShift(week.start, 7), tier), at = rows.findIndex(r => r.id === userId);
+    const rows = await groupRows(q, week, tier), at = rows.findIndex(r => r.id === userId);
     return {tier, tierName: LEAGUES[tier], weekStart: week.start, resetsInDays: week.resetsInDays, size: rows.length, rank: at < 0 ? null : at + 1, weekXp: at < 0 ? 0 : num(rows[at].week_xp),
       zone: at < 0 ? null : leagueZones(rows.length, tier, g)(at + 1), moved: mine && mine.changed === week.start ? (num(mine.moved) > 0 ? 'up' : 'down') : null};
   }
