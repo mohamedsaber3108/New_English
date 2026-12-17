@@ -222,18 +222,27 @@ try {
   const finance = await login(finEmail);
   ok((await call(`/admin/users/${learnerOf}/as-learner`, {cookie: finance})).status === 403, 'a role without users.read cannot open the view');
   const looked = await call('/admin/audit?event=admin_viewed_learner', {cookie: owner});
-  ok(looked.status === 200 && looked.data.items.some(e => e.event === 'admin_viewed_learner' && e.target?.id === learnerOf && e.actor?.type === 'admin'), 'opening the view is written to the audit log with who looked at whom');
+  ok(looked.status === 200 && looked.data.items.some(e => e.event === 'admin_viewed_learner' && e.meta?.view === 'as_learner' && e.target?.id === learnerOf && e.actor?.type === 'admin'), 'opening the view is written to the audit log with who looked at whom');
   ok(JSON.stringify((await call('/platform/messages')).data) === JSON.stringify(msgsBefore), 'looking does not change what the learner has (no message marked read)');
   // ---- pack 3 and pack 4: funnel counts from real scene turns, learner timeline, bulk actions ----
   const fun = await call('/admin/control/funnel', {cookie: viewer});
   ok(fun.status === 200 && fun.data.scenes.some(x => x.situationId === 'cafe-order' && x.starts >= 1), 'the funnel counts scene starts made through the public routes');
+  // pack 25: a finished state sent again (the browser holds the state) must not count as new finishes
+  const finishedOf = async () => (await call('/admin/control/funnel/cafe-order', {cookie: viewer})).data.finished;
+  const before25 = await finishedOf();
+  const forged = (await call('/platform/situations/cafe-order/start', {method: 'POST', body: {}})).data.state;
+  for (let i = 0; i < 5; i++) await call('/platform/situations/cafe-order/turn', {method: 'POST', body: {state: {...forged, status: 'success'}, reply: 'A green tea, please'}});
+  await new Promise(r => setTimeout(r, 500));
+  ok(await finishedOf() === before25, 'sending a finished state again five times adds no finish to the funnel');
   const cal = await call('/admin/control/challenges/calendar', {cookie: viewer});
   ok(cal.status === 200 && cal.data.days.length === 30, 'the challenge calendar lists 30 days');
   const learnerId = (await call('/admin/users?q=' + encodeURIComponent(learnerEmail), {cookie: owner})).data.items[0]?.id;
   const tl = await call(`/admin/users/${learnerId}/timeline`, {cookie: owner});
   ok(tl.status === 200 && tl.data.items.some(x => x.type === 'activity') && tl.data.items.some(x => x.type === 'message') && tl.data.items.some(x => x.type === 'signup'), 'the learner timeline joins activities, messages and the signup');
   const tlv = await call(`/admin/users/${learnerId}/timeline`, {cookie: viewer});
-  ok(tlv.status === 403 || (tlv.status === 200 && tlv.data.ordersHidden === false && tlv.data.items.length >= 3), 'a viewer (users.read and orders.read) can read the timeline');
+  ok(tlv.status === 200 && tlv.data.ordersHidden === false && tlv.data.items.length >= 3, 'a viewer (users.read and orders.read) can read the timeline');
+  const tlAudit = await call('/admin/audit?event=admin_viewed_learner', {cookie: owner});
+  ok(tlAudit.data.items.some(e => e.meta?.view === 'timeline' && e.target?.id === learnerId && e.actor?.type === 'admin'), 'opening a timeline is written to the audit log too (who looked at whom)');
   ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: viewer, body: {ids: [learnerId], status: 'suspended', reason: 'viewer try'}})).status === 403, 'a viewer cannot run bulk actions');
   ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, 'no-such-user'], status: 'suspended', reason: 'bulk test'}})).status === 404, 'one unknown learner: the bulk change is refused');
   ok((await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'active', '...and nothing was changed (one transaction)');

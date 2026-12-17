@@ -43,7 +43,12 @@ function ReaderText({text, award, onBack}) {
   const sayWord = w => { stopAll(); speak(w, 0.8); };
   const closeCard = () => { setWord(null); lastFocus.current?.focus(); };
   const showWord = (key, e) => { lastFocus.current = e.currentTarget; setWord(key); };
-  const toggleSave = key => setSaved(s => s.includes(key) ? s.filter(x => x !== key) : [...s, key].slice(0, 12));
+  const [fullNote, setFullNote] = useState(false);
+  const toggleSave = key => {
+    if (saved.includes(key)) { setSaved(saved.filter(x => x !== key)); setFullNote(false); }
+    else if (saved.length >= 12) setFullNote(true);
+    else { setSaved([...saved, key]); setFullNote(false); }
+  };
   const finish = () => {
     const score = scoreAnswers(text, answers), total = text.questions.length;
     setDone({score, total});
@@ -66,6 +71,7 @@ function ReaderText({text, award, onBack}) {
     {m && <div key={word} className="reader-card" role="dialog" aria-labelledby="reader-card-title" tabIndex={-1} ref={cardRef}>
       <h3 id="reader-card-title">{word}</h3><p>{m.en}</p><p dir="rtl" lang="ar" className="reader-ar">{m.ar}</p>
       <div className="reader-card-actions"><button className="btn" onClick={() => sayWord(word)}>Listen</button><button className="btn" aria-pressed={saved.includes(word)} onClick={() => toggleSave(word)}>{saved.includes(word) ? 'Saved for review' : 'Save for review'}</button><button className="btn ghost" onClick={closeCard}>Close</button></div>
+      {fullNote && <p role="status" className="reader-note">You can save 12 words at a time. Remove one first.</p>}
     </div>}
     <section className="reader-questions" aria-label="Check your understanding"><h3>Check your understanding</h3>
       {text.questions.map((q, i) => <fieldset key={i}><legend>{q.q}</legend>{q.options.map((o, j) => <label key={j} className={done ? (j === q.answer ? 'right' : answers[i] === j ? 'wrong' : '') : ''}><input type="radio" name={`q${i}`} checked={answers[i] === j} disabled={!!done} onChange={() => setAnswers(a => ({...a, [i]: j}))}/> {o}{done && j === q.answer && <span className="reader-mark"> (correct answer)</span>}{done && answers[i] === j && j !== q.answer && <span className="reader-mark"> (your answer)</span>}</label>)}</fieldset>)}
