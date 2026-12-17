@@ -7,6 +7,7 @@ import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
 import {ErrorState, LoadingState} from './AdminStates.jsx';
 import './adminControl.css';
 import {fillPreview} from './fillPreview.js';
+import {cleanAudience, describeAudience, AUDIENCE_FIELDS, AUDIENCE_OP_LABEL, AUDIENCE_MAX_RULES} from '../../server/stage3/audience.js';
 import SceneEditor from './SceneEditor.jsx';
 import {blankScene} from './sceneEditorModel.js';
 
@@ -173,22 +174,47 @@ function SituationsAdmin({can, canEngines, onAuthLost}) {
 }
 
 // ---------------------------------------------------------------- broadcast
+const NEW_RULE = {field: 'lastActive', op: 'gte', value: 30};
+// D3: a rule is a field, "at least / at most / is" and a value. Changing the field resets the other two to something valid.
+function AudienceBuilder({value, onChange, disabled}) {
+  const set = (i, patch) => onChange({...value, rules: value.rules.map((r, j) => j === i ? {...r, ...patch} : r)});
+  const setField = (i, field) => set(i, field === 'plan' ? {field, op: 'is', value: 'free'} : {field, op: AUDIENCE_FIELDS[field].ops[0], value: 30});
+  return <fieldset className="cc-audience"><legend>Who gets it</legend>
+    <label className="cc-field"><span>A learner must match</span><select value={value.match} onChange={e => onChange({...value, match: e.target.value})} disabled={disabled}><option value="all">all of these rules</option><option value="any">any of these rules</option></select></label>
+    {value.rules.map((r, i) => { const f = AUDIENCE_FIELDS[r.field]; return <div className="cc-audience-rule" key={i}>
+      <select aria-label={`Rule ${i + 1} field`} value={r.field} onChange={e => setField(i, e.target.value)} disabled={disabled}>{Object.entries(AUDIENCE_FIELDS).map(([id, x]) => <option key={id} value={id}>{x.label}</option>)}</select>
+      <select aria-label={`Rule ${i + 1} comparison`} value={r.op} onChange={e => set(i, {op: e.target.value})} disabled={disabled || f.ops.length < 2}>{f.ops.map(o => <option key={o} value={o}>{AUDIENCE_OP_LABEL[o]}</option>)}</select>
+      {f.values ? <select aria-label={`Rule ${i + 1} value`} value={r.value} onChange={e => set(i, {value: e.target.value})} disabled={disabled}>{f.values.map(v => <option key={v}>{v}</option>)}</select>
+        : <input aria-label={`Rule ${i + 1} value`} type="number" min="0" max={f.max} step="1" value={r.value} onChange={e => set(i, {value: e.target.value === '' ? '' : Number(e.target.value)})} disabled={disabled}/>}
+      {value.rules.length > 1 && !disabled && <button type="button" className="ad-btn ghost" aria-label={`Remove rule ${i + 1}`} onClick={() => onChange({...value, rules: value.rules.filter((_, j) => j !== i)})}>Remove</button>}
+    </div>; })}
+    {!disabled && value.rules.length < AUDIENCE_MAX_RULES && <button type="button" className="ad-btn ghost" onClick={() => onChange({...value, rules: [...value.rules, {...NEW_RULE}]})}>Add a rule</button>}
+  </fieldset>;
+}
 function Broadcast({can, onAuthLost}) {
-  const act = useAction(onAuthLost), [f, setF] = useState({title: '', body: '', tone: 'info', audience: 'all'}), [reach, setReach] = useState(null);
-  // Upgrade 2: the number of learners this audience reaches now, read before sending (and after each audience change).
-  useEffect(() => { if (!can) return; let live = true; setReach(null); adminApi('control/broadcast/preview?audience=' + encodeURIComponent(f.audience)).then(r => { if (live) setReach(r); }).catch(() => { if (live) setReach({error: true}); }); return () => { live = false; }; }, [f.audience, can]);
-  const send = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/broadcast', {method: 'POST', body: f, reasonHint: 'Why are you sending this message to learners? (password and reason are required)'}), r => `Sent to ${r.sent} learner${r.sent === 1 ? "" : "s"}${r.reached > r.sent ? ` (${r.reached - r.sent} already had it)` : ""}. It appears in their message inbox.`)) setF({...f, title: '', body: ''}); };
+  const act = useAction(onAuthLost), [f, setF] = useState({title: '', body: '', tone: 'info', audience: 'all', custom: {match: 'all', rules: [{...NEW_RULE}]}}), [reach, setReach] = useState(null);
+  // The audience as the server will receive it, and whether it is valid (the server checks again).
+  const sending = f.audience === 'custom' ? f.custom : f.audience;
+  let audienceError = '', audienceText = '';
+  try { audienceText = describeAudience(cleanAudience(sending)); } catch (e) { audienceError = e.message; }
+  const audienceKey = audienceError ? '' : JSON.stringify(sending);
+  // Upgrade 2: the number of learners this audience reaches now, read before sending (and after each audience change; typing waits half a second).
+  useEffect(() => { if (!can || !audienceKey) return; let live = true; setReach(null); const t = setTimeout(() => { adminApi('control/broadcast/preview?' + (f.audience === 'custom' ? 'custom=' + encodeURIComponent(audienceKey) : 'audience=' + encodeURIComponent(f.audience))).then(r => { if (live) setReach(r); }).catch(() => { if (live) setReach({error: true}); }); }, f.audience === 'custom' ? 500 : 0); return () => { live = false; clearTimeout(t); }; }, [audienceKey, can]);
+  const send = async e => { e.preventDefault(); if (await act.run(() => adminApi('control/broadcast', {method: 'POST', body: {title: f.title, body: f.body, tone: f.tone, audience: sending}, reasonHint: 'Why are you sending this message to learners? (password and reason are required)'}), r => `Sent to ${r.sent} learner${r.sent === 1 ? "" : "s"}${r.reached > r.sent ? ` (${r.reached - r.sent} already had it)` : ""}. It appears in their message inbox.`)) setF({...f, title: '', body: ''}); };
   return <div className="cc-split">
-    <form className="x-card cc-form" onSubmit={send}><h3><Megaphone size={18}/> Message every learner</h3><p className="cc-muted">Appears in the learner's in-app inbox (the bell). For a banner on every screen, use Engines › Announcements.</p>
+    <form className="x-card cc-form" onSubmit={send}><h3><Megaphone size={18}/> Message learners</h3><p className="cc-muted">Appears in the learner's in-app inbox (the bell). For a banner on every screen, use Engines › Announcements.</p>
       <label className="cc-field wide"><span>Title</span><input required minLength={3} maxLength={100} value={f.title} onChange={e => setF({...f, title: e.target.value})} disabled={!can}/></label>
       <label className="cc-field wide"><span>Message</span><textarea required minLength={3} maxLength={600} rows={5} value={f.body} onChange={e => setF({...f, body: e.target.value})} disabled={!can}/></label>
       <div className="cc-grid2"><label className="cc-field"><span>Tone</span><select value={f.tone} onChange={e => setF({...f, tone: e.target.value})} disabled={!can}>{['info', 'success', 'warning'].map(o => <option key={o}>{o}</option>)}</select></label>
-        <label className="cc-field"><span>Audience</span><select value={f.audience} onChange={e => setF({...f, audience: e.target.value})} disabled={!can}><option value="all">All active accounts</option><option value="active">Practised in the last 14 days</option><option value="subscribers">Current subscribers</option></select></label></div>
+        <label className="cc-field"><span>Audience</span><select value={f.audience} onChange={e => setF({...f, audience: e.target.value})} disabled={!can}><option value="all">All active accounts</option><option value="active">Practised in the last 14 days</option><option value="subscribers">Current subscribers</option><option value="custom">Custom (build your own)</option></select></label></div>
+      {f.audience === 'custom' && <AudienceBuilder value={f.custom} onChange={custom => setF({...f, custom})} disabled={!can}/>}
+      {audienceError && <p className="cc-err" role="alert">{audienceError}</p>}
       <Msg act={act}/>
-      {can && <button className="ad-btn" disabled={act.busy || f.title.trim().length < 3 || f.body.trim().length < 3}><Megaphone size={15}/> Send broadcast</button>}
+      {can && <button className="ad-btn" disabled={act.busy || !!audienceError || f.title.trim().length < 3 || f.body.trim().length < 3}><Megaphone size={15}/> Send broadcast</button>}
     </form>
     <div className="x-card cc-preview"><h3>Preview</h3>
-      <p className="cc-muted" aria-live="polite" data-testid="broadcast-reach">{!can ? 'Sending needs the engines.write permission.' : !reach ? 'Counting learners…' : reach.error ? 'Could not count learners right now.' : `Reaches ${reach.count} learner${reach.count === 1 ? '' : 's'} now${reach.sample?.length ? ` (for example ${reach.sample.join(', ')})` : ''}.`}</p>
+      <p className="cc-muted" data-testid="broadcast-audience">{audienceText ? 'Audience: ' + audienceText + '.' : ''}</p>
+      <p className="cc-muted" aria-live="polite" data-testid="broadcast-reach">{!can ? 'Sending needs the engines.write permission.' : audienceError ? 'Fix the audience to see how many learners it reaches.' : !reach ? 'Counting learners…' : reach.error ? 'Could not count learners right now.' : `Reaches ${reach.count} learner${reach.count === 1 ? '' : 's'} now${reach.sample?.length ? ` (for example ${reach.sample.join(', ')})` : ''}.`}</p>
       <div className={'cc-msg t-' + f.tone}><span>From the team</span><b>{f.title || 'Your title'}</b><p>{f.body || 'Your message to learners.'}</p></div></div>
   </div>;
 }

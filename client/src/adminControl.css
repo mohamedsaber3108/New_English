@@ -103,3 +103,8 @@
 .cc-bar-mini i{display:block;height:100%;background:var(--mint)}
 .ad-btn:focus-within{outline:2px solid var(--mint);outline-offset:2px}
 .cc-when{display:inline-flex;align-items:center;gap:6px}
+.cc-audience{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px;display:grid;gap:10px;margin:0}
+.cc-audience legend{padding:0 6px;font-weight:600}
+.cc-audience-rule{display:grid;grid-template-columns:minmax(150px,2fr) minmax(90px,1fr) minmax(90px,1fr) auto;gap:8px;align-items:center}
+.cc-err{color:#ffb4a6;font-size:14px;margin:0}
+@media (max-width:640px){.cc-audience-rule{grid-template-columns:1fr 1fr}}

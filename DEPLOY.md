@@ -24,6 +24,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 16: visual scene editor (Control Center > Situations; scenes are saved by the same route as before) | [#131](https://github.com/mohamedsaber3108/New_English/pull/131) | none |
 | Pack 17: editable achievements (Control Center > Achievements; with no edits learners see the same texts as before) | [#133](https://github.com/mohamedsaber3108/New_English/pull/133) | none |
 | Pack 18: leagues with promotion and demotion (top places go up on Monday, bottom places go down) | [#134](https://github.com/mohamedsaber3108/New_English/pull/134) | `027_league_tiers` (two new tables) |
+| Pack 19: custom audiences for broadcasts (Control Center > Broadcast > Audience > Custom) | [#135](https://github.com/mohamedsaber3108/New_English/pull/135) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).

@@ -200,6 +200,14 @@ try {
 
   const bc = await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Maintenance tonight', body: 'Short break at 2 am Cairo time.', audience: 'all', reason: 'ops notice'}});
   ok(bc.status === 200 && bc.data.sent >= 1, `broadcast reaches learners (${bc.data.sent})`);
+  // ---- pack 19: custom audiences through the real routes ----
+  const customQ = encodeURIComponent(JSON.stringify({match: 'all', rules: [{field: 'accountAge', op: 'lte', value: 3650}]}));
+  const pvc = await call('/admin/control/broadcast/preview?custom=' + customQ, {cookie: owner});
+  ok(pvc.status === 200 && pvc.data.count >= 1 && pvc.data.audience.rules.length === 1, 'the preview counts a custom audience');
+  ok((await call('/admin/control/broadcast/preview?custom=' + encodeURIComponent('{not json'), {cookie: owner})).status === 400 && (await call('/admin/control/broadcast/preview?custom=' + encodeURIComponent('{"rules":[{"field":"email","op":"gte","value":1}]}'), {cookie: owner})).status === 400, 'a custom audience that is not JSON, or not allowed, is a 400');
+  const bcc = await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Custom audience', body: 'Sent to a built audience.', audience: {match: 'all', rules: [{field: 'xp', op: 'gte', value: 0, junk: 'x'}]}, reason: 'custom audience test'}});
+  ok(bcc.status === 200 && bcc.data.sent >= 1, 'a broadcast to a custom audience reaches learners');
+  ok((await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Bad audience', body: 'This must not be sent.', audience: {rules: []}, reason: 'bad audience test'}})).status === 400, 'an empty custom audience is a 400 and nothing is sent');
   const ins = await call('/admin/control/insights', {cookie: viewer});
   ok(ins.status === 200 && ins.data.totals.users >= 1 && ins.data.topSituations[0]?.id === 'cafe-order', 'insights');
   // ---- pack 3 and pack 4: funnel counts from real scene turns, learner timeline, bulk actions ----

@@ -188,6 +188,26 @@ try {
   const back = (await (await sana.ctx.request.get(o + '/api/platform/me')).json()).achievements.find(a => a.id === 'streak-3');
   ok(back.title === 'Warming up' && back.target === 3, 'resetting returns the built-in title and number');
 
+  // ---------------------------------------------------------------- audience builder for broadcasts
+  console.log('-- audience builder');
+  await ap.getByRole('tab', {name: /Broadcast/}).click();
+  await ap.locator('select').filter({has: ap.locator('option[value="custom"]')}).selectOption('custom');
+  await ap.getByLabel('Rule 1 value').fill('0');
+  await ap.getByLabel('Rule 1 comparison').selectOption('gte');
+  await ap.getByText('Audience: Days since last practice at least 0.').waitFor({timeout: 5000});
+  await ap.getByRole('button', {name: 'Add a rule'}).click();
+  await ap.getByLabel('Rule 2 field').selectOption('plan');
+  await ap.getByLabel('Rule 2 value').selectOption('free');
+  await ap.getByText('Audience: Days since last practice at least 0 and Plan is free.').waitFor({timeout: 5000});
+  await ap.getByTestId('broadcast-reach').getByText(/Reaches \d+ learner/).waitFor({timeout: 10000});
+  ok(true, 'a custom audience shows its plain-words description and how many learners it reaches');
+  await ap.getByLabel('Rule 1 value').fill('-5');
+  await ap.getByRole('alert').filter({hasText: 'whole number'}).waitFor({timeout: 5000});
+  ok(await ap.getByRole('button', {name: 'Send broadcast'}).isDisabled(), 'a rule that is not valid shows an error and the send button is off');
+  await ap.getByLabel('Rule 1 value').fill('30');
+  await ap.getByRole('button', {name: 'Remove rule 2'}).click();
+  await ap.getByText('Audience: Days since last practice at least 30.').waitFor({timeout: 5000});
+
   // ---------------------------------------------------------------- leagues with promotion and demotion
   console.log('-- league');
   const board = await (await sana.ctx.request.get(o + '/api/platform/leaderboard')).json();
