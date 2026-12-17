@@ -22,26 +22,26 @@ One Node process (Express) serves the API, the WebSocket for practice rooms and 
 ## A request, start to end
 
 1. nginx passes the request to Node with the real client address appended last in `X-Forwarded-For`.
-2. `server/index.js` sets the security headers and the page policy (scripts from this site only), counts the request against the rate limit, and checks `Origin` on every write.
+2. `server/index.js` sets the security headers and the page policy (scripts from this site only), counts the request against the rate limit, and checks `Origin` on `/api` writes that send one (a different site is refused).
 3. The router checks the session cookie (learner: `SameSite=Lax`; administrator: `SameSite=Strict`, its own path) and the permission for the route.
 4. The handler runs SQL through `server/db` (parameters only) and answers JSON. A handler that fails reaches one shared error handler (`server/observability.js`).
 5. Sensitive administrator actions also need a recent step-up (password, plus the authenticator code when MFA is on), a written reason, and write an audit row in the same transaction as the change.
 
 ## Data
 
-- One migration file per change, applied in order at start-up under an advisory lock; each has a down file in `server/db/migrations-down`. Migrations only add tables and indexes.
-- The Control Center settings, automation rules, custom scenes and A/B tests live in one small key-value table (`meta`), read through a short cache and written with a version history and one-click rollback.
+- One migration file per change, applied in order at start-up under an advisory lock; 003 to 027 each have a down file in `server/db/migrations-down` (001 and 002 are the base schema). Migrations only add tables, columns and indexes.
+- The Control Center settings, automation rules, custom scenes and A/B tests live in one small key-value table (`meta`), read through a short cache. Only the Control Center settings keep a version history with one-click rollback; rules, scenes and tests are changed in place and every change is in the audit log.
 - Learner activity is one table (`learning_activities`) read by day and by user; the plan for when it gets large is `docs/ARCHIVE_PLAN.md`.
 
 ## Switches (all off unless named)
 
-Payments (`PAYMENTS_ENABLED`), AI drafts (`OPENAI_API_KEY`), grammar checks (`LANGUAGETOOL_URL`), FSRS (`SCHEDULER=fsrs`), teacher mode (`TEACHER_MODE=on`), automation (`STAGE3_AUTOMATION=on`). Every learning engine can also be switched off in the Control Center. The full list with defaults is the last table of `DEPLOY.md`.
+Mastercard payments (`PAYMENTS_ENABLED` with `PAYMENT_PROVIDER=mpgs`; Paymob has its own four `PAYMOB_*` keys), AI drafts (`OPENAI_API_KEY`), grammar checks (`LANGUAGETOOL_URL`), FSRS (`SCHEDULER=fsrs`), teacher mode (`TEACHER_MODE=on`), automation (`STAGE3_AUTOMATION=on`). Every learning engine can also be switched off in the Control Center. The settings only the owner can set are in the last table of `DEPLOY.md` (more are named in the code and in `docs/DEPLOYMENT.md`).
 
 ## Rules the code follows
 
 - A feature that needs a key or a server is built behind a flag and stays off until the owner sets it.
 - Content made by AI stays a draft until a person approves it.
-- Learner names are shown as first name and initial; other learners never see a real id.
+- Learner names are shown to other learners as first name and initial; in the league other learners get a one-way alias, never a real id (friends and duel opponents see each other's id, because they chose to connect).
 - Every administrator action that changes data has a reason and an audit row; the audit log is hash-chained.
 - No secret is committed; the secret scan runs on the full history in CI.
 
