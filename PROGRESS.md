@@ -1,29 +1,29 @@
 # USAM Language: progress
 
-Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
+Updated: 2026-12-17. Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 85% (see the count at the end).**
+**Overall: about 88% (see the count at the end).**
 
-## Morning summary (2026-12-15)
+## Summary (2026-12-17)
 
-**Merged into `english/integration`** (each with its own branch, review, tests and green CI):
-- Packs 2-5 (PRs 113-116): graded reader and listening; scene drop-off, challenge calendar, scene import/export,
-  message preview; learner timeline and bulk actions; weak-sounds history and IPA practice.
-- Packs 6-9 (PRs 119-122): scheduled settings changes and OR rules; calendar-week league and cohorts;
-  Arabic help and Stage 3 browser tests; adaptive hints and hidden achievements.
-- Pack 10 (PR 123): AI scene drafts and grammar checks, both off until the owner adds a key or a server.
-- Pack 11 (PR 124): per-learner FSRS-6 review timing, on only with `SCHEDULER=fsrs` (migration 023).
-- `DEPLOY.md`: copy-paste deploy steps. Nothing was deployed and nothing was merged into `main`.
-
-**Merged since the handover:** pack 12 (PR 125, pitch overlay), pack 13 (PR 128, friends and duels, migration 024)
-pack 14 (PR 129, teacher mode, migration 025) and pack 15 (PR 130, A/B tests, migration 026) and pack 16 (PR 131, visual scene editor). Each had a review and
-green CI. C11, C14, C15, C19 and D8 are done.
+**Merged into `english/integration`** (each pack: its own branch, an independent review, the full local suite and green CI):
+- Packs 1-11: reader and listening, scene funnel and challenge calendar, learner timeline and bulk actions, weak sounds with IPA,
+  scheduled settings and OR rules, calendar-week league and cohorts, Arabic help, hints and hidden achievements, AI scene drafts and
+  grammar checks (off until a key or server is set), per-learner FSRS timing (`SCHEDULER=fsrs`).
+- Packs 12-16: pitch overlay, friends and duels, teacher mode, A/B tests, visual scene editor; browser tests for the new screens.
+- Pack 17: editable achievements. Pack 18: leagues with promotion and demotion (migration 027). Pack 19: custom audiences for broadcasts.
+- Pack 20: captions and keyboard-only scene player. Pack 21: view as the learner (read only). Pack 22: fixes from the whole-server
+  security review (`docs/SECURITY_REVIEW.md`). Pack 23: step-up needs the authenticator code when MFA is on. Pack 24: architecture doc.
+- `DEPLOY.md`: copy-paste deploy steps with the undo. Nothing was deployed and nothing was merged into `main`.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
-grammar server (hosting), push and email (keys, provider), error tracking (endpoint). See "Needs from me".
+grammar server (hosting), push and email (keys, provider), error tracking (endpoint), Tatoeba (licence). See "Needs from me".
 
-**Not started:** nothing. The remaining rows are partial (🟡) or blocked on the owner (⛔).
+**Still partial (the code is there, one piece is missing):** C1 sound-by-sound scoring (needs a phoneme model: a download-size decision),
+C16 offline lesson packs (the service worker deliberately caches no page or private data; a pack needs a design decision),
+D20 strings in one file (helper exists, not every screen), D27 load test at scale (needs a staging copy), D28 archive (a plan; no data change until the table is big),
+A3 and A5 (they close with C1, C16 and D20).
 
 **What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
 (`english/integration` → `main`), then run `DEPLOY.md` steps 2-6.
@@ -33,16 +33,16 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | # | Task | Status | Evidence |
 |---|---|---|---|
 | A1 | Phase 1: discovery and audit | ✅ | PR 107, `docs/AUDIT_2026-12-10.md` |
-| A2 | Phase 2: architecture assessment | 🟡 | short notes in the audit; engines registry exists (`server/engines`) |
+| A2 | Phase 2: architecture assessment | ✅ `docs/ARCHITECTURE.md` (parts, request path, data, switches, rules, how a change gets in, known limits); engines registry in `server/engines` |
 | A3 | Phase 3: learning features (14 areas) | 🟡 | placement v2, CEFR, FSRS, scenes, voice, gamification exist; gaps in section D |
 | A4 | Phase 4: AI engines | ⛔ | adapter, budget, usage, masking built; live calls need an AI key |
 | A5 | Phase 5: UX of all journeys | 🟡 | Stage 3 screens; packs below |
 | A6 | Phase 6: security, performance | ✅ pack 22: whole-server security pass by an independent reviewer (0 critical, 0 high, 2 medium, 11 low, 6 info); 12 findings fixed (reset cost, IPv6 /64 limits, parallel hash cap, hanging async routes, order limit, WebSocket origin and cap, export fields, print button, page policy) and the rest written in `docs/SECURITY_REVIEW.md` with owner decisions (step-up with authenticator code, second approver) and one accepted risk (forged activity metrics, no money involved). Performance: load script in D27 |
-| A7 | Phase 7: implement fixes | 🟡 | PRs 108-112 |
+| A7 | Phase 7: implement fixes | ✅ PRs 107-139: every finding of the audit and the security review is fixed or written down with its reason (`docs/SECURITY_REVIEW.md`); each PR had its own branch, local suite, independent review and green CI |
 | A8 | Phase 8: tests | ✅ | `npm test`, Postgres lane and browser e2e green in CI |
-| A9 | Phase 9: second review | 🟡 | independent review on every PR |
+| A9 | Phase 9: second review | ✅ an independent read-only reviewer on every pack (PRs 113-139), each re-checked after fixes, plus a whole-server security pass (pack 22) |
 | A10 | Checklist with five statuses | ✅ | this file |
-| A11 | Final summary | 🟡 | this file, updated each pack |
+| A11 | Final summary | ✅ this file: summary at the top, one row per task, the count at the end, "Needs from me" at the bottom; `DEPLOY.md` for the steps |
 
 ## B. Delivery tasks
 
@@ -131,12 +131,12 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D27 | Load test at 100k learners (k6) | 🟡 pack 7: `deploy/load/k6-learner-flow.js`, a smoke and load test of the public learner routes at N virtual users, with pass lines; running it needs a staging copy (not the live site); 100k-learner data is not simulated |
 | D28 | Partition or archive activities | 🟡 pack 7: `docs/ARCHIVE_PLAN.md` with size thresholds; no data change until needed |
 | D29 | CSP nonces, stricter step-up | ✅ pack 23: administrators with MFA need the authenticator code (or a recovery code) as well as the password at a step-up; no replay of a code; same answer for a wrong password or code; audit records the factor. The page policy already has no inline script (nonces are not needed, pack 22 also narrowed web sockets to this site); `style-src 'unsafe-inline'` stays because React style attributes need it (accepted, written in `docs/SECURITY_REVIEW.md`) |
-| D30 | Retention cohorts and engine effect | 🟡 pack 7: weekly signup cohorts, weeks 1-4 (Control Center > Insights); engine effect is read per test in Control Center > Experiments (pack 15) |
+| D30 | Retention cohorts and engine effect | ✅ weekly signup cohorts, weeks 1-4 (Control Center > Insights, pack 7); engine effect per test: comeback rate and XP per group with a significance check (Control Center > Experiments, pack 15) |
 
 ## Count
 
-Rows: 85. Done ✅ 66, partial 🟡 12, blocked ⛔ 7, not started ❌ 0.
-Weighted (✅ 1, 🟡 0.5): 85% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 85. Done ✅ 71, partial 🟡 7, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 88% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 
