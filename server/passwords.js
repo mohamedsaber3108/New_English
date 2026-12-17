@@ -14,26 +14,27 @@ const queueMax = () => { const raw = process.env.SCRYPT_QUEUE, n = Number(raw); 
 let running = 0; const waiting = [];
 let started = 0;
 export const scryptStats = () => ({running, waiting: waiting.length, started});
-async function scrypt(...args) {
+// priority (administrator sign-in): never refused for a full queue, and goes to the front of the line.
+async function scrypt(args, {priority = false} = {}) {
   started++;
   if (running >= concurrency()) {
-    if (waiting.length >= queueMax()) throw Object.assign(new Error('The server is busy. Try again in a moment.'), {status: 503});
-    await new Promise(resolve => waiting.push(resolve));
+    if (!priority && waiting.length >= queueMax()) throw Object.assign(new Error('The server is busy. Try again in a moment.'), {status: 503, busy: true});
+    await new Promise(resolve => priority ? waiting.unshift(resolve) : waiting.push(resolve));
   } else running++;
   try { return await scryptRaw(...args); }
   finally { const next = waiting.shift(); if (next) next(); else running--; }
 }
 
-export async function passwordHash(password) {
+export async function passwordHash(password, opts) {
   const salt = randomBytes(16).toString('hex');
-  const derived = await scrypt(password, Buffer.from(salt, 'hex'), 64, PARAMS);
+  const derived = await scrypt([password, Buffer.from(salt, 'hex'), 64, PARAMS], opts);
   return `${salt}:${derived.toString('hex')}`;
 }
 
-export async function checkPassword(password, stored) {
+export async function checkPassword(password, stored, opts) {
   const [salt, expected] = String(stored || '').split(':');
   if (!salt || !expected) return false;
-  const derived = await scrypt(String(password), Buffer.from(salt, 'hex'), 64, PARAMS);
+  const derived = await scrypt([String(password), Buffer.from(salt, 'hex'), 64, PARAMS], opts);
   const a = Buffer.from(derived.toString('hex')), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
@@ -41,9 +42,9 @@ export async function checkPassword(password, stored) {
 // A real hash of a random password, used to spend the same scrypt time when an account does not exist
 // (prevents account enumeration through response timing).
 let dummy;
-export async function dummyCheck(password) {
-  dummy ??= await passwordHash(randomBytes(16).toString('hex'));
-  await checkPassword(password, dummy);
+export async function dummyCheck(password, opts) {
+  dummy ??= await passwordHash(randomBytes(16).toString('hex'), opts);
+  await checkPassword(password, dummy, opts);
   return false;
 }
 

@@ -16,3 +16,22 @@ export const wsAddress = req => {
   const direct = req.socket?.remoteAddress || 'local';
   return ipBucket(/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(direct) && xf.length ? xf[xf.length - 1] : direct);
 };
+
+// The admission check for a new room socket: Origin first, then the per-address count. It closes the socket itself and
+// returns false when it refuses; when it admits, the count drops again as soon as the socket closes.
+// Origin is compared with the Host the browser used (host and port): a site on a non-default port works the same way.
+// shortcut: the count is per process; with several app instances the cap is per instance.
+export function createRoomGuard({max = 100} = {}) {
+  const held = new Map();
+  return {
+    held: () => new Map(held),
+    admit(ws, req) {
+      if (!wsOriginOk(req.headers?.origin, req.headers?.host)) { ws.close(1008, 'Wrong origin'); return false; }
+      const addr = wsAddress(req), n = held.get(addr) || 0;
+      if (n >= max) { ws.close(1013, 'Too many connections'); return false; }
+      held.set(addr, n + 1);
+      ws.once('close', () => { const m = (held.get(addr) || 1) - 1; if (m <= 0) held.delete(addr); else held.set(addr, m); });
+      return true;
+    }
+  };
+}

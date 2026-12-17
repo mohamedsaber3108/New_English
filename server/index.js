@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
-import {wsOriginOk,wsAddress} from './wsGuard.js';
+import {createRoomGuard} from './wsGuard.js';
 import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
@@ -268,13 +268,9 @@ const ROOM_MSG_LIMIT=20,ROOM_MSG_WINDOW=10000;
 const memberList=async code=>(await hub.members(code)).map(m=>m.name);
 // Rooms: a browser must come from this site (Origin check; a page on another site cannot open a socket with the learner's
 // cookie), and one address may hold at most ROOM_SOCKETS_PER_IP sockets (the nginx proxy appends the real address last).
-const roomSockets=new Map(),ROOM_SOCKETS_PER_IP=Number(process.env.ROOM_SOCKETS_PER_IP||20);
+const roomGuard=createRoomGuard({max:Number(process.env.ROOM_SOCKETS_PER_IP||100)});
 wss.on('connection',async(ws,req)=>{
-  if(!wsOriginOk(req.headers.origin,req.headers.host)){ws.close(1008,'Wrong origin');return}
-  const addr=wsAddress(req),held=roomSockets.get(addr)||0;
-  if(held>=ROOM_SOCKETS_PER_IP){ws.close(1013,'Too many connections');return}
-  roomSockets.set(addr,held+1);
-  ws.on('close',()=>{const n=(roomSockets.get(addr)||1)-1;if(n<=0)roomSockets.delete(addr);else roomSockets.set(addr,n)});
+  if(!roomGuard.admit(ws,req))return;
   if(customer.enforcementEnabled()&&!await customer.hasAccess(req)){ws.close(1008,'Subscription required');return}
   const u=new URL(req.url,'http://localhost');
   const code=(u.searchParams.get('code')||'').replace(/[^A-Z0-9]/gi,'').slice(0,8).toUpperCase();

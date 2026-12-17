@@ -7,7 +7,10 @@ import express from 'express';
 import {freePort} from './helpers.mjs';
 import {ipBucket} from '../server/ratelimit.js';
 import {wrapAsync, wrapHandler} from '../server/asyncRoutes.js';
-import {wsOriginOk, wsAddress} from '../server/wsGuard.js';
+import {wsOriginOk, wsAddress, createRoomGuard} from '../server/wsGuard.js';
+import {WebSocketServer, WebSocket} from 'ws';
+import {createServer} from 'node:http';
+import {errorHandler} from '../server/observability.js';
 import {passwordHash, checkPassword, scryptStats} from '../server/passwords.js';
 
 let failures = 0;
@@ -32,6 +35,15 @@ ok(results.filter(r => r.status === 'fulfilled').length === 3 && results.filter(
 ok(peak <= 2 && scryptStats().running === 0 && scryptStats().waiting === 0 && scryptStats().started - before === 4, 'never more than 2 ran together, and everything is released afterwards');
 const stored = results.find(r => r.status === 'fulfilled').value;
 ok(await checkPassword('a long enough password 1', stored) || await checkPassword('a long enough password 2', stored) || await checkPassword('a long enough password 3', stored), 'the hashes still verify');
+{
+  process.env.SCRYPT_CONCURRENCY = '1'; process.env.SCRYPT_QUEUE = '0';
+  const slow = passwordHash('first password in the line');
+  const refused = await passwordHash('second password, no room').then(() => null, e => e);
+  const admin = passwordHash('administrator password', {priority: true});
+  const [a, b] = await Promise.all([slow, admin]);
+  ok(refused && refused.status === 503 && refused.busy === true, 'with no room in the queue an ordinary hash is refused as "busy"');
+  ok(typeof a === 'string' && typeof b === 'string' && scryptStats().running === 0, 'an administrator hash is never refused: it waits its turn and goes first');
+}
 delete process.env.SCRYPT_CONCURRENCY; delete process.env.SCRYPT_QUEUE;
 
 console.log('-- a failing async handler answers at once (finding Low 7)');
@@ -60,6 +72,27 @@ ok(wsAddress(via('127.0.0.1', '6.6.6.6, 198.51.100.7')) === '198.51.100.7', 'beh
 ok(wsAddress(via('203.0.113.5', '6.6.6.6')) === '203.0.113.5', 'a direct connection ignores X-Forwarded-For');
 ok(wsAddress(via('::1', '2001:db8:1:2::9')) === ipBucket('2001:db8:1:2::1') && wsAddress({headers: {}}) === 'local', 'IPv6 clients are counted by /64, and a missing address does not throw');
 
+console.log('-- a real web socket (finding Low 10)');
+{
+  const guard = createRoomGuard({max: 2}), http = createServer(), wss = new WebSocketServer({server: http, path: '/rooms'});
+  wss.on('connection', (ws, req) => { if (!guard.admit(ws, req)) return; ws.send('welcome'); });
+  const port = await freePort(); await new Promise(r => http.listen(port, '127.0.0.1', r));
+  const open = (origin) => new Promise(res => { const w = new WebSocket(`ws://127.0.0.1:${port}/rooms`, origin ? {origin} : {}); let welcome = false; w.on('message', () => { welcome = true; res({w, welcome: true}); }); w.on('close', (code) => res({w, welcome, code})); w.on('error', () => {}); });
+  const bad = await open('https://evil.example');
+  ok(!bad.welcome && bad.code === 1008, 'a page from another site is closed with 1008 and gets nothing');
+  const same = await open(`http://127.0.0.1:${port}`), plain = await open();
+  ok(same.welcome && plain.welcome, 'the same site, and a client with no Origin, are admitted');
+  const third = await open();
+  ok(!third.welcome && third.code === 1013 && guard.held().size === 1 && [...guard.held().values()][0] === 2, 'the third socket from one address is closed with 1013 (limit 2)');
+  same.w.close(); await new Promise(r => same.w.once('close', r)); await new Promise(r => setTimeout(r, 50));
+  const fourth = await open();
+  ok(fourth.welcome && [...guard.held().values()][0] === 2, 'closing a socket frees its place');
+  for (const x of [plain.w, fourth.w]) x.close();
+  await new Promise(r => setTimeout(r, 100));
+  ok(guard.held().size === 0, 'the counter returns to zero when every socket is closed (no leak, wrong-origin sockets never counted)');
+  wss.close(); http.close();
+}
+
 console.log('-- the real routers');
 const dir = await mkdtemp(join(tmpdir(), 'usam-pack22-')), RUN = 'p22' + Date.now().toString(36);
 Object.assign(process.env, {NODE_ENV: 'test', CUSTOMER_DB_FILE: join(dir, 'c.json'), AUDIT_HMAC_KEY: rnd(), REDIS_URL: '', RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '5', AUTH_EMAIL_LIMIT: '50', SITE_ORIGIN: 'https://site.test'});
@@ -76,8 +109,9 @@ try {
   const v6 = []; for (let i = 0; i < 6; i++) v6.push(await run(customer.throttle, `2001:db8:9:9:${(i + 1).toString(16)}::${i + 1}`));
   ok(v6[5] === 429, 'six different addresses in one IPv6 /64 share one budget');
 
+  process.env.AUTH_IP_LIMIT = '500'; // the unit checks above are done; the HTTP checks below must not hit the limit
   const app = express(); app.use(express.json({limit: '96kb'})); app.use('/api', customer.router); app.use('/api', operationsRouter(customer));
-  app.use((err, _req, res, _next) => res.status(err.status || 500).json({error: 'generic'}));
+  app.use(errorHandler());
   const port = await freePort(); server = await new Promise(r => { const s = app.listen(port, '127.0.0.1', () => r(s)); });
   const O = `http://127.0.0.1:${port}`;
   const call = async (path, {method = 'GET', body, cookie} = {}) => { const r = await fetch(O + path, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(cookie ? {Cookie: cookie} : {}), Origin: O}, body: body ? JSON.stringify(body) : undefined}); let data = {}; try { data = await r.json(); } catch {} return {status: r.status, data, headers: r.headers, cookie: (r.headers.get('set-cookie') || '').split(';')[0]}; };
@@ -101,6 +135,12 @@ try {
   const login = await call('/api/customer/login', {method: 'POST', body: {email, password: PW}});
   ok(login.status === 200 && login.cookie, 'the new password signs in');
 
+  // a busy hash queue answers 503 with Retry-After on the real login route (not a wrong-password 401, not a plain 500)
+  process.env.SCRYPT_CONCURRENCY = '1'; process.env.SCRYPT_QUEUE = '0';
+  const outcomes = await Promise.all([1, 2, 3, 4].map(i => fetch(O + '/api/customer/login', {method: 'POST', headers: {'Content-Type': 'application/json', Origin: O}, body: JSON.stringify({email: `nobody${i}-${RUN}@example.com`, password: 'a long enough wrong password'})}).then(r => ({status: r.status, retry: r.headers.get('retry-after')}))));
+  delete process.env.SCRYPT_CONCURRENCY; delete process.env.SCRYPT_QUEUE;
+  ok(outcomes.some(o => o.status === 503 && o.retry === '2') && outcomes.every(o => [401, 429, 503].includes(o.status)), `under load, sign-in answers "busy" (503 with Retry-After), never a wrong-password answer for a request that was not checked (${outcomes.map(o => o.status).join(',')})`);
+
   // forgot: the answer does not wait for the email
   const fg = await call('/api/customer/password/forgot', {method: 'POST', body: {email}});
   ok(fg.status === 200 && fg.data.ok === true, 'the forgot-password answer is the same generic one');
@@ -115,7 +155,7 @@ try {
   await db.query("INSERT INTO orders (reference, user_id, plan, term, language, amount, status, created_at, activated_by, manual_payment_reference, gateway_session_id, paymob_order_id, transaction_id) VALUES ('ORD-P22-1', $1, 'essential', 'monthly', 'English', 100, 'paid', now(), 'admin-secret-id', 'manual-ref', 'gw-session-1', 'pm-1', 'tx-1')", [uid]);
   const ex = await call('/api/customer/export', {cookie: login.cookie});
   const text = JSON.stringify(ex.data.orders || []);
-  ok(ex.status === 200 && Array.isArray(ex.data.orders) && !/admin-secret-id|manual-ref|gw-session-1|pm-1|tx-1|activatedBy|gatewaySessionId|transactionId/.test(text), 'the data export lists orders with the same fields as the Orders screen, with no admin ids or gateway ids');
+  ok(ex.status === 200 && ex.data.orders.some(o => o.reference === 'ORD-P22-1' && o.plan === 'essential' && o.term === 'monthly' && o.amount === 100 && o.status === 'paid' && o.language === 'English') && !/admin-secret-id|manual-ref|gw-session-1|pm-1|tx-1|activatedBy|gatewaySessionId|transactionId/.test(text), 'the data export lists orders with the same fields as the Orders screen, with no admin ids or gateway ids');
 
   // certificate print script
   const js = await fetch(O + '/api/certificate-print.js');
@@ -133,7 +173,7 @@ try {
 console.log('-- wiring (source)');
 const idx = await src('server/index.js'), adm = await src('server/admin.js'), cert = await src('server/certificates.js');
 ok(/connect-src 'self' "\+wsSelf\(req\)/.test(idx) && !/connect-src 'self' ws: wss:"\+gw/.test(idx), 'the page policy lets web sockets go to this site only');
-ok(/wsOriginOk\(req\.headers\.origin,req\.headers\.host\)/.test(idx) && /ROOM_SOCKETS_PER_IP/.test(idx), 'the room socket checks Origin and counts sockets per address');
+ok(/roomGuard\.admit\(ws,req\)/.test(idx) && /ROOM_SOCKETS_PER_IP\|\|100/.test(idx), 'the room socket goes through the guard (Origin and count) before anything else');
 ok((adm.match(/customer\.adminThrottle/g) || []).length === 3 && !/customer\.throttle/.test(adm), 'the three administrator sign-in routes use the administrator budget');
 ok(!/onclick=/.test(cert), 'no inline script handler is left on the certificate page');
 

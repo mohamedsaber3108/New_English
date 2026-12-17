@@ -181,6 +181,7 @@ export function customerRouter() {
       res.status(201).json({user: publicUser(user)});
     } catch (e) {
       if (isUniqueViolation(e)) { res.removeHeader('Set-Cookie'); return res.status(409).json({error: 'البريد مسجل بالفعل.'}); } // concurrent sign-up race
+      if (e?.busy) res.setHeader('Retry-After', '2');
       res.status(503).json({error: 'تعذر إنشاء الحساب الآن.'});
     }
   });
@@ -195,7 +196,7 @@ export function customerRouter() {
       if (user.status === 'suspended') return res.status(403).json({error: 'هذا الحساب موقوف. تواصل مع الدعم.'});
       await createSession(req, res, db, user.id);
       res.json({user: publicUser(user)});
-    } catch { res.status(503).json({error: 'تعذر تسجيل الدخول الآن.'}); }
+    } catch (e) { if (e?.busy) res.setHeader('Retry-After', '2'); res.status(503).json({error: 'تعذر تسجيل الدخول الآن.'}); }
   });
 
   router.post('/customer/logout', async (req, res) => {

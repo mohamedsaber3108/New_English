@@ -15,6 +15,8 @@ import express from 'express';
 import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
+// Administrator sign-in and step-up are never refused for a busy hash queue and go first (a flood of learner requests must not shut them out).
+const ADMIN_HASH = {priority: true};
 import {learnerDay} from './learning.js';
 import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
 import {certificatesEnabled, cleanNumber as cleanCertificateNumber, reasonFrom as certificateReasonFrom, revoke as revokeCertificate, reissue as reissueCertificate} from './certificates.js';
@@ -233,7 +235,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       const d = await db();
       const admin = await repo.admins.byEmail(d, email);
-      const valid = admin ? await checkPassword(password, admin.password) : await dummyCheck(password);
+      const valid = admin ? await checkPassword(password, admin.password, ADMIN_HASH) : await dummyCheck(password, ADMIN_HASH);
       if (!admin || !valid || admin.status !== 'active') {
         await d.tx(q => audit(q, {event: 'admin_login_failed', actor: admin ? {type: 'admin', id: admin.id} : null, meta: {emailHash: sha(email).slice(0, 16), reason: !admin ? 'unknown' : !valid ? 'password' : 'disabled'}}));
         return res.status(401).json({error: 'Incorrect email or password.'});
@@ -339,7 +341,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       if (!mfaKey()) throw mfaUnavailable();
       if (!req.admin.mfa?.enabled) return res.status(409).json({error: 'Two-factor authentication is not enabled.'});
-      if (!await checkPassword(String(req.body?.password || ''), req.admin.password)) return res.status(403).json({error: 'Password is incorrect.'});
+      if (!await checkPassword(String(req.body?.password || ''), req.admin.password, ADMIN_HASH)) return res.status(403).json({error: 'Password is incorrect.'});
       const ok = await (await db()).tx(async q => {
         const a = await repo.admins.byId(q, req.admin.id, {lock: true});
         const v = verifyTotp(openSecret(a.mfa.secret, mfaKey()), req.body?.code, {lastStep: a.mfa.lastStep ?? -1});
@@ -371,7 +373,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       if (req.admin.legacy) return res.status(403).json({error: 'Not available for the legacy token.'});
       const current = String(req.body?.currentPassword || ''), next = String(req.body?.newPassword || '');
-      if (!await checkPassword(current, req.admin.password)) return res.status(403).json({error: 'Current password is incorrect.'});
+      if (!await checkPassword(current, req.admin.password, ADMIN_HASH)) return res.status(403).json({error: 'Current password is incorrect.'});
       if (!validPassword(next) || next === current) return res.status(400).json({error: 'New password must be 12-128 characters and different from the current one.'});
       const digest = await passwordHash(next);
       await (await db()).tx(async q => {
@@ -390,7 +392,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const password = String(req.body?.password || '');
       if (!password) return res.status(400).json({error: 'Enter your password.'});
       const out = await (await db()).tx(async q => {
-        const ok = await checkPassword(password, req.admin.password);
+        const ok = await checkPassword(password, req.admin.password, ADMIN_HASH);
         if (ok) {
           await repo.adminSessions.setStepUp(q, req.adminSession.id, Date.now());
           await audit(q, {event: 'admin_step_up', actor: actorOf(req)});
