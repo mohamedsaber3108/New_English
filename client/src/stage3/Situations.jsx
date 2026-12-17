@@ -58,9 +58,13 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
   useEffect(() => { begin(); return () => { stopRec.current?.(); globalThis.speechSynthesis?.cancel(); }; }, [s.id]);
   useEffect(() => { log.current?.scrollTo({top: log.current.scrollHeight, behavior: 'smooth'}); }, [msgs.length, busy]);
   // Keyboard only: after a reply (or at the start) the cursor goes back to the reply box, and at the end to the result.
-  useEffect(() => { if (busy || !refocus.current) return; if (summary) { summaryRef.current?.focus({preventScroll: true}); refocus.current = false; } else if (state) { inputRef.current?.focus({preventScroll: true}); refocus.current = false; } }, [busy, summary, state]);
+  useEffect(() => { if (busy || !refocus.current) return;
+    // Only when the cursor is free (nothing focused, or already in the reply form): a learner who tabbed to a key word keeps their place.
+    const at = document.activeElement; if (at && at !== document.body && !at.closest?.('.chat-input')) { refocus.current = false; return; }
+    if (summary) { summaryRef.current?.focus({preventScroll: true}); refocus.current = false; } else if (state) { inputRef.current?.focus({preventScroll: true}); refocus.current = false; } }, [busy, summary, state]);
   // Esc stops the voice and the microphone (WCAG 1.4.2: the learner can always stop audio from the keyboard).
   const quiet = () => { stopRec.current?.(); globalThis.speechSynthesis?.cancel(); };
+  useEffect(() => { const k = e => { if (e.key === 'Escape') quiet(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, []);
 
   const send = async text => {
     const reply = String(text ?? input).trim();
@@ -93,13 +97,13 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
   const goalsDone = new Set(state?.goals || []);
 
   const lastPartner = [...msgs].reverse().find(m => m.who === 'partner');
-  return <div className="page scene" onKeyDown={e => { if (e.key === 'Escape') quiet(); }}>
+  return <div className="page scene">
     <div className="scene-head s3-rise">
       <button className="s3-btn ghost" onClick={back}><Icons.ArrowLeft size={16}/> All situations</button>
       <div><span className="s3-eyebrow">{s.category || 'Situation'} · {s.level}</span><h2>{s.title}</h2><p className="s3-muted"><Icons.MapPin size={14}/> {s.place}</p></div>
-      <button className="s3-btn ghost" onClick={() => { setMuted(!muted); globalThis.speechSynthesis?.cancel(); }} aria-pressed={muted}>{muted ? <Icons.VolumeX size={16}/> : <Icons.Volume2 size={16}/>} {muted ? 'Voice off' : 'Voice on'}</button>
+      <button className="s3-btn ghost" onClick={() => { setMuted(!muted); globalThis.speechSynthesis?.cancel(); }} aria-label="Voice" aria-pressed={!muted}>{muted ? <Icons.VolumeX size={16}/> : <Icons.Volume2 size={16}/>} {muted ? 'Voice off' : 'Voice on'}</button>
       <div className="s3-row scene-caption-tools" role="group" aria-label="Captions">
-        <button className="s3-btn ghost" aria-pressed={caps.on} onClick={() => setCapsSaved({...caps, on: !caps.on})}>Captions {caps.on ? 'on' : 'off'}</button>
+        <button className="s3-btn ghost" aria-label="Captions" aria-pressed={caps.on} onClick={() => setCapsSaved({...caps, on: !caps.on})}>Captions: {caps.on ? 'on' : 'off'}</button>
         <button className="s3-btn ghost" aria-pressed={caps.large} disabled={!caps.on} onClick={() => setCapsSaved({...caps, large: !caps.large})}>Large text</button>
       </div>
     </div>
@@ -117,17 +121,17 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
             <span><span className="s3-sr">{m.who === 'partner' ? `${s.partner?.name || 'Partner'} says: ` : 'You said: '}</span>{m.text}</span>
             {m.matched && <small className="intent"><Icons.Check size={12}/> {m.matched.label}</small>}
           </div>)}
-          {busy && msgs.length > 0 && !summary && <div className="bubble partner"><span className="s3-typing" role="img" aria-label={`${s.partner?.name || 'Partner'} is typing`}><i/><i/><i/></span></div>}
+          {busy && msgs.length > 0 && !summary && <div className="bubble partner"><span className="s3-typing" aria-hidden="true"><i/><i/><i/></span></div>}
         </div>
         {hint && !summary && <div className="scene-hint s3-pop"><Icons.Lightbulb size={16}/> {hint}</div>}
         {feedback.length > 0 && !summary && <div className="scene-feedback s3-fade">{feedback.map(f => <span key={f} className="s3-chip">{f}</span>)}</div>}
-        {!summary && config.showSuggestions !== false && suggest.length > 0 && <div className="s3-row suggestions" aria-label="Ideas for your reply">{suggest.map(x => <button type="button" key={x} className="s3-chip ghost-chip" title="Put this idea in the reply box" onClick={() => { setInput(x); inputRef.current?.focus(); }}>💡 {x}</button>)}</div>}
+        {!summary && config.showSuggestions !== false && suggest.length > 0 && <div className="s3-row suggestions" role="group" aria-label="Ideas for your reply">{suggest.map(x => <button type="button" key={x} className="s3-chip ghost-chip" onClick={() => { setInput(x); inputRef.current?.focus(); }}>💡 {x}</button>)}</div>}
         {error && <p className="s3-error" role="alert">{error}</p>}
         {summary ? <Summary summary={summary} s={s} again={begin} back={back} headingRef={summaryRef}/> :
           <form className={'chat-input ' + (shake ? 's3-shake' : '')} onSubmit={e => { e.preventDefault(); send(); }}>
-            {sup.stt && <button type="button" className={'s3-btn round ' + (listening ? 'rec' : 'ghost')} onClick={mic} aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Speak your reply'}>{listening ? <Icons.Square size={20}/> : <Icons.Mic size={22}/>}</button>}
+            {sup.stt && <button type="button" className={'s3-btn round ' + (listening ? 'rec' : 'ghost')} onClick={mic} aria-pressed={listening} aria-label="Speak your reply">{listening ? <Icons.Square size={20}/> : <Icons.Mic size={22}/>}</button>}
             <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} placeholder={listening ? 'Listening…' : 'Type or say your reply in English…'} aria-label="Your reply" maxLength={500} disabled={busy && !msgs.length}/>
-            <button className="s3-btn" disabled={!input.trim() || busy}><Icons.Send size={18}/></button>
+            <button className="s3-btn" aria-label="Send reply" disabled={!input.trim() || busy}><Icons.Send size={18}/></button>
           </form>}
       </section>
       <aside className="s3-card scene-side s3-rise">
@@ -135,7 +139,7 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
         <ul className="goal-list">{s.goals.map(g => <li key={g.id} className={goalsDone.has(g.id) ? 'done' : ''}><span className="tick" aria-hidden="true">{goalsDone.has(g.id) ? <Icons.Check size={14}/> : null}</span><span className="s3-sr">{goalsDone.has(g.id) ? 'Done: ' : 'To do: '}</span>{g.label}</li>)}</ul>
         <div className="goal-progress" role="progressbar" aria-label="Goals reached" aria-valuemin={0} aria-valuemax={s.goals.length} aria-valuenow={goalsDone.size}><i style={{width: (goalsDone.size / s.goals.length * 100) + '%'}}/></div>
         <h3><Icons.BookMarked size={18}/> Key words</h3>
-        <div className="s3-row">{(s.vocabulary || []).map(v => <button key={v} className={'s3-chip ' + ((state?.vocabularyUsed || []).includes(v) ? 'on' : '')} onClick={() => speak(v, {rate: .8, accent: voice.accent || 'en-US'})}>{v}</button>)}</div>
+        <div className="s3-row">{(s.vocabulary || []).map(v => <button key={v} className={'s3-chip ' + ((state?.vocabularyUsed || []).includes(v) ? 'on' : '')} onClick={() => speak(v, {rate: .8, accent: voice.accent || 'en-US'})}>{v}{(state?.vocabularyUsed || []).includes(v) && <span className="s3-sr"> (used)</span>}</button>)}</div>
         <div className="xp-live"><Icons.Zap size={18}/> <b><CountUp value={state?.xp || 0}/></b> XP in this scene</div>
         <p className="s3-muted small">Turn {state?.turn || 0} of {config.maxTurns || 12}. Polite words and questions earn extra points. Press Esc to stop the voice or the microphone.</p>
       </aside>
