@@ -10,7 +10,7 @@ import {grammarConfigured} from '../grammar.js';
 import {createExperiments} from './experiments.js';
 import {cleanAudience, compileAudience} from './audience.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
-import {achievements, levelFromXp, leagueTable, settleLeague, LEAGUES, dailyRing} from './gamify.js';
+import {achievements, levelFromXp, leagueTable, settleLeague, leagueZones, LEAGUES, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
 
 export const SCHEDULE_KEY = 'control_center_schedule', RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
@@ -546,6 +546,31 @@ export function createStage3(repo) {
       rows: leagueTable(rows.map(r => ({id: r.id === meId ? 'me' : alias(r.id), name: short(r.name), weekXp: num(r.week_xp), me: r.id === meId})), g, tier)};
   }
 
+  // D23: a read-only picture of what one learner sees: level, daily ring, achievements, league place, inbox and which
+  // parts of the app are switched on for them (their A/B group included). Nothing here writes: it does not settle a
+  // league week, record an A/B exposure or mark a message read, and it never returns the learner's email or phone.
+  async function leagueStanding(q, userId, g, now = Date.now()) {
+    const week = leagueWeek(now);
+    const mine = (await q.query('SELECT tier, changed_week::text AS changed, moved FROM league_tiers WHERE user_id = $1', [userId])).rows[0];
+    const tier = mine ? num(mine.tier) : 0;
+    const rows = await leagueGroup(q, week.start, dayShift(week.start, 7), tier), at = rows.findIndex(r => r.id === userId);
+    return {tier, tierName: LEAGUES[tier], weekStart: week.start, resetsInDays: week.resetsInDays, size: rows.length, rank: at < 0 ? null : at + 1, weekXp: at < 0 ? 0 : num(rows[at].week_xp),
+      zone: at < 0 ? null : leagueZones(rows.length, tier, g)(at + 1), moved: mine && mine.changed === week.start ? (num(mine.moved) > 0 ? 'up' : 'down') : null};
+  }
+  async function asLearner(q, userId) {
+    const u = (await q.query('SELECT id, name, status, created_at FROM users WHERE id = $1', [String(userId || '').slice(0, 64)])).rows[0];
+    if (!u) throw bad(404, 'User not found.');
+    const ctl = await experiments.controlFor(() => Promise.resolve(q), u.id), g = ctl.engines.gamification;
+    const me = await learnerStats(q, u.id, ctl);
+    return {
+      learner: {id: u.id, name: String(u.name || '').replace(/[<>\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) || 'Learner', status: u.status, joined: new Date(u.created_at).toISOString()},
+      me, league: g.enabled && g.leaderboard ? await leagueStanding(q, u.id, g) : null,
+      messages: await messages(q, u.id),
+      enginesOn: Object.entries(ctl.engines).filter(([, v]) => v && v.enabled !== false).map(([id]) => id).sort(),
+      enginesOff: Object.entries(ctl.engines).filter(([, v]) => v && v.enabled === false).map(([id]) => id).sort()
+    };
+  }
+
   // ---------------- admin insights
   async function insights(q) {
     const since = new Date(Date.now() - 14 * 86400000).toISOString();
@@ -561,5 +586,5 @@ export function createStage3(repo) {
   }
 
   return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig, experiments, controlFor: experiments.controlFor,
-    rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, settleLeagueWeek, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
+    rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, settleLeagueWeek, leagueStanding, asLearner, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

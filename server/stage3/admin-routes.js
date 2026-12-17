@@ -49,6 +49,7 @@ export const CONTROL_ROUTES = {
   'POST /admin/control/experiments/:id/stop': 'engines.write',
   'DELETE /admin/control/experiments/:id': 'engines.write',
   'GET /admin/control/experiments/:id/results': 'dashboard.read',
+  'GET /admin/users/:id/as-learner': 'users.read',
 };
 
 export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, reasonOf, audit, actorOf, fail, db, can = () => false}) {
@@ -62,6 +63,15 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
     try {
       const q = await db();
       res.json({catalog: catalogView(), achievements: ACHIEVEMENT_CATALOG, config: await stage3.control(q), history: await stage3.history(q), lastRun: noSample((await stage3.runs(q, 1))[0] || null)});
+    } catch (e) { fail(res, e); }
+  });
+  // D23: what this learner sees, read only. Opening it is written to the audit log (who looked at whom).
+  router.get('/admin/users/:id/as-learner', requireAdmin('users.read'), async (req, res) => {
+    try {
+      const d = await db(), view = await stage3.asLearner(d, req.params.id);
+      await d.tx(q => audit(q, {event: 'admin_viewed_learner', actor: actorOf(req), target: {type: 'user', id: view.learner.id}, meta: {view: 'as_learner'}}));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(view);
     } catch (e) { fail(res, e); }
   });
   router.put('/admin/control/engines', requireAdmin('engines.write'), async (req, res) => {

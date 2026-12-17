@@ -17,6 +17,7 @@ import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 import {ControlScreen, ControlIcon} from './AdminControl.jsx';
+import {AsLearnerView} from './AdminAsLearner.jsx';
 import './adminUsers.css';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
@@ -281,7 +282,7 @@ function Overview({onAuthLost}) {
 function UsersScreen({perms, onAuthLost}) {
   const [status, setStatus] = useState(''), [subscription, setSubscription] = useState(''), [verified, setVerified] = useState('');
   const list = useList('users', {status, subscription, verified}, onAuthLost);
-  const [sel, setSel] = useState(null), [detail, setDetail] = useState(null), [picked, setPicked] = useState([]), [timeline, setTimeline] = useState(null);
+  const [sel, setSel] = useState(null), [detail, setDetail] = useState(null), [picked, setPicked] = useState([]), [timeline, setTimeline] = useState(null); const [asLearner, setAsLearner] = useState(null);
   const act = useAction(onAuthLost);
   const selRef = useRef(null); useEffect(() => { selRef.current = sel; }, [sel]);
   useEffect(() => { setPicked([]); }, [status, subscription, verified]);
@@ -321,6 +322,7 @@ function UsersScreen({perms, onAuthLost}) {
         <div className="ad-kv"><span>Status</span>{u.status === 'suspended' ? <Badge tone="bad">Suspended</Badge> : <Badge tone="good">Active</Badge>}<span>Email</span>{u.emailVerified ? <Badge tone="good">Verified</Badge> : <Badge tone="warn">Not verified</Badge>}<span>Subscription</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'Plus' : 'Essential'} · {u.subscription.active ? 'Active' : 'Expired'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? 'Manual grant' : 'Payment'}</>}</Badge> : <Badge>None</Badge>}<span>Open sessions</span><b>{detail.activeSessions}</b><span>Level</span><b>{detail.learning.level || '—'}</b><span>Learning points</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>Learning sessions</span><b>{detail.learning.sessions}</b><span>Last activity</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>Words to review</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} due now)</b></div>
         <h3>Recent activity</h3>{detail.recentActivity?.length ? detail.recentActivity.map((a, i) => <div className="ad-line" key={i}><span>{a.title}</span><span>{fmtDate(a.date)}</span><Badge tone={a.xp > 0 ? 'good' : 'neutral'}><bdi>+{a.xp} XP</bdi></Badge></div>) : <p>No activity recorded yet.</p>}
         {detail.orders && <><h3>Orders</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'Plus' : 'Essential'} · {o.term === 'yearly' ? 'Yearly' : 'Monthly'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>No orders.</p>}</>}
+        <h3>View as the learner</h3>{asLearner === u.id ? <AsLearnerView id={u.id} onClose={() => setAsLearner(null)} onAuthLost={onAuthLost}/> : <><p>See what this learner sees, read only. Opening it is recorded in the audit log.</p><button type="button" className="ad-btn ghost" onClick={() => setAsLearner(u.id)}>View as this learner</button></>}
         <h3>Timeline</h3>{!timeline ? <button type="button" className="ad-btn ghost" onClick={() => loadTimeline(u.id)}>Show the full timeline</button> : timeline === 'loading' ? <p>Loading…</p> : timeline.error ? <Notice kind="error">{timeline.error}</Notice> : <><ol className="ad-timeline" tabIndex={0} role="region" aria-label="Timeline, newest first">{timeline.items.map((x, i) => <li key={i}><span>{fmtDate(x.at)}</span><Badge tone={x.type === 'order' ? 'warn' : x.type === 'reward' ? 'good' : 'neutral'}>{x.type}</Badge><span>{x.title}</span><small>{x.detail}</small></li>)}</ol>{timeline.ordersHidden && <p><small>Orders are hidden: they need the orders.read permission.</small></p>}</>}
         <h3>Support tickets</h3>{detail.tickets.length ? detail.tickets.map(t => <div className="ad-line" key={t.reference}><span lang="en" dir="ltr">{t.reference}</span><span>{t.subject}</span><Badge>{TICKET_STATUS[t.status] || t.status}</Badge></div>) : <p>No tickets.</p>}
         <Notice kind={act.msg.kind}>{act.msg.text}</Notice>

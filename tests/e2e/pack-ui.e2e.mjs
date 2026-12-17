@@ -273,6 +273,19 @@ try {
   await ap.getByRole('button', {name: 'Remove rule 2'}).click();
   await ap.getByText('Audience: Days since last practice at least 30.').waitFor({timeout: 5000});
 
+  // ---------------------------------------------------------------- admin: view as the learner (read only)
+  console.log('-- view as learner');
+  await ap.getByRole('navigation', {name: 'Console sections'}).getByRole('button', {name: 'Learners'}).click();
+  await ap.getByRole('searchbox').fill(people.sana);
+  await ap.getByRole('row', {name: /Sana/}).first().click({timeout: 15000});
+  await ap.getByRole('button', {name: 'View as this learner'}).click();
+  const banner = ap.getByRole('status').filter({hasText: 'Read-only view of what'});
+  await banner.waitFor({timeout: 15000});
+  ok(/Sana/.test(await banner.innerText()) && await ap.getByRole('heading', {name: /Achievements \(\d+ of \d+\)/}).count() === 1, 'the admin sees the read-only banner and the learner\'s achievements');
+  ok(await ap.getByRole('region', {name: /What .* sees \(read only\)/}).locator('button:not(:has-text("Close"))').count() === 0, 'the view has no action buttons except Close');
+  await ap.getByRole('button', {name: 'Close'}).click();
+  ok(await ap.getByRole('button', {name: 'View as this learner'}).count() === 1, 'Close brings back the button');
+
   // ---------------------------------------------------------------- leagues with promotion and demotion
   console.log('-- league');
   const board = await (await sana.ctx.request.get(o + '/api/platform/leaderboard')).json();
