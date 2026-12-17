@@ -302,7 +302,7 @@ wss.on('close',()=>clearInterval(roomPing));
 // Open the database (migrations + one-time legacy import) before accepting traffic, so a broken database fails the
 // start instead of the first request. The listener then serves; readiness reflects storage health.
 let shuttingDown=false;
-customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();stage3.controlCached(customer.db).catch(()=>{});if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
+customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();stage3.controlCached(customer.db).catch(()=>{});setInterval(()=>{customer.db().then(d=>stage3.applyDue(d)).catch(()=>{})},60000).unref();if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
   .catch(e=>{log('error','database unavailable at startup',{error:e.message});process.exit(1)});
 // Graceful shutdown (systemd SIGTERM, Ctrl+C, or an IPC 'shutdown' message from a supervising process/test):
 // stop accepting connections, let in-flight requests finish (max 5 s), close sockets, rooms, limiter and the database.

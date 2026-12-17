@@ -49,14 +49,21 @@ export function createStage3(repo) {
   async function scheduleChange(db, {engines, at, by, reason, actor}) {
     const when = new Date(at).getTime();
     if (!Number.isFinite(when) || when < Date.now() + 60000 || when > Date.now() + 90 * 86400000) throw bad(400, 'at: a time from one minute to 90 days from now.');
-    validateControl(await control(db), engines); // must be valid now; checked again when applied
+    const ok = validateControl(await control(db), engines); // must be valid now; checked again when applied
+    // Keep only what was asked for, in its checked form: unknown keys never reach the stored item or the audit log.
+    const patch = {};
+    for (const [e, params] of Object.entries(engines && typeof engines === 'object' ? engines : {})) {
+      if (!Object.hasOwn(ok, e) || !params || typeof params !== 'object') continue;
+      for (const k of Object.keys(params)) if (Object.hasOwn(ok[e], k)) (patch[e] ??= {})[k] = ok[e][k];
+    }
+    if (!Object.keys(patch).length || JSON.stringify(patch).length > 20000) throw bad(400, 'engines: nothing to schedule, or too large.');
     return db.tx(async q => {
       await repo.lockMeta(q, SCHEDULE_KEY);
       const items = await scheduled(q);
       if (items.length >= 20) throw bad(400, 'At most 20 scheduled changes.');
-      const item = {id: randomUUID(), at: new Date(when).toISOString(), engines, by: by || null, reason: String(reason || '').slice(0, 300), createdAt: new Date().toISOString()};
+      const item = {id: randomUUID(), at: new Date(when).toISOString(), engines: patch, by: by || null, actorId: actor?.id || null, actorRole: actor?.role || null, reason: String(reason || '').slice(0, 300), createdAt: new Date().toISOString()};
       await repo.meta.set(q, SCHEDULE_KEY, {items: [...items, item].sort((a, b) => (a.at < b.at ? -1 : 1))});
-      await repo.audit.append(q, {event: 'control_change_scheduled', actor: actor || null, target: {type: 'setting', id: 'control_center'}, meta: {reason: item.reason, id: item.id, at: item.at, engines}});
+      await repo.audit.append(q, {event: 'control_change_scheduled', actor: actor || null, target: {type: 'setting', id: 'control_center'}, meta: {reason: item.reason, id: item.id, at: item.at, engines: patch}});
       return item;
     });
   }
@@ -77,6 +84,11 @@ export function createStage3(repo) {
       const all = await scheduled(q), ready = all.filter(x => new Date(x.at).getTime() <= now);
       for (const item of ready) {
         try {
+          // The person who scheduled it must still be an active administrator with the same role.
+          if (item.actorId) {
+            const a = (await q.query('SELECT role, status FROM admins WHERE id = $1', [item.actorId])).rows[0];
+            if (!a || a.status !== 'active' || (item.actorRole && a.role !== item.actorRole)) throw bad(403, 'The administrator who scheduled this change is no longer allowed to.');
+          }
           await saveControlTx(q, item.engines, {email: 'scheduler'}, (q2, r) => r.changes.length ? repo.audit.append(q2, {event: 'control_engines_changed', actor: SCHEDULER, target: {type: 'setting', id: 'control_center'}, meta: {reason: `scheduled: ${item.reason}`, version: r.config.version, changes: r.changes.slice(0, 40), scheduledId: item.id, scheduledBy: item.by}}) : null);
         } catch (e) {
           if (!(e.status >= 400 && e.status < 500)) throw e; // database or other error: roll back, keep everything scheduled
@@ -309,8 +321,9 @@ export function createStage3(repo) {
   // One scene: starts, finishes by outcome, and how many starts reached each step (most visited first).
   async function funnel(q, situationId, {days = 30} = {}) {
     const rows = (await q.query('SELECT node, sum(visits) AS n FROM situation_funnel WHERE situation_id = $1 AND day >= $2 GROUP BY node', [String(situationId).slice(0, 40), sinceDay(days)])).rows.map(r => ({node: r.node, visits: num(r.n)}));
-    const starts = rows.find(r => r.node === 'start')?.visits || 0;
-    const steps = rows.filter(r => r.node !== 'start' && !r.node.startsWith('_end:')).sort((a, b) => b.visits - a.visits);
+    // Markers hold a colon, which a scene step name can never have (so no step can be mistaken for them).
+    const starts = rows.find(r => r.node === '_start:')?.visits || 0;
+    const steps = rows.filter(r => r.node !== '_start:' && !r.node.startsWith('_end:')).sort((a, b) => b.visits - a.visits);
     const ends = Object.fromEntries(rows.filter(r => r.node.startsWith('_end:')).map(r => [r.node.slice(5), r.visits]));
     const finished = Object.values(ends).reduce((a, b) => a + b, 0);
     const pct = n => (starts ? Math.min(100, Math.round(100 * n / starts)) : null);
@@ -318,7 +331,7 @@ export function createStage3(repo) {
   }
   // All scenes: starts and finishes, most started first.
   async function funnelSummary(q, {days = 30} = {}) {
-    const rows = (await q.query(`SELECT situation_id, COALESCE(sum(visits) FILTER (WHERE node = 'start'), 0) AS starts, COALESCE(sum(visits) FILTER (WHERE left(node, 5) = '_end:'), 0) AS finished
+    const rows = (await q.query(`SELECT situation_id, COALESCE(sum(visits) FILTER (WHERE node = '_start:'), 0) AS starts, COALESCE(sum(visits) FILTER (WHERE left(node, 5) = '_end:'), 0) AS finished
       FROM situation_funnel WHERE day >= $1 GROUP BY situation_id ORDER BY 2 DESC LIMIT 50`, [sinceDay(days)])).rows;
     return rows.map(r => ({situationId: r.situation_id, starts: num(r.starts), finished: num(r.finished), finishedPct: num(r.starts) ? Math.min(100, Math.round(100 * num(r.finished) / num(r.starts))) : null}));
   }
@@ -331,6 +344,9 @@ export function createStage3(repo) {
     return out;
   }
   // ---------------- import scenes (upgrade 9): every scene is checked first; nothing is saved unless all are valid
+  // Only the fields the built-in scenes use are kept from an imported file (nothing else is stored).
+  const KNOWN_SCENE_FIELDS = new Set([...BUILTIN_SITUATIONS.flatMap(b => Object.keys(b)), 'enabled']);
+  const pickKnown = s => Object.fromEntries(Object.entries(s).filter(([k]) => KNOWN_SCENE_FIELDS.has(k)));
   async function importSituations(db, list, onSaved) {
     if (!Array.isArray(list) || !list.length) throw bad(400, 'Send a list of situations.');
     if (list.length > 20) throw bad(400, 'Import at most 20 situations at a time.');
@@ -346,7 +362,7 @@ export function createStage3(repo) {
     if (problems.length) throw Object.assign(bad(400, problems.slice(0, 5).join(' ')), {errors: problems});
     return db.tx(async q => {
       await repo.lockMeta(q, SITUATIONS_KEY);
-      const now = new Date().toISOString(), incoming = list.map(s => ({...s, enabled: s.enabled !== false, updatedAt: now}));
+      const now = new Date().toISOString(), incoming = list.map(s => ({...pickKnown(s), enabled: s.enabled !== false, updatedAt: now}));
       const items = (await customSituations(q)).filter(x => !ids.includes(x.id));
       if (items.length + incoming.length > 100) throw bad(400, 'At most 100 custom situations.');
       await repo.meta.set(q, SITUATIONS_KEY, {items: [...items, ...incoming]});

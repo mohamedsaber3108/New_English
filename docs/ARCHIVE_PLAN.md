@@ -31,7 +31,7 @@ XP totals, streaks and cohorts are computed from this table, so the order matter
 4. Write their totals into `learner_totals`, check a few learners' XP is unchanged, then remove the copied rows in
    batches of 10,000 at a quiet time.
 
-## Step 4: monthly partitions (only if step 2 is not enough)
+## Step 3: monthly partitions (only if step 2 is not enough)
 
 Range-partition by `created_at` per month. This needs a new table, a copy of the data and a short write pause, so it
 is a planned maintenance window with a tested restore. Not built yet.

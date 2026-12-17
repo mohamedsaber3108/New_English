@@ -29,6 +29,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 21: view as the learner, read only (Learners > View as this learner) | [#137](https://github.com/mohamedsaber3108/New_English/pull/137) | none |
 | Pack 22: security fixes from the review (see `docs/SECURITY_REVIEW.md`) | [#138](https://github.com/mohamedsaber3108/New_English/pull/138) | none |
 | Pack 23: step-up needs the authenticator code too for administrators with MFA | [#139](https://github.com/mohamedsaber3108/New_English/pull/139) | none |
+| Pack 25: fixes from the late review of packs 2-9 (funnel counts, scheduled changes, reader, small texts) | [#141](https://github.com/mohamedsaber3108/New_English/pull/141) | none (migration 022 now says `IF NOT EXISTS`) |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).

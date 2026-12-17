@@ -25,7 +25,7 @@ export function ArHelpToggle() {
 }
 export function ArHelp({children}) {
   const [on] = useArHelp();
-  return on ? <p className="arhelp" lang="ar" dir="rtl">{children}</p> : null;
+  return on ? <p className="arhelp" lang="ar" dir="rtl" role="status">{children}</p> : null;
 }
 const En = ({children}) => <bdi lang="en" dir="ltr">{children}</bdi>;
 export const AR_HELP = {

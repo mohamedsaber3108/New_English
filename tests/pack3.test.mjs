@@ -19,18 +19,18 @@ const cols = (await db.query("SELECT column_name FROM information_schema.columns
 ok(cols === 'day,node,situation_id,visits', `the funnel table holds counts only, no learner id (${cols})`);
 
 console.log('-- funnel');
-for (let i = 0; i < 10; i++) await s3.countStep(db, 'cafe-order', 'start');
+for (let i = 0; i < 10; i++) await s3.countStep(db, 'cafe-order', '_start:');
 for (let i = 0; i < 7; i++) await s3.countStep(db, 'cafe-order', 'size');
 for (let i = 0; i < 4; i++) await s3.countStep(db, 'cafe-order', '_end:success');
 await s3.countStep(db, 'cafe-order', '_end:failed');
-await s3.countStep(db, 'hotel', 'start');
+await s3.countStep(db, 'hotel', '_start:');
 const f = await s3.funnel(db, 'cafe-order');
 ok(f.starts === 10 && f.finished === 5 && f.finishedPct === 50 && f.droppedPct === 50 && f.ends.success === 4 && f.ends.failed === 1, 'starts, finishes by outcome and the drop-off share are counted');
 ok(f.steps.length === 1 && f.steps[0].node === 'size' && f.steps[0].reachedPct === 70, 'each step shows the share of starts that reached it');
 const sum = await s3.funnelSummary(db);
 ok(sum[0].situationId === 'cafe-order' && sum[0].starts === 10 && sum[0].finishedPct === 50 && sum.find(x => x.situationId === 'hotel').finished === 0, 'the summary lists scenes, most started first');
-ok((await db.query('SELECT visits FROM situation_funnel WHERE situation_id = $1 AND node = $2 AND day = $3', ['cafe-order', 'start', learnerDay()])).rows[0].visits === 10, 'one row per scene, step and day (counts add up)');
-await s3.countStep(db, '', 'start'); await s3.countStep(db, 'x'.repeat(200), 'n'.repeat(200));
+ok((await db.query('SELECT visits FROM situation_funnel WHERE situation_id = $1 AND node = $2 AND day = $3', ['cafe-order', '_start:', learnerDay()])).rows[0].visits === 10, 'one row per scene, step and day (counts add up)');
+await s3.countStep(db, '', '_start:'); await s3.countStep(db, 'x'.repeat(200), 'n'.repeat(200));
 ok((await db.query("SELECT max(length(situation_id)) AS a, max(length(node)) AS b FROM situation_funnel")).rows.every(r => r.a <= 40 && r.b <= 60), 'ids and step names are cut to a safe length; empty ids are ignored');
 
 console.log('-- calendar');
@@ -62,7 +62,7 @@ ok(again.length === 1 && (await s3.customSituations(db)).filter(x => x.id === 'i
 console.log('-- wiring');
 const routes = await src('server/stage3/admin-routes.js'), router = await src('server/stage3/router.js'), ui = await src('client/src/AdminControl.jsx');
 ok(/'GET \/admin\/control\/funnel': 'dashboard\.read'/.test(routes) && /'POST \/admin\/control\/situations\/import': 'content\.write'/.test(routes) && /event: 'situations_imported'/.test(routes), 'routes are in the permission table; import needs content.write and is audited');
-ok(/countAsync\(x\.s\.id, 'start'\)/.test(router) && /countAsync\(x\.s\.id, '_end:' \+ out\.status\)/.test(router) && /\.catch\(e => log\('warn', 'scene count failed'/.test(router), 'scene starts, steps and ends are counted after the answer, and a failed count never breaks the scene');
+ok(/countAsync\(x\.s\.id, '_start:'\)/.test(router) && /countAsync\(x\.s\.id, '_end:' \+ out\.status\)/.test(router) && /\.catch\(e => log\('warn', 'scene count failed'/.test(router), 'scene starts, steps and ends are counted after the answer, and a failed count never breaks the scene');
 ok(ui.includes('{fillPreview} from ' + String.fromCharCode(39) + './fillPreview.js') && /fillPreview\(r\.action\.body\)/.test(ui) && /<Calendar /.test(ui) && /<Funnel /.test(ui) && /control\/situations\/import/.test(ui), 'the UI shows the template preview, the funnel, the calendar and import/export');
 const {fillPreview: fp} = await import('../client/src/fillPreview.js');
 ok(fp('Hi {name}, {streak} days and {xp} XP ({weekXp} this week) {other}') === 'Hi Mona, 5 days and 320 XP (60 this week) {other}', 'the preview fills the same four placeholders as the real run');
