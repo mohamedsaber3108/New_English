@@ -279,13 +279,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         if (!a || a.status !== 'active' || !a.mfa?.enabled) return {status: 401, error: 'Sign-in expired. Enter your email and password again.'};
         const attempts = (s.attempts || 0) + 1;
         let method = null, mfa = a.mfa;
-        if (recovery) {
-          const h = recoveryHash(recovery), rc = (mfa.recovery || []).find(r => r.hash === h && !r.usedAt);
-          if (rc) { mfa = {...mfa, recovery: mfa.recovery.map(r => r === rc ? {...r, usedAt: nowIso()} : r)}; method = 'recovery'; }
-        } else {
-          const v = verifyTotp(openSecret(mfa.secret, mfaKey()), code, {lastStep: mfa.lastStep ?? -1});
-          if (v.ok) { mfa = {...mfa, lastStep: v.step}; method = 'totp'; }
-        }
+        const second = secondFactor(mfa, {code, recovery});
+        if (second) { method = second.method; mfa = second.mfa; }
         if (!method) {
           const exhausted = attempts >= CHALLENGE_ATTEMPTS;
           if (exhausted) await repo.adminSessions.remove(q, s.id); else await repo.adminSessions.setAttempts(q, s.id, attempts);
@@ -385,23 +380,47 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     } catch (e) { fail(res, e); }
   });
 
+  // One second-factor entry: an authenticator code, or an unused recovery code. Returns {method, mfa} with the used code
+  // marked (the TOTP step is remembered so the same code cannot be used twice), or null when it is wrong.
+  function secondFactor(mfa, {code, recovery}) {
+    if (recovery) {
+      const h = recoveryHash(recovery), rc = (mfa.recovery || []).find(r => r.hash === h && !r.usedAt);
+      return rc ? {method: 'recovery', mfa: {...mfa, recovery: mfa.recovery.map(r => r === rc ? {...r, usedAt: nowIso()} : r)}} : null;
+    }
+    const v = verifyTotp(openSecret(mfa.secret, mfaKey()), code, {lastStep: mfa.lastStep ?? -1});
+    return v.ok ? {method: 'totp', mfa: {...mfa, lastStep: v.step}} : null;
+  }
+  // Does a step-up need the authenticator code as well? Yes when this administrator has MFA on and the server can open
+  // the secret (D29, security review L2: a stolen session plus a phished password must not be enough). ADMIN_STEP_UP_CODE=off
+  // turns the extra code off.
+  const stepUpNeedsCode = admin => !!admin?.mfa?.enabled && !!mfaKey() && process.env.ADMIN_STEP_UP_CODE !== 'off';
   // Re-enter the password to unlock sensitive actions for STEP_UP_MS. Wrong passwords count on the session;
   // after STEP_UP_ATTEMPTS the session is ended and the administrator must sign in again.
   router.post('/admin/auth/step-up', customer.adminThrottle, requireAdmin(null), async (req, res) => {
     try {
-      const password = String(req.body?.password || '');
+      const password = String(req.body?.password || ''), code = String(req.body?.code || ''), recovery = String(req.body?.recoveryCode || '');
       if (!password) return res.status(400).json({error: 'Enter your password.'});
+      const needsCode = stepUpNeedsCode(req.admin);
+      if (needsCode && !code && !recovery) return res.status(400).json({error: 'Enter your password and the code from your authenticator app.', needCode: true});
       const out = await (await db()).tx(async q => {
-        const ok = await checkPassword(password, req.admin.password, ADMIN_HASH);
-        if (ok) {
+        // The administrator row is locked: two step-ups with the same authenticator code take turns (the second is a replay).
+        const a = needsCode ? await repo.admins.byId(q, req.admin.id, {lock: true}) : req.admin;
+        // the account was removed, or its MFA reset, since the request began: nothing is unlocked
+        if (!a || a.status !== 'active' || (needsCode && !a.mfa?.enabled)) return {status: 401, error: 'Sign in again.'};
+        const ok = await checkPassword(password, a.password, ADMIN_HASH);
+        const second = ok && needsCode ? secondFactor(a.mfa, {code, recovery}) : null;
+        if (ok && (!needsCode || second)) {
+          if (second) await repo.admins.update(q, a.id, {mfa: second.mfa});
           await repo.adminSessions.setStepUp(q, req.adminSession.id, Date.now());
-          await audit(q, {event: 'admin_step_up', actor: actorOf(req)});
+          await audit(q, {event: 'admin_step_up', actor: actorOf(req), meta: needsCode ? {mfa: second.method} : {}});
           return {status: 200};
         }
         const attempts = await repo.adminSessions.bumpAttempts(q, req.adminSession.id), exhausted = attempts >= STEP_UP_ATTEMPTS;
         if (exhausted) await repo.adminSessions.remove(q, req.adminSession.id);
-        await audit(q, {event: 'admin_step_up_failed', actor: actorOf(req), meta: {attempt: attempts, exhausted}});
-        return {status: exhausted ? 401 : 403, error: exhausted ? 'Too many incorrect passwords. Sign in again.' : 'Password is incorrect.'};
+        await audit(q, {event: 'admin_step_up_failed', actor: actorOf(req), meta: {attempt: attempts, exhausted, ...(needsCode && ok ? {factor: 'second'} : {})}});
+        // The answer does not say which of the two was wrong.
+        const wrong = needsCode ? 'Password or code is incorrect.' : 'Password is incorrect.';
+        return {status: exhausted ? 401 : 403, error: exhausted ? 'Too many incorrect attempts. Sign in again.' : wrong};
       });
       if (out.status !== 200) return res.status(out.status).json({error: out.error});
       res.json({ok: true, validForMs: stepUpMs(), expiresAt: Date.now() + stepUpMs()});
