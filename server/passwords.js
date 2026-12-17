@@ -11,15 +11,19 @@ const PARAMS = {N: 1 << 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024};
 // hash requests cannot use all memory or block the rest of the server.
 const concurrency = () => Math.max(1, Number(process.env.SCRYPT_CONCURRENCY) || 4);
 const queueMax = () => { const raw = process.env.SCRYPT_QUEUE, n = Number(raw); return raw !== undefined && raw !== '' && Number.isFinite(n) && n >= 0 ? n : 64; };
-let running = 0; const waiting = [];
+const PRIORITY_QUEUE = 16;
+let running = 0, priorityWaiting = 0; const waiting = [];
 let started = 0;
 export const scryptStats = () => ({running, waiting: waiting.length, started});
 // priority (administrator sign-in): never refused for a full queue, and goes to the front of the line.
 async function scrypt(args, {priority = false} = {}) {
   started++;
   if (running >= concurrency()) {
-    if (!priority && waiting.length >= queueMax()) throw Object.assign(new Error('The server is busy. Try again in a moment.'), {status: 503, busy: true});
-    await new Promise(resolve => priority ? waiting.unshift(resolve) : waiting.push(resolve));
+    // A priority waiter goes to the front, but only 16 may wait at once: administrator sign-in is reachable without an
+    // account, so it must not become a way around the cap.
+    if (priority ? priorityWaiting >= PRIORITY_QUEUE : waiting.length >= queueMax()) throw Object.assign(new Error('The server is busy. Try again in a moment.'), {status: 503, busy: true});
+    if (priority) priorityWaiting++;
+    try { await new Promise(resolve => priority ? waiting.unshift(resolve) : waiting.push(resolve)); } finally { if (priority) priorityWaiting--; }
   } else running++;
   try { return await scryptRaw(...args); }
   finally { const next = waiting.shift(); if (next) next(); else running--; }

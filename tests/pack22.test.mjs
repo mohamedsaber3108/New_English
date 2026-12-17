@@ -42,7 +42,11 @@ ok(await checkPassword('a long enough password 1', stored) || await checkPasswor
   const admin = passwordHash('administrator password', {priority: true});
   const [a, b] = await Promise.all([slow, admin]);
   ok(refused && refused.status === 503 && refused.busy === true, 'with no room in the queue an ordinary hash is refused as "busy"');
-  ok(typeof a === 'string' && typeof b === 'string' && scryptStats().running === 0, 'an administrator hash is never refused: it waits its turn and goes first');
+  ok(typeof a === 'string' && typeof b === 'string' && scryptStats().running === 0, 'an administrator hash is not refused for a full ordinary queue: it waits its turn and goes first');
+  // but only 16 priority hashes may wait: 1 running + 16 waiting are fine, the 18th is refused
+  const flood = await Promise.allSettled(Array.from({length: 18}, (_, i) => passwordHash('priority flood ' + i, {priority: true})));
+  ok(flood.filter(r => r.status === 'rejected' && r.reason.busy).length === 1 && flood.filter(r => r.status === 'fulfilled').length === 17, 'administrator hashes cannot flood the line either: at most 16 wait (one more is refused)');
+  ok(scryptStats().running === 0 && scryptStats().waiting === 0, 'and the line is empty again afterwards');
 }
 delete process.env.SCRYPT_CONCURRENCY; delete process.env.SCRYPT_QUEUE;
 
@@ -72,6 +76,7 @@ ok(wsAddress(via('127.0.0.1', '6.6.6.6, 198.51.100.7')) === '198.51.100.7', 'beh
 ok(wsAddress(via('203.0.113.5', '6.6.6.6')) === '203.0.113.5', 'a direct connection ignores X-Forwarded-For');
 ok(wsAddress(via('::1', '2001:db8:1:2::9')) === ipBucket('2001:db8:1:2::1') && wsAddress({headers: {}}) === 'local', 'IPv6 clients are counted by /64, and a missing address does not throw');
 
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await new Promise(r => setTimeout(r, 10)); };
 console.log('-- a real web socket (finding Low 10)');
 {
   const guard = createRoomGuard({max: 2}), http = createServer(), wss = new WebSocketServer({server: http, path: '/rooms'});
@@ -84,11 +89,11 @@ console.log('-- a real web socket (finding Low 10)');
   ok(same.welcome && plain.welcome, 'the same site, and a client with no Origin, are admitted');
   const third = await open();
   ok(!third.welcome && third.code === 1013 && guard.held().size === 1 && [...guard.held().values()][0] === 2, 'the third socket from one address is closed with 1013 (limit 2)');
-  same.w.close(); await new Promise(r => same.w.once('close', r)); await new Promise(r => setTimeout(r, 50));
+  same.w.close(); await new Promise(r => same.w.once('close', r)); await until(() => [...guard.held().values()][0] === 1);
   const fourth = await open();
   ok(fourth.welcome && [...guard.held().values()][0] === 2, 'closing a socket frees its place');
   for (const x of [plain.w, fourth.w]) x.close();
-  await new Promise(r => setTimeout(r, 100));
+  await until(() => guard.held().size === 0);
   ok(guard.held().size === 0, 'the counter returns to zero when every socket is closed (no leak, wrong-origin sockets never counted)');
   wss.close(); http.close();
 }
