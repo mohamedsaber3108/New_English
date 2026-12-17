@@ -405,6 +405,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       const out = await (await db()).tx(async q => {
         // The administrator row is locked: two step-ups with the same authenticator code take turns (the second is a replay).
         const a = needsCode ? await repo.admins.byId(q, req.admin.id, {lock: true}) : req.admin;
+        // the account was removed, or its MFA reset, since the request began: nothing is unlocked
+        if (!a || a.status !== 'active' || (needsCode && !a.mfa?.enabled)) return {status: 401, error: 'Sign in again.'};
         const ok = await checkPassword(password, a.password, ADMIN_HASH);
         const second = ok && needsCode ? secondFactor(a.mfa, {code, recovery}) : null;
         if (ok && (!needsCode || second)) {

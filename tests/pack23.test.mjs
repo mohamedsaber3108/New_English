@@ -9,13 +9,13 @@ const admin = await src('server/admin.js'), ui = await src('client/src/Admin.jsx
 
 console.log('-- server');
 ok(/const stepUpNeedsCode = admin => !!admin\?\.mfa\?\.enabled && !!mfaKey\(\) && process\.env\.ADMIN_STEP_UP_CODE !== 'off';/.test(admin), 'a code is needed when the administrator has MFA on and the server can open the secret; ADMIN_STEP_UP_CODE=off turns it off');
-ok(/function secondFactor\(mfa, \{code, recovery\}\)/.test(admin) && (admin.match(/secondFactor\(/g) || []).length === 3, 'sign-in and step-up use the same second-factor check (one definition, two uses)');
+ok(/function secondFactor\(mfa, \{code, recovery\}\)/.test(admin) && /const second = secondFactor\(mfa, \{code, recovery\}\);/.test(admin) && /secondFactor\(a\.mfa, \{code, recovery\}\)/.test(admin), 'sign-in and step-up use the same second-factor check (one definition, two uses)');
 ok(/repo\.admins\.byId\(q, req\.admin\.id, \{lock: true\}\)/.test(admin), 'the administrator row is locked while a code is checked, so two requests cannot both use one code');
 ok(/Password or code is incorrect\./.test(admin) && !/Code is incorrect\./.test(admin.slice(admin.indexOf("router.post('/admin/auth/step-up'"), admin.indexOf("// ---------------- Overview"))), 'the refusal never says which of the two was wrong');
 ok(/meta: needsCode \? \{mfa: second\.method\} : \{\}/.test(admin), 'the audit row records the factor that was used and never the code');
 
 console.log('-- screen');
-ok(/const needCode = needPassword && mfa;/.test(ui) && /Authenticator code<input[^>]*autoComplete="one-time-code"/.test(ui) && /mfa=\{!!session\?\.admin\?\.mfaEnabled\}/.test(ui), 'the confirm dialog asks for the code when the administrator has MFA on');
+ok(/const needCode = needPassword && \(mfa \|\| forceCode\);/.test(ui) && /err\.data\?\.needCode/.test(ui) && !/inputMode="numeric"/.test(ui.slice(ui.indexOf('Authenticator code'), ui.indexOf('Authenticator code') + 300)) && /Authenticator code<input[^>]*autoComplete="one-time-code"/.test(ui) && /mfa=\{!!session\?\.admin\?\.mfaEnabled\}/.test(ui), 'the confirm dialog asks for the code when the administrator has MFA on');
 ok(/\{code: code\.trim\(\)\}\) : \{recoveryCode: code\.trim\(\)\}/.test(ui.replace(/\s+/g, ' ')) || /recoveryCode: code\.trim\(\)/.test(ui), 'six digits are sent as a code, anything longer as a recovery code');
 ok(/Wrong password or code\./.test(ui), 'the dialog says "password or code" too');
 

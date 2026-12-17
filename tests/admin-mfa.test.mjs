@@ -131,7 +131,8 @@ try {
   ok(t1.status === 200, 'an authenticator code and the password unlock a step-up');
   ok((await call('/api/admin/auth/step-up', {method: 'POST', cookie: fv, body: {password: PW, code: tcode}})).status === 403, 'the same authenticator code cannot be used again (replay)');
   const ev2 = (await call('/api/admin/audit?event=admin_step_up', {cookie: ownerB})).data;
-  ok(JSON.stringify(ev2).includes('recovery') && !JSON.stringify(ev2).includes(codes[3]), 'the audit row says which factor was used and never holds the code');
+  const stepRows = (ev2.items || []).filter(e => e.event === 'admin_step_up');
+  ok(stepRows.some(e => e.meta?.mfa === 'recovery') && stepRows.some(e => e.meta?.mfa === 'totp') && stepRows.every(e => ['recovery', 'totp'].includes(e.meta?.mfa)) && !JSON.stringify(ev2).includes(codes[3]) && !JSON.stringify(ev2).includes(tcode), 'the audit rows say which factor was used (recovery, authenticator) and never hold a code')
   ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: vw, body: {reason: 'lost phone ticket'}})).status === 403, 'a viewer cannot reset someone else\'s MFA');
   ok((await call(`/api/admin/admins/${fourthId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {}})).status === 400, 'MFA reset requires a reason');
   ok((await call(`/api/admin/admins/${ownerId}/mfa/reset`, {method: 'POST', cookie: ownerB, body: {reason: 'self reset attempt'}})).status === 409, 'an admin cannot reset their own MFA through the admin endpoint');
