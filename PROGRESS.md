@@ -3,7 +3,7 @@
 Updated: 2026-12-15 (handover). Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
-**Overall: about 82% (see the count at the end).**
+**Overall: about 83% (see the count at the end).**
 
 ## Morning summary (2026-12-15)
 
@@ -122,7 +122,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | D18 | Lighter motion on light devices | ✅ PR 112 |
 | D19 | Ambient canvas only when idle | ✅ pack 6 |
 | D20 | Strings into an i18n file | 🟡 helper exists (`client/src/i18n`), not all screens |
-| D21 | Captions and keyboard-only scene player | 🟡 reader fully keyboard (pack 2); Trophy card takes Space; scene transcript is shown as text |
+| D21 | Captions and keyboard-only scene player | ✅ pack 20: captions of the partner's line (on by default, larger text, kept on the device); cursor goes to the reply box after each answer and to the result at the end; Esc stops voice and microphone; reply ideas are buttons; the conversation log can be reached and scrolled by keyboard and says who spoke; goal progress bar; toggles say if they are on; checked with a real Chrome keyboard-only run |
 | D22 | Bulk user actions | ✅ pack 4 (suspend, reactivate, message; up to 100; step-up, reason, audit; all or nothing) |
 | D23 | View as learner (read-only) | 🟡 pack 4 timeline shows what the learner did and received; no screen-by-screen view |
 | D24 | Learner timeline | ✅ pack 4 |
@@ -135,8 +135,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 85. Done ✅ 62, partial 🟡 16, blocked ⛔ 7, not started ❌ 0.
-Weighted (✅ 1, 🟡 0.5): 82% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
+Rows: 85. Done ✅ 63, partial 🟡 15, blocked ⛔ 7, not started ❌ 0.
+Weighted (✅ 1, 🟡 0.5): 83% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
 

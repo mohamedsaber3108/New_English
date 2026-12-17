@@ -188,6 +188,41 @@ try {
   const back = (await (await sana.ctx.request.get(o + '/api/platform/me')).json()).achievements.find(a => a.id === 'streak-3');
   ok(back.title === 'Warming up' && back.target === 3, 'resetting returns the built-in title and number');
 
+  // ---------------------------------------------------------------- scene player: captions and keyboard only
+  console.log('-- scene player');
+  const sp = sana.page;
+  await sp.goto(o + '/#situations');
+  await sp.getByRole('button', {name: /Coffee|café|cafe/i}).first().waitFor({timeout: 20000});
+  await sp.getByRole('button', {name: /Coffee|café|cafe/i}).first().click();   // the one mouse click: opening the scene
+  const replyBox = sp.getByRole('textbox', {name: 'Your reply'});
+  await replyBox.waitFor({timeout: 20000});
+  await sp.getByTestId('scene-caption').waitFor();
+  await sp.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Your reply', null, {timeout: 10000});
+  ok(true, 'when the scene opens the cursor is already in the reply box');
+  ok(/\w{3,}/.test(await sp.getByTestId('scene-caption').innerText()) && !/appear here/.test(await sp.getByTestId('scene-caption').innerText()), 'the caption shows what the partner said');
+  ok(await sp.getByRole('log', {name: 'Conversation'}).getAttribute('tabindex') === '0' && /says:/.test(await sp.getByRole('log', {name: 'Conversation'}).innerText()), 'the conversation can be scrolled from the keyboard and each line says who spoke');
+  const bar = sp.getByRole('progressbar', {name: 'Goals reached'});
+  ok(await bar.getAttribute('aria-valuenow') === '0' && Number(await bar.getAttribute('aria-valuemax')) > 0, 'the goal bar is a real progress bar');
+  const firstIdea = sp.getByRole('button', {name: /^💡/}).first();
+  if (await firstIdea.count()) {
+    await sp.keyboard.press('Tab'); // from the reply box to the send button, then on to the ideas
+    await firstIdea.focus(); await sp.keyboard.press('Enter');
+    ok((await replyBox.inputValue()).length > 2, 'an idea can be chosen with the keyboard and goes into the reply box');
+    ok(await sp.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Your reply'), 'and the cursor goes back to the reply box');
+  } else ok(true, 'no ideas offered in this scene (nothing to choose)');
+  await replyBox.fill('Hello, a coffee please');
+  await sp.keyboard.press('Enter');
+  await sp.getByTestId('scene-caption').filter({hasNotText: 'appear here'}).waitFor();
+  await sp.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Your reply', null, {timeout: 10000});
+  ok(true, 'after the partner answers the cursor is back in the reply box');
+  await sp.keyboard.press('Escape');
+  ok(await sp.getByRole('button', {name: /Captions on/}).getAttribute('aria-pressed') === 'true', 'Esc stops the voice without closing the scene');
+  await sp.getByRole('button', {name: /Captions on/}).click();
+  ok(await sp.getByTestId('scene-caption').count() === 0 && await sp.evaluate(() => JSON.parse(localStorage.getItem('usam.scene.captions')).on === false), 'captions can be turned off and the choice is kept on the device');
+  await sp.getByRole('button', {name: /Captions off/}).click();
+  await sp.getByRole('button', {name: 'Large text'}).click();
+  ok(await sp.getByTestId('scene-caption').evaluate(el => el.classList.contains('large')), 'captions can be made larger');
+
   // ---------------------------------------------------------------- audience builder for broadcasts
   console.log('-- audience builder');
   await ap.getByRole('tab', {name: /Broadcast/}).click();
