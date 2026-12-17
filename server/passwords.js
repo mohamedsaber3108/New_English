@@ -3,8 +3,26 @@
 import {randomBytes, timingSafeEqual, scrypt as scryptCb} from 'node:crypto';
 import {promisify} from 'node:util';
 
-const scrypt = promisify(scryptCb);
+const scryptRaw = promisify(scryptCb);
 const PARAMS = {N: 1 << 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024};
+
+// Each scrypt run holds about 128 MiB and a worker thread for a few hundred milliseconds. At most SCRYPT_CONCURRENCY run at
+// once (default 4); up to SCRYPT_QUEUE (default 64) wait their turn; more than that is refused with a 503 so a flood of
+// hash requests cannot use all memory or block the rest of the server.
+const concurrency = () => Math.max(1, Number(process.env.SCRYPT_CONCURRENCY) || 4);
+const queueMax = () => { const raw = process.env.SCRYPT_QUEUE, n = Number(raw); return raw !== undefined && raw !== '' && Number.isFinite(n) && n >= 0 ? n : 64; };
+let running = 0; const waiting = [];
+let started = 0;
+export const scryptStats = () => ({running, waiting: waiting.length, started});
+async function scrypt(...args) {
+  started++;
+  if (running >= concurrency()) {
+    if (waiting.length >= queueMax()) throw Object.assign(new Error('The server is busy. Try again in a moment.'), {status: 503});
+    await new Promise(resolve => waiting.push(resolve));
+  } else running++;
+  try { return await scryptRaw(...args); }
+  finally { const next = waiting.shift(); if (next) next(); else running--; }
+}
 
 export async function passwordHash(password) {
   const salt = randomBytes(16).toString('hex');

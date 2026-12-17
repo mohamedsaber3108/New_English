@@ -134,9 +134,13 @@ export function printPage(c, origin) {
     `<div class="qr">${qrSvg(url)}</div>`,
     bothFilled(TEXT.verifyAt, {url}, 'p', 'muted'),
     both(TEXT.basis, 'p', 'muted'),
-    `<div class="no-print"><button type="button" onclick="window.print()"><span lang="en">${esc(TEXT.print.en)}</span> · <span lang="ar" dir="rtl">${esc(TEXT.print.ar)}</span></button></div>`,
+    `<div class="no-print"><button type="button" data-print><span lang="en">${esc(TEXT.print.en)}</span> · <span lang="ar" dir="rtl">${esc(TEXT.print.ar)}</span></button></div>`,
+    // The page policy allows scripts only from this site, so the Print button cannot use an inline onclick.
+    `<script src="${PRINT_SCRIPT_PATH}" defer></script>`,
   ].join('\n'));
 }
+export const PRINT_SCRIPT_PATH = '/api/certificate-print.js';
+export const PRINT_SCRIPT = "document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest&&t.closest('[data-print]'))window.print();});";
 // The public verify page: only the shared facts of a valid certificate.
 export function verifyPage(v) {
   if (!v.valid) return page(TEXT.verifyTitle.en, [both(TEXT.verifyTitle, 'h1'), both(TEXT.notValid, 'p', 'invalid')].join('\n'));

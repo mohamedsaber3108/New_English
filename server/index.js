@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
+import {wsOriginOk,wsAddress} from './wsGuard.js';
 import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
@@ -44,7 +45,9 @@ app.disable('x-powered-by');app.use(requestMiddleware());app.post('/api/events',
 // Mastercard Gateway (MPGS): only when it is switched on, the bank's gateway host is added for its checkout.js (script),
 // its API calls (connect), its payment page form and 3-D Secure frames. Nothing else is opened.
 const gw=MPGS_HOST?' '+MPGS_HOST:'';
-res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'"+gw,"style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:"+gw,"worker-src 'self'","manifest-src 'self'","frame-src 'self'"+gw,"frame-ancestors 'none'","base-uri 'self'","form-action 'self'"+gw,"object-src 'none'"].join('; '));
+// Web sockets only to this site (not to any host): the Host the browser used, if it looks like a host name.
+const wsSelf=req=>{const h=String(req.headers.host||'');return /^[a-z0-9.\-]{1,253}(:\d{1,5})?$/i.test(h)?`ws://${h} wss://${h}`:'ws: wss:'};
+res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'"+gw,"style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' "+wsSelf(req)+gw,"worker-src 'self'","manifest-src 'self'","frame-src 'self'"+gw,"frame-ancestors 'none'","base-uri 'self'","form-action 'self'"+gw,"object-src 'none'"].join('; '));
 res.setHeader('X-Frame-Options','DENY');next()});
 // Shared rate limiting (Redis when REDIS_URL is set, otherwise per-process memory). 120 req/min/IP on the API.
 const limiter=createRateLimiter();
@@ -263,7 +266,15 @@ const wss=new WebSocketServer({server,path:'/api/rooms',maxPayload:4096});
 const safeName=v=>String(v||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24)||'Learner';
 const ROOM_MSG_LIMIT=20,ROOM_MSG_WINDOW=10000;
 const memberList=async code=>(await hub.members(code)).map(m=>m.name);
+// Rooms: a browser must come from this site (Origin check; a page on another site cannot open a socket with the learner's
+// cookie), and one address may hold at most ROOM_SOCKETS_PER_IP sockets (the nginx proxy appends the real address last).
+const roomSockets=new Map(),ROOM_SOCKETS_PER_IP=Number(process.env.ROOM_SOCKETS_PER_IP||20);
 wss.on('connection',async(ws,req)=>{
+  if(!wsOriginOk(req.headers.origin,req.headers.host)){ws.close(1008,'Wrong origin');return}
+  const addr=wsAddress(req),held=roomSockets.get(addr)||0;
+  if(held>=ROOM_SOCKETS_PER_IP){ws.close(1013,'Too many connections');return}
+  roomSockets.set(addr,held+1);
+  ws.on('close',()=>{const n=(roomSockets.get(addr)||1)-1;if(n<=0)roomSockets.delete(addr);else roomSockets.set(addr,n)});
   if(customer.enforcementEnabled()&&!await customer.hasAccess(req)){ws.close(1008,'Subscription required');return}
   const u=new URL(req.url,'http://localhost');
   const code=(u.searchParams.get('code')||'').replace(/[^A-Z0-9]/gi,'').slice(0,8).toUpperCase();

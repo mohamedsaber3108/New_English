@@ -26,6 +26,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 18: leagues with promotion and demotion (top places go up on Monday, bottom places go down) | [#134](https://github.com/mohamedsaber3108/New_English/pull/134) | `027_league_tiers` (two new tables) |
 | Pack 19: custom audiences for broadcasts (Control Center > Broadcast > Audience > Custom) | [#135](https://github.com/mohamedsaber3108/New_English/pull/135) | none |
 | Pack 20: captions and keyboard use in the scene player | [#136](https://github.com/mohamedsaber3108/New_English/pull/136) | none |
+| Pack 22: security fixes from the review (see `docs/SECURITY_REVIEW.md`) | [#138](https://github.com/mohamedsaber3108/New_English/pull/138) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in
 [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118).
@@ -138,6 +139,8 @@ The new tables stay; the old code does not use them. The step 4 backup is only f
 | Setting (`/etc/usam-language.env`) | When |
 |---|---|
 | `PRACTICE_RATE_LIMIT_PER_MIN` | optional, default 40 |
+| `SCRYPT_CONCURRENCY`, `SCRYPT_QUEUE`, `ORDER_CREATE_LIMIT`, `ROOM_SOCKETS_PER_IP` | optional, defaults 4, 64, 10 an hour, 20: limits from the security review (`docs/SECURITY_REVIEW.md`) |
+| `SITE_ORIGIN`, `AUDIT_HMAC_KEY` | make sure both are set (the review asks for it); check with `sudo grep -c -E '^(SITE_ORIGIN|AUDIT_HMAC_KEY)=' /etc/usam-language.env` (it should print 2) |
 | `OPENAI_API_KEY` | optional: turns on "Draft with AI" in Control Center (and the AI coach); set a spend limit first |
 | `LANGUAGETOOL_URL` | optional: turns on "Check grammar" in the writing studio, for example `http://127.0.0.1:8010` if you run LanguageTool on this server. Plain `http` works only for a local, private or container address; use `https` for anything else. No user, password or `?query` in the address |
 | `GRAMMAR_RATE_LIMIT_PER_MIN` | optional, default 10: grammar checks per minute per address (at most 4 run at once) |

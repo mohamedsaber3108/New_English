@@ -5,6 +5,7 @@ import {randomBytes, randomUUID} from 'node:crypto';
 import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from './events.js';
 import {LANDING_KEY, publicView} from './landing.js';
 import {log} from './observability.js';
+import {wrapAsync} from './asyncRoutes.js';
 
 const token = () => randomBytes(32).toString('hex');
 const html = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -28,7 +29,7 @@ const refuseAnalytics = res => res.status(403).json({error: 'Analytics consent i
 export const requireAnalyticsConsent = (req, res, next) => hasAnalyticsConsent(req) ? next() : refuseAnalytics(res);
 
 export function operationsRouter(customer) {
-  const router = express.Router();
+  const router = wrapAsync(express.Router());
   const {repo} = customer;
   // Learner-side audit events go into the tamper-evident chain (opaque user id only, no PII), inside the same
   // transaction as the change they record.
@@ -74,7 +75,8 @@ export function operationsRouter(customer) {
       if (user && publicOrigin()) {
         const raw = await issue(user, 'reset');
         const url = `${publicOrigin()}/#reset-password/${raw}`;
-        await sendEmail({to: user.email, subject: 'استعادة كلمة مرور USAM Language', body: `<p>استخدم الرابط التالي لتعيين كلمة مرور جديدة:</p><p><a href="${html(url)}">استعادة كلمة المرور</a></p><p>الرابط صالح لمدة ٣٠ دقيقة ويُستخدم مرة واحدة.</p>`});
+        // not awaited: the answer must take the same time whether or not the email exists (the send can take seconds)
+        sendEmail({to: user.email, subject: 'استعادة كلمة مرور USAM Language', body: `<p>استخدم الرابط التالي لتعيين كلمة مرور جديدة:</p><p><a href="${html(url)}">استعادة كلمة المرور</a></p><p>الرابط صالح لمدة ٣٠ دقيقة ويُستخدم مرة واحدة.</p>`}).catch(() => {});
       }
     } catch {}
     res.json(generic); // same answer whether or not the email exists
@@ -83,6 +85,8 @@ export function operationsRouter(customer) {
   router.post('/customer/password/reset', customer.throttle, async (req, res) => {
     const raw = String(req.body?.token || ''), password = String(req.body?.password || '');
     if (!/^[a-f0-9]{64}$/.test(raw) || password.length < 12 || password.length > 128) return res.status(400).json({error: 'الرابط أو كلمة المرور غير صالحين.'});
+    // A cheap read first: a made-up token must not cost a full password hash.
+    if (!(await repo.tokens.valid(await customer.db(), customer.hash(raw), 'reset'))) return res.status(400).json({error: 'الرابط انتهى أو استُخدم من قبل.'});
     const digest = await customer.passwordHash(password);
     const changed = await (await customer.db()).tx(async q => {
       const userId = await repo.tokens.consume(q, customer.hash(raw), 'reset');

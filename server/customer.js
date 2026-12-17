@@ -4,7 +4,8 @@ import express from 'express';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes, randomUUID, createHash, createHmac, timingSafeEqual} from 'node:crypto';
-import {createRateLimiter} from './ratelimit.js';
+import {createRateLimiter, ipBucket} from './ratelimit.js';
+import {wrapAsync} from './asyncRoutes.js';
 import {passwordHash, checkPassword, dummyCheck} from './passwords.js';
 import {createDb, pgliteDirFromEnv, isUniqueViolation} from './db/index.js';
 import {autoImport} from './db/legacy-import.js';
@@ -21,7 +22,7 @@ import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 import {exportRows as pointsExport} from './points.js';
 import {currentPrices, PLANS, TERMS} from './prices.js';
 import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
-import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, verifyUrl as certificateVerifyUrl} from './certificates.js';
+import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, PRINT_SCRIPT, verifyUrl as certificateVerifyUrl} from './certificates.js';
 
 const learning = createLearning(repo);
 const social = createSocial(repo);
@@ -84,14 +85,17 @@ const AUTH_WINDOW = 900000;
 const deleteWindowMs = () => Number(process.env.AUTH_DELETE_WINDOW_MS) > 0 ? Number(process.env.AUTH_DELETE_WINDOW_MS) : 900000;
 const tooManyFor = windowMs => { const m = Math.max(1, Math.ceil(windowMs / 60000)); return {error: `محاولات كثيرة. جرّب بعد ${arCount(m, 'minute')}.`, errorEn: `Too many attempts. Try again in ${m} ${m === 1 ? 'minute' : 'minutes'}.`}; };
 const TOO_MANY = {error: 'محاولات كثيرة. جرب بعد ١٥ دقيقة.', errorEn: 'Too many attempts. Try again in 15 minutes.'};
-async function throttle(req, res, next) {
+// Each class of sign-in route has its own budget (learner routes: 'auth'; administrator sign-in: 'admin-auth'), so a flood
+// against learner sign-in cannot lock the administrators out. Addresses are counted by ipBucket (an IPv6 /64 is one client).
+const makeThrottle = prefix => async function throttle(req, res, next) {
   const tooMany = () => res.status(429).json(TOO_MANY);
-  const ipR = await authLimiter.consume(`auth-ip:${req.ip || 'local'}`, Number(process.env.AUTH_IP_LIMIT || 10), AUTH_WINDOW);
+  const ipR = await authLimiter.consume(`${prefix}-ip:${ipBucket(req.ip)}`, Number(process.env.AUTH_IP_LIMIT || 10), AUTH_WINDOW);
   if (!ipR.allowed) return tooMany();
   const email = clean(req.body?.email, 120).toLowerCase();
-  if (email) { const eR = await authLimiter.consume(`auth-email:${hash(email)}`, Number(process.env.AUTH_EMAIL_LIMIT || 20), AUTH_WINDOW); if (!eR.allowed) return tooMany(); }
+  if (email) { const eR = await authLimiter.consume(`${prefix}-email:${hash(email)}`, Number(process.env.AUTH_EMAIL_LIMIT || 20), AUTH_WINDOW); if (!eR.allowed) return tooMany(); }
   next();
-}
+};
+const throttle = makeThrottle('auth'), adminThrottle = makeThrottle('admin-auth');
 
 async function createSession(req, res, q, userId) {
   const token = randomBytes(32).toString('hex'), now = Date.now();
@@ -149,7 +153,7 @@ export async function purgeOldAnalytics(now = Date.now()) {
 }
 
 export function customerRouter() {
-  const router = express.Router();
+  const router = wrapAsync(express.Router()); // an async handler that fails answers 500 at once instead of hanging
   // Housekeeping: drop expired learner sessions periodically instead of on every login.
   // SEC-7 retention: usage events older than ANALYTICS_RETENTION_DAYS (default 180; default taken, owner may change) are deleted.
   setInterval(async () => { try { await repo.sessions.purgeExpired(await getDb()); await purgeOldAnalytics(); } catch {} }, 15 * 60 * 1000).unref();
@@ -345,6 +349,8 @@ export function customerRouter() {
     const c = learnerView(r.certificate);
     res.status(r.existing ? 200 : 201).json({certificate: c, printUrl: `/api/customer/certificates/${encodeURIComponent(c.number)}/print`, verifyUrl: certificateVerifyUrl(originOf(req), c.number)});
   }));
+  // The one line of script the certificate print page needs (the page policy blocks inline script).
+  router.get('/certificate-print.js', (_req, res) => { res.setHeader('Content-Type', 'application/javascript; charset=utf-8'); res.setHeader('Cache-Control', 'public, max-age=3600'); res.send(PRINT_SCRIPT); });
   router.get('/customer/certificates', certGate, requireUser, (req, res) => send(res, async () => res.json({certificates: (await listCertificates(await getDb(), req.customer.id)).map(learnerView)})));
   router.get('/customer/certificates/:number/print', certGate, requireUser, (req, res) => send(res, async () => {
     const n = cleanCertificateNumber(req.params.number), c = n ? await ownCertificate(await getDb(), req.customer.id, n) : null;
@@ -378,7 +384,8 @@ export function customerRouter() {
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
-      orders: await repo.orders.listForUser(db, u.id),
+      // the same fields the learner sees on the Orders screen (no admin ids, no gateway session or order ids)
+      orders: (await repo.orders.listForUser(db, u.id)).map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})})),
       supportTickets: await repo.tickets.listForUser(db, u.id),
       sessions: (await repo.sessions.listForUser(db, u.id)).map(({id, createdAt, lastSeen, device, expires}) => ({id, createdAt, lastSeen, device, expires})),
     };
@@ -439,6 +446,8 @@ export function customerRouter() {
     // plan and term come from the request: they are checked against the lists before any lookup, and the price is read
     // as an own key, so 'constructor', 'length' or '__proto__' can never select a value from the object prototype.
     if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
+    // At most 10 orders an hour per learner (each one may open a checkout session at the bank).
+    if (!(await authLimiter.consume('order-create:' + req.customer.id, Number(process.env.ORDER_CREATE_LIMIT || 10), 3600000)).allowed) return res.status(429).json({error: 'طلبات كثيرة. جرّب بعد ساعة.', errorEn: 'Too many orders. Try again in an hour.'});
     const db = await getDb();
     // The amount is the price in force now, copied onto the order: a later price change never alters this order.
     let prices; try { ({prices} = await currentPrices(db, repo)); } catch { return res.status(503).json({error: 'تعذر تحميل الأسعار الآن. لم يُنشأ أي طلب؛ جرّب لاحقًا.'}); }
@@ -607,7 +616,7 @@ export function customerRouter() {
   // The learner comes back from the gateway's page here. The result in the address is never trusted.
   router.get('/mpgs/return', async (req, res) => {
     const ref = String(req.query.ref || '');
-    let result = 'unknown'; try { result = await syncMpgs(ref); } catch (e) { log('error', 'mpgs return failed', {error: String(e?.message || e).slice(0, 120)}); }
+    let result = 'unknown'; if (validRef(ref)) try { result = await syncMpgs(ref); } catch (e) { log('error', 'mpgs return failed', {error: String(e?.message || e).slice(0, 120)}); }
     if (result === 'open') result = req.query.cancel === '1' ? 'cancelled' : 'pending';
     if (result === 'unreadable') result = 'pending';
     res.setHeader('Cache-Control', 'no-store');
@@ -653,7 +662,7 @@ export function customerRouter() {
   });
 
   return {
-    router, throttle, rateLimitStatus: () => authLimiter.status(), requireUser, active, sessionFromRequest, db: getDb, repo, learning,
+    router, throttle, adminThrottle, rateLimitStatus: () => authLimiter.status(), requireUser, active, sessionFromRequest, db: getDb, repo, learning,
     publicUser, clean, hash, passwordHash, checkPassword, paymentEnabled, startMpgsSweep, runMpgsSweep, accessMode, enforcementEnabled,
     storageBackend: () => backendName, storageHealth: async () => (await getDb()).health(), storageClose: async () => { if (dbPromise) await (await dbPromise).close(); },
     hasAccess: async req => { if (!enforcementEnabled()) return true; const found = await sessionFromRequest(req); return active(found?.user); },

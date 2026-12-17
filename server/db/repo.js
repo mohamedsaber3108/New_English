@@ -204,6 +204,8 @@ export const tokens = {
   },
   // Atomically consumes a valid token; returns its userId or null. Single use: the row is deleted.
   async consume(q, hash, purpose, now = Date.now()) { return (await q.query('DELETE FROM security_tokens WHERE hash = $1 AND purpose = $2 AND expires > $3 RETURNING user_id', [hash, purpose, now])).rows[0]?.user_id || null; },
+  // Read only: is this token still valid? (does not use it up)
+  async valid(q, hash, purpose, now = Date.now()) { return (await q.query('SELECT 1 FROM security_tokens WHERE hash = $1 AND purpose = $2 AND expires > $3', [hash, purpose, now])).rows.length === 1; },
   async removeForUser(q, userId) { await q.query('DELETE FROM security_tokens WHERE user_id = $1', [userId]); },
 };
 

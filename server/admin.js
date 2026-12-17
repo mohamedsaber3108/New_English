@@ -228,7 +228,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   };
 
   // ---------------- Authentication ----------------
-  router.post('/admin/auth/login', customer.throttle, async (req, res) => {
+  router.post('/admin/auth/login', customer.adminThrottle, async (req, res) => {
     const email = clean(req.body?.email, 120).toLowerCase(), password = String(req.body?.password || '');
     try {
       const d = await db();
@@ -266,7 +266,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
 
   // Second sign-in step: an authenticator code (or a one-time recovery code) upgrades the challenge to a full
   // session under a NEW token. Max CHALLENGE_ATTEMPTS tries per challenge; codes cannot be replayed.
-  router.post('/admin/auth/mfa', customer.throttle, async (req, res) => {
+  router.post('/admin/auth/mfa', customer.adminThrottle, async (req, res) => {
     try {
       const code = String(req.body?.code || ''), recovery = String(req.body?.recoveryCode || '');
       if (!mfaKey()) throw mfaUnavailable();
@@ -385,7 +385,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
 
   // Re-enter the password to unlock sensitive actions for STEP_UP_MS. Wrong passwords count on the session;
   // after STEP_UP_ATTEMPTS the session is ended and the administrator must sign in again.
-  router.post('/admin/auth/step-up', customer.throttle, requireAdmin(null), async (req, res) => {
+  router.post('/admin/auth/step-up', customer.adminThrottle, requireAdmin(null), async (req, res) => {
     try {
       const password = String(req.body?.password || '');
       if (!password) return res.status(400).json({error: 'Enter your password.'});
