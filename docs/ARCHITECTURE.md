@@ -47,7 +47,7 @@ Mastercard payments (`PAYMENTS_ENABLED` with `PAYMENT_PROVIDER=mpgs`; Paymob has
 
 ## How a change gets in
 
-One branch and one pull request per change into `english/integration`; an independent read-only review; the full local suite (`npm run check`, `npm run build:app`, `npm test`, and the browser suite for screens); then CI on the head (check/build/test/audit, secret scan, suites on PostgreSQL 16 and Redis 7, browser tests in Chrome); merge only on the reviewed commit. `main` and the live server are changed only by the owner, with `DEPLOY.md`.
+One branch and one pull request per change into `english/integration`; an independent read-only review (the first nine packs were reviewed late, see A9 in `PROGRESS.md`); the full local suite (`npm run check`, `npm run build:app`, `npm test`, and the browser suite for screens); then CI on the head (check/build/test/audit, secret scan, suites on PostgreSQL 16 and Redis 7, browser tests in Chrome); merge only on the reviewed commit. `main` and the live server are changed only by the owner, with `DEPLOY.md`.
 
 ## Known limits
 
