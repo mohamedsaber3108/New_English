@@ -65,6 +65,7 @@ export function errorHandler() {
   return (err, req, res, _next) => {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({error: 'Invalid JSON body.'});
     if (err?.type === 'entity.too.large') return res.status(413).json({error: 'Request body too large.'});
+    if (err?.busy) { inc('http_busy_total'); res.setHeader('Retry-After', '2'); return res.status(503).json({error: 'The server is busy. Try again in a moment.', requestId: req.id}); }
     log('error', 'unhandled request error', {requestId: req.id, method: req.method, route: req.route?.path || req.path.split('?')[0], error: err?.message, stack: err?.stack?.split('\n').slice(0, 6).join(' | ')});
     inc('http_unhandled_errors_total');
     if (res.headersSent) return;

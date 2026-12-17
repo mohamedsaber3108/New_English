@@ -110,7 +110,7 @@ try {
   const ownerAdmin = {id: 'o1', email: 'o@example.com', name: 'O', role: 'owner', status: 'active'};
   const repo = {...realRepo, adminSessions: {...realRepo.adminSessions, byHash: async () => ({id: 's1', adminId: 'o1', stage: 'full', expires: now + 3600e3, lastSeen: Date.now()}), touch: async () => {}}, admins: {...realRepo.admins, byId: async () => ownerAdmin}};
   const app = express(); app.use(express.json());
-  app.use('/api', adminRouter({repo, db: async () => broken, throttle: (_q, _s, n) => n()}, {leadsFile: join(dir, 'none.jsonl')}));
+  app.use('/api', adminRouter({repo, db: async () => broken, throttle: (_q, _s, n) => n(), adminThrottle: (_q, _s, n) => n()}, {leadsFile: join(dir, 'none.jsonl')}));
   const srv = app.listen(0, '127.0.0.1'); await new Promise(r => srv.once('listening', r));
   try {
     const b = `http://127.0.0.1:${srv.address().port}`, cookie = `usam_admin=${token}`;

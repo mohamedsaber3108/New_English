@@ -37,7 +37,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 | A3 | Phase 3: learning features (14 areas) | 🟡 | placement v2, CEFR, FSRS, scenes, voice, gamification exist; gaps in section D |
 | A4 | Phase 4: AI engines | ⛔ | adapter, budget, usage, masking built; live calls need an AI key |
 | A5 | Phase 5: UX of all journeys | 🟡 | Stage 3 screens; packs below |
-| A6 | Phase 6: security, performance | 🟡 | fixed per PR review; no single full pass yet |
+| A6 | Phase 6: security, performance | ✅ pack 22: whole-server security pass by an independent reviewer (0 critical, 0 high, 2 medium, 11 low, 6 info); 12 findings fixed (reset cost, IPv6 /64 limits, parallel hash cap, hanging async routes, order limit, WebSocket origin and cap, export fields, print button, page policy) and the rest written in `docs/SECURITY_REVIEW.md` with owner decisions (step-up with authenticator code, second approver) and one accepted risk (forged activity metrics, no money involved). Performance: load script in D27 |
 | A7 | Phase 7: implement fixes | 🟡 | PRs 108-112 |
 | A8 | Phase 8: tests | ✅ | `npm test`, Postgres lane and browser e2e green in CI |
 | A9 | Phase 9: second review | 🟡 | independent review on every PR |
@@ -135,7 +135,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 85. Done ✅ 64, partial 🟡 14, blocked ⛔ 7, not started ❌ 0.
+Rows: 85. Done ✅ 65, partial 🟡 13, blocked ⛔ 7, not started ❌ 0.
 Weighted (✅ 1, 🟡 0.5): 84% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)

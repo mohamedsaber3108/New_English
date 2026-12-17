@@ -97,7 +97,9 @@ const senders = []; for (const f of serverFiles) if ((await src('server/' + f.sp
 const sendFn = ops.slice(ops.indexOf('async function sendEmail'), ops.indexOf('export function operationsRouter'));
 ok(senders.join() === 'operations.js' && /fetch\('https:\/\/api\.resend\.com\/emails'/.test(sendFn) && !/\blog\(|console\./.test(sendFn) && /throw Error\('email_provider'\)/.test(sendFn), `Resend: only operations.js sendEmail() calls the API; it logs nothing and fails with a fixed code, no address or text (${senders.join(', ')})`);
 const sendCalls = [...ops.matchAll(/await sendEmail\(/g)].length, sendCatches = [...ops.matchAll(/await sendEmail\([^]*?catch\s*(\([^)]*\))?\s*\{([^}]*)\}/g)].map(m => m[2]);
-ok(sendCalls >= 2 && sendCatches.length === sendCalls && sendCatches.every(b => !/\blog\(|console\./.test(b)), `Resend: every caller catches a send failure without logging it (${sendCalls} callers)`);
+// a caller that does not wait (security review L6: the answer must not depend on the send) must still swallow a failure silently
+const fireCalls = [...ops.matchAll(/(?<!await )(?<!function )\bsendEmail\(\{/g)].length, fireCatches = [...ops.matchAll(/(?<!await )(?<!function )\bsendEmail\(\{[^]*?\}\)\.catch\(\(\) => \{\}\)/g)].length;
+ok(sendCalls + fireCalls >= 2 && sendCatches.length === sendCalls && fireCatches === fireCalls && sendCatches.every(b => !/\blog\(|console\./.test(b)), `Resend: every caller catches a send failure without logging it (${sendCalls} awaited, ${fireCalls} not awaited)`);
 // Paymob: log lines carry ids only, and the deletion path removes the replies linked to the learner's orders
 const payLogs = logCalls(cust).filter(l => /payment|webhook|paymob/i.test(l));
 ok(payLogs.length >= 1 && payLogs.every(l => { const fields = (/\{([^}]*)\}/.exec(l)?.[1] || '').split(',').map(s => s.split(':')[0].trim()).filter(Boolean); return fields.every(f => ['eventId', 'order', 'appliedTo', 'constraint', 'requestId'].includes(f)); }), `Paymob: payment log lines carry only event and order ids (${payLogs.length} lines)`);
