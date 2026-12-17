@@ -25,7 +25,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TABLE = ROUTE_TABLE;
 
 // ---- 1. discover the routes the router really registers ----
-const stub = {repo: {}, db: async () => ({}), throttle: (_q, _s, next) => next()};
+const stub = {repo: {}, db: async () => ({}), throttle: (_q, _s, next) => next(), adminThrottle: (_q, _s, next) => next()};
 const router = adminRouter(stub, {leadsFile: '/dev/null'});
 const found = [];
 for (const layer of router.stack) {

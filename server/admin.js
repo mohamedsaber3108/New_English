@@ -15,6 +15,8 @@ import express from 'express';
 import {readFile} from 'node:fs/promises';
 import {randomBytes, randomUUID, createHash, timingSafeEqual} from 'node:crypto';
 import {passwordHash, checkPassword, dummyCheck, validPassword} from './passwords.js';
+// Administrator sign-in and step-up are never refused for a busy hash queue and go first (a flood of learner requests must not shut them out).
+const ADMIN_HASH = {priority: true};
 import {learnerDay} from './learning.js';
 import {adjust as adjustPoints, manualFrom as manualPointsFrom, pointsLedgerEnabled} from './points.js';
 import {certificatesEnabled, cleanNumber as cleanCertificateNumber, reasonFrom as certificateReasonFrom, revoke as revokeCertificate, reissue as reissueCertificate} from './certificates.js';
@@ -228,12 +230,12 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   };
 
   // ---------------- Authentication ----------------
-  router.post('/admin/auth/login', customer.throttle, async (req, res) => {
+  router.post('/admin/auth/login', customer.adminThrottle, async (req, res) => {
     const email = clean(req.body?.email, 120).toLowerCase(), password = String(req.body?.password || '');
     try {
       const d = await db();
       const admin = await repo.admins.byEmail(d, email);
-      const valid = admin ? await checkPassword(password, admin.password) : await dummyCheck(password);
+      const valid = admin ? await checkPassword(password, admin.password, ADMIN_HASH) : await dummyCheck(password, ADMIN_HASH);
       if (!admin || !valid || admin.status !== 'active') {
         await d.tx(q => audit(q, {event: 'admin_login_failed', actor: admin ? {type: 'admin', id: admin.id} : null, meta: {emailHash: sha(email).slice(0, 16), reason: !admin ? 'unknown' : !valid ? 'password' : 'disabled'}}));
         return res.status(401).json({error: 'Incorrect email or password.'});
@@ -266,7 +268,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
 
   // Second sign-in step: an authenticator code (or a one-time recovery code) upgrades the challenge to a full
   // session under a NEW token. Max CHALLENGE_ATTEMPTS tries per challenge; codes cannot be replayed.
-  router.post('/admin/auth/mfa', customer.throttle, async (req, res) => {
+  router.post('/admin/auth/mfa', customer.adminThrottle, async (req, res) => {
     try {
       const code = String(req.body?.code || ''), recovery = String(req.body?.recoveryCode || '');
       if (!mfaKey()) throw mfaUnavailable();
@@ -277,13 +279,8 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         if (!a || a.status !== 'active' || !a.mfa?.enabled) return {status: 401, error: 'Sign-in expired. Enter your email and password again.'};
         const attempts = (s.attempts || 0) + 1;
         let method = null, mfa = a.mfa;
-        if (recovery) {
-          const h = recoveryHash(recovery), rc = (mfa.recovery || []).find(r => r.hash === h && !r.usedAt);
-          if (rc) { mfa = {...mfa, recovery: mfa.recovery.map(r => r === rc ? {...r, usedAt: nowIso()} : r)}; method = 'recovery'; }
-        } else {
-          const v = verifyTotp(openSecret(mfa.secret, mfaKey()), code, {lastStep: mfa.lastStep ?? -1});
-          if (v.ok) { mfa = {...mfa, lastStep: v.step}; method = 'totp'; }
-        }
+        const second = secondFactor(mfa, {code, recovery});
+        if (second) { method = second.method; mfa = second.mfa; }
         if (!method) {
           const exhausted = attempts >= CHALLENGE_ATTEMPTS;
           if (exhausted) await repo.adminSessions.remove(q, s.id); else await repo.adminSessions.setAttempts(q, s.id, attempts);
@@ -339,7 +336,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       if (!mfaKey()) throw mfaUnavailable();
       if (!req.admin.mfa?.enabled) return res.status(409).json({error: 'Two-factor authentication is not enabled.'});
-      if (!await checkPassword(String(req.body?.password || ''), req.admin.password)) return res.status(403).json({error: 'Password is incorrect.'});
+      if (!await checkPassword(String(req.body?.password || ''), req.admin.password, ADMIN_HASH)) return res.status(403).json({error: 'Password is incorrect.'});
       const ok = await (await db()).tx(async q => {
         const a = await repo.admins.byId(q, req.admin.id, {lock: true});
         const v = verifyTotp(openSecret(a.mfa.secret, mfaKey()), req.body?.code, {lastStep: a.mfa.lastStep ?? -1});
@@ -371,7 +368,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     try {
       if (req.admin.legacy) return res.status(403).json({error: 'Not available for the legacy token.'});
       const current = String(req.body?.currentPassword || ''), next = String(req.body?.newPassword || '');
-      if (!await checkPassword(current, req.admin.password)) return res.status(403).json({error: 'Current password is incorrect.'});
+      if (!await checkPassword(current, req.admin.password, ADMIN_HASH)) return res.status(403).json({error: 'Current password is incorrect.'});
       if (!validPassword(next) || next === current) return res.status(400).json({error: 'New password must be 12-128 characters and different from the current one.'});
       const digest = await passwordHash(next);
       await (await db()).tx(async q => {
@@ -383,23 +380,47 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     } catch (e) { fail(res, e); }
   });
 
+  // One second-factor entry: an authenticator code, or an unused recovery code. Returns {method, mfa} with the used code
+  // marked (the TOTP step is remembered so the same code cannot be used twice), or null when it is wrong.
+  function secondFactor(mfa, {code, recovery}) {
+    if (recovery) {
+      const h = recoveryHash(recovery), rc = (mfa.recovery || []).find(r => r.hash === h && !r.usedAt);
+      return rc ? {method: 'recovery', mfa: {...mfa, recovery: mfa.recovery.map(r => r === rc ? {...r, usedAt: nowIso()} : r)}} : null;
+    }
+    const v = verifyTotp(openSecret(mfa.secret, mfaKey()), code, {lastStep: mfa.lastStep ?? -1});
+    return v.ok ? {method: 'totp', mfa: {...mfa, lastStep: v.step}} : null;
+  }
+  // Does a step-up need the authenticator code as well? Yes when this administrator has MFA on and the server can open
+  // the secret (D29, security review L2: a stolen session plus a phished password must not be enough). ADMIN_STEP_UP_CODE=off
+  // turns the extra code off.
+  const stepUpNeedsCode = admin => !!admin?.mfa?.enabled && !!mfaKey() && process.env.ADMIN_STEP_UP_CODE !== 'off';
   // Re-enter the password to unlock sensitive actions for STEP_UP_MS. Wrong passwords count on the session;
   // after STEP_UP_ATTEMPTS the session is ended and the administrator must sign in again.
-  router.post('/admin/auth/step-up', customer.throttle, requireAdmin(null), async (req, res) => {
+  router.post('/admin/auth/step-up', customer.adminThrottle, requireAdmin(null), async (req, res) => {
     try {
-      const password = String(req.body?.password || '');
+      const password = String(req.body?.password || ''), code = String(req.body?.code || ''), recovery = String(req.body?.recoveryCode || '');
       if (!password) return res.status(400).json({error: 'Enter your password.'});
+      const needsCode = stepUpNeedsCode(req.admin);
+      if (needsCode && !code && !recovery) return res.status(400).json({error: 'Enter your password and the code from your authenticator app.', needCode: true});
       const out = await (await db()).tx(async q => {
-        const ok = await checkPassword(password, req.admin.password);
-        if (ok) {
+        // The administrator row is locked: two step-ups with the same authenticator code take turns (the second is a replay).
+        const a = needsCode ? await repo.admins.byId(q, req.admin.id, {lock: true}) : req.admin;
+        // the account was removed, or its MFA reset, since the request began: nothing is unlocked
+        if (!a || a.status !== 'active' || (needsCode && !a.mfa?.enabled)) return {status: 401, error: 'Sign in again.'};
+        const ok = await checkPassword(password, a.password, ADMIN_HASH);
+        const second = ok && needsCode ? secondFactor(a.mfa, {code, recovery}) : null;
+        if (ok && (!needsCode || second)) {
+          if (second) await repo.admins.update(q, a.id, {mfa: second.mfa});
           await repo.adminSessions.setStepUp(q, req.adminSession.id, Date.now());
-          await audit(q, {event: 'admin_step_up', actor: actorOf(req)});
+          await audit(q, {event: 'admin_step_up', actor: actorOf(req), meta: needsCode ? {mfa: second.method} : {}});
           return {status: 200};
         }
         const attempts = await repo.adminSessions.bumpAttempts(q, req.adminSession.id), exhausted = attempts >= STEP_UP_ATTEMPTS;
         if (exhausted) await repo.adminSessions.remove(q, req.adminSession.id);
-        await audit(q, {event: 'admin_step_up_failed', actor: actorOf(req), meta: {attempt: attempts, exhausted}});
-        return {status: exhausted ? 401 : 403, error: exhausted ? 'Too many incorrect passwords. Sign in again.' : 'Password is incorrect.'};
+        await audit(q, {event: 'admin_step_up_failed', actor: actorOf(req), meta: {attempt: attempts, exhausted, ...(needsCode && ok ? {factor: 'second'} : {})}});
+        // The answer does not say which of the two was wrong.
+        const wrong = needsCode ? 'Password or code is incorrect.' : 'Password is incorrect.';
+        return {status: exhausted ? 401 : 403, error: exhausted ? 'Too many incorrect attempts. Sign in again.' : wrong};
       });
       if (out.status !== 200) return res.status(out.status).json({error: out.error});
       res.json({ok: true, validForMs: stepUpMs(), expiresAt: Date.now() + stepUpMs()});
@@ -727,6 +748,71 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         ...can(req.admin.role, 'orders.read') && {orders: (await repo.orders.listForUser(d, u.id)).map(({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}) => ({reference, plan, term, amount, status, createdAt, paidAt, expiresAt}))},
         tickets: (await repo.tickets.listForUser(d, u.id)).map(({reference, subject, status, category, createdAt}) => ({reference, subject, status, category, createdAt})),
       });
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 24: one learner's timeline: activities, in-app messages and (with orders.read) orders, newest first.
+  router.get('/admin/users/:id/timeline', requireAdmin('users.read'), async (req, res) => {
+    try {
+      const d = await db(), u = await repo.users.byId(d, req.params.id);
+      if (!u) return res.status(404).json({error: 'User not found.'});
+      const acts = (await d.query('SELECT created_at, kind, ref, title, xp FROM learning_activities WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [u.id])).rows
+        .map(r => ({at: new Date(r.created_at).toISOString(), type: r.kind === 'bonus' ? 'reward' : 'activity', title: r.title, detail: `${r.kind} · ${r.ref} · ${Number(r.xp) || 0} XP`}));
+      const msgs = (await d.query('SELECT created_at, source, title, read_at FROM learner_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [u.id])).rows
+        .map(r => ({at: new Date(r.created_at).toISOString(), type: 'message', title: r.title, detail: `${String(r.source).startsWith('automation') ? 'automatic' : r.source} · ${r.read_at ? 'read' : 'not read'}`}));
+      const orders = can(req.admin.role, 'orders.read') ? (await repo.orders.listForUser(d, u.id)).map(o => ({at: o.createdAt, type: 'order', title: `${o.plan} ${o.term} · ${o.amount} EGP`, detail: `${o.reference} · ${o.status}`})) : [];
+      const items = [...acts, ...msgs, ...orders, {at: u.createdAt, type: 'signup', title: 'Account created', detail: ''}]
+        .filter(x => x.at).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, 150);
+      await d.tx(q => audit(q, {event: 'admin_viewed_learner', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {view: 'timeline'}}));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({items, ordersHidden: !can(req.admin.role, 'orders.read')});
+    } catch (e) { fail(res, e); }
+  });
+  // Upgrade 22: bulk actions on up to 100 learners. Step-up and a reason, one audit row per learner (status) or one
+  // for the whole message. Everything runs in one transaction: either all change or none does.
+  // Ids are checked as given (strings of 1-64 characters, at most 100) and sorted, so overlapping bulk runs always
+  // lock rows in the same order (no deadlock).
+  const bulkIds = req => {
+    const raw = req.body?.ids;
+    if (!Array.isArray(raw) || !raw.length) throw httpError(400, 'Choose at least one learner.');
+    if (raw.length > 100) throw httpError(400, 'At most 100 learners at a time.');
+    if (!raw.every(x => typeof x === 'string' && x.length >= 1 && x.length <= 64)) throw httpError(400, 'Each learner id must be text of 1-64 characters.');
+    return [...new Set(raw)].sort();
+  };
+  router.post('/admin/users/bulk/status', requireAdmin('users.write'), stepUp, async (req, res) => {
+    try {
+      const ids = bulkIds(req), status = clean(req.body?.status, 20), reason = reasonOf(req);
+      if (!['active', 'suspended'].includes(status)) throw httpError(400, 'Status must be active or suspended.');
+      const changed = await (await db()).tx(async q => {
+        let n = 0;
+        for (const id of ids) {
+          const u = await repo.users.lockById(q, id);
+          if (!u) throw httpError(404, `User not found: ${id}. Nothing was changed.`);
+          if ((u.status || 'active') === status) continue;
+          await repo.users.update(q, u.id, {status});
+          if (status === 'suspended') await repo.sessions.removeForUser(q, u.id);
+          await audit(q, {event: 'user_status_changed', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {from: u.status || 'active', to: status, reason, bulk: true}});
+          n++;
+        }
+        return n;
+      });
+      res.json({changed, unchanged: ids.length - changed});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/users/bulk/message', requireAdmin('engines.write'), stepUp, async (req, res) => {
+    try {
+      const ids = bulkIds(req), reason = reasonOf(req);
+      const title = String(req.body?.title || '').trim().slice(0, 100), body = String(req.body?.body || '').trim().slice(0, 600), tone = clean(req.body?.tone, 10) || 'info';
+      if (title.length < 3 || body.length < 3) throw httpError(400, 'A message needs a title and a text.');
+      if (!['info', 'success', 'warning'].includes(tone)) throw httpError(400, 'tone: info, success or warning.');
+      const sent = await (await db()).tx(async q => {
+        // Unknown or suspended learners are skipped (reported), unlike the status change, which refuses the batch.
+        const found = (await q.query("SELECT id FROM users WHERE id = ANY($1::text[]) AND status = 'active' ORDER BY id", [ids])).rows.map(r => r.id);
+        if (found.length) await q.query("INSERT INTO learner_messages (id, user_id, source, title, body, tone) SELECT md5(random()::text || u), u, 'admin', $2, $3, $4 FROM unnest($1::text[]) AS u", [found, title, body, tone]);
+        const skipped = ids.filter(id => !found.includes(id));
+        await audit(q, {event: 'learner_bulk_message_sent', actor: actorOf(req), target: {type: 'learner_messages', id: 'bulk'}, meta: {reason, title, bodySha256: createHash('sha256').update(body).digest('hex'), recipients: found, skipped}});
+        return found.length;
+      });
+      res.json({sent, skipped: ids.length - sent});
     } catch (e) { fail(res, e); }
   });
   // Shared shape for "act on one learner inside a transaction, audit it, return the updated row".

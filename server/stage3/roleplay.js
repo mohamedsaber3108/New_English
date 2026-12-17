@@ -9,7 +9,7 @@
 // nothing gets the node's hint and a gentle re-ask, never a dead end. After `maxTurns` the scene closes with a summary.
 import {normalise, wordSimilarity} from './pronounce.js';
 
-export const DEFAULT_ROLEPLAY_CONFIG = {maxTurns: 12, matchThreshold: 0.34, hintsAfterMisses: 1, xpPerGoal: 15, xpFinish: 25, politenessBonus: 5, strictness: 'normal'};
+export const DEFAULT_ROLEPLAY_CONFIG = {maxTurns: 12, matchThreshold: 0.34, hintsAfterMisses: 1, adaptiveHints: true, xpPerGoal: 15, xpFinish: 25, politenessBonus: 5, strictness: 'normal'};
 const POLITE = ['please', 'thank', 'thanks', 'sorry', 'excuse', 'could you', 'would you', 'may i', 'appreciate', 'kind'];
 const QUESTION = /\?\s*$|^(what|when|where|who|which|why|how|is|are|do|does|did|can|could|will|would|may|should)\b/i;
 
@@ -51,6 +51,7 @@ export function validateSituation(s) {
   else {
     if (!Object.hasOwn(nodes, s.start ?? '') || !nodes[s.start]) errors.push('start: must name a node.');
     if (Object.keys(nodes).length > L.nodes) errors.push(`nodes: at most ${L.nodes}.`);
+    if (Object.keys(nodes).some(k => !/^[A-Za-z0-9_-]{1,60}$/.test(k))) errors.push('nodes: each node name is 1-60 letters, digits, - or _.');
     for (const [id, n] of Object.entries(nodes)) {
       if (!n || typeof n !== 'object') { errors.push(`nodes.${id}: must be an object.`); continue; }
       if (!str(n.say, L.say)) errors.push(`nodes.${id}.say: required, up to ${L.say} characters.`);
@@ -72,7 +73,7 @@ export function validateSituation(s) {
 
 export function startSituation(s) {
   const node = s.nodes[s.start];
-  return {situationId: s.id, node: s.start, turn: 0, misses: 0, goals: [], xp: 0, vocabularyUsed: [], polite: 0, questions: 0, status: 'ongoing',
+  return {situationId: s.id, node: s.start, turn: 0, misses: 0, struggles: 0, goals: [], xp: 0, vocabularyUsed: [], polite: 0, questions: 0, status: 'ongoing',
     transcript: [{who: 'partner', text: node.say, mood: node.mood || s.partner.mood || 'friendly'}]};
 }
 
@@ -104,8 +105,10 @@ export function roleplayTurn(s, state, reply, config = {}) {
     st.node = best.next || st.node;
     partnerSay = best.reply ? best.reply + (best.next ? ' ' + next.say : '') : next.say;
     if (next.end) st.status = next.end === 'fail' ? 'failed' : 'success';
+    // Upgrade 11: a learner who has missed 3 or more times in this scene gets the next step's hint at once.
+    if (c.adaptiveHints !== false && (st.struggles || 0) >= 3 && !next.end && next.hint) hint = next.hint;
   } else {
-    st.misses++;
+    st.misses++; st.struggles = Math.min(99, (st.struggles || 0) + 1);
     partnerSay = words.length < 2 ? 'Sorry, could you say that in a full sentence?' : (node.reask || "Sorry, I'm not sure I understood. " + node.say);
     if (st.misses >= c.hintsAfterMisses) hint = node.hint || null;
   }

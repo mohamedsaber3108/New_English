@@ -21,7 +21,7 @@ const moduleRoutes = ADMIN_MODULES.flatMap(m => m.routes);
 const registry = [...SHARED_ROUTES, ...moduleRoutes];
 ok(new Set(registry).size === registry.length, 'every route belongs to exactly one module (or to the shared set), never two');
 ok(same(registry, Object.keys(TABLE)), `the registry equals the route-permission table${same(registry, Object.keys(TABLE)) ? '' : ' - only in registry: ' + registry.filter(r => !(r in TABLE)).join(', ') + '; only in table: ' + Object.keys(TABLE).filter(r => !registry.includes(r)).join(', ')}`);
-const router = adminRouter({repo: {}, db: async () => ({}), throttle: (_q, _s, n) => n()}, {leadsFile: '/dev/null'});
+const router = adminRouter({repo: {}, db: async () => ({}), throttle: (_q, _s, n) => n(), adminThrottle: (_q, _s, n) => n()}, {leadsFile: '/dev/null'});
 const live = routerRoutes(router);
 ok(same(registry, live), `the registry equals the routes the router registers (${live.length})${same(registry, live) ? '' : ' - missing in registry: ' + live.filter(r => !registry.includes(r)).join(', ')}`);
 ok(SHARED_ROUTES.every(r => ['public', 'session'].includes(TABLE[r])), 'shared routes are only the public and session ones (sign-in, MFA, session, password, step-up)');

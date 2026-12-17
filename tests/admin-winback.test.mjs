@@ -27,7 +27,7 @@ ok(count(0).value === 0 && [1, 4].every(x => count(x).suppressed && count(x).val
 const badDraft = t => { try { parseDraft({text: t}); return false; } catch (e) { return e.status === 400; } };
 ok(parseDraft({text: '  مرحبًا، اشتقنا لك! درسك القادم ينتظرك.  '}) === 'مرحبًا، اشتقنا لك! درسك القادم ينتظرك.' && badDraft('short') && badDraft('x'.repeat(1001)) && badDraft('<a href="x">click here please now</a>'), 'draft: 20-1000 characters of plain text (no HTML)');
 ok(SENDING_ENABLED === false, 'sending is OFF');
-const routes = routerRoutes(adminRouter({repo: {}, db: async () => ({}), throttle: (_q, _s, n) => n()}, {leadsFile: '/dev/null'}));
+const routes = routerRoutes(adminRouter({repo: {}, db: async () => ({}), throttle: (_q, _s, n) => n(), adminThrottle: (_q, _s, n) => n()}, {leadsFile: '/dev/null'}));
 ok(routes.filter(r => /winback/.test(r)).join() === 'GET /admin/winback,PUT /admin/winback/draft,POST /admin/winback/draft/approve' && !routes.some(r => /send|dispatch|deliver|campaign/i.test(r)), 'no send route exists: only view, save draft and approve');
 const src = (await readFile(new URL('../server/winback.js', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
 ok(!/fetch\(|resend|sendMail|smtp|whatsapp|twilio/i.test(src), 'server/winback.js contacts nobody (no HTTP, email or WhatsApp call)');

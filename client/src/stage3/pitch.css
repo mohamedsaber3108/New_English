@@ -1,0 +1,14 @@
+/* C11: shadowing pitch overlay */
+.pitch-panel{margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface2)}
+.pitch-head h4{margin:0 0 4px}.pitch-head p{margin:0 0 8px;font-size:.88rem}
+.pitch-chart{display:block;width:100%;height:auto;min-height:150px}
+.pitch-grid{stroke:var(--border);stroke-width:1;stroke-dasharray:3 5}
+.pitch-axis{stroke:var(--border);stroke-width:1.5}
+.pitch-label{fill:var(--muted);font-size:11px}
+.pitch-model{stroke:var(--mint);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:8 6}
+.pitch-learner{stroke:var(--coral);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.pitch-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;margin-top:4px}
+.pitch-legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.pitch-legend i.model{background:var(--mint)}.pitch-legend i.learner{background:var(--coral)}
+.pitch-feedback{margin-top:8px}.pitch-feedback p{margin:4px 0}.pitch-feedback small{display:block}
+.pitch-hint{margin:8px 0 0;font-size:.88rem}

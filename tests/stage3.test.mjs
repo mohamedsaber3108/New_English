@@ -200,8 +200,64 @@ try {
 
   const bc = await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Maintenance tonight', body: 'Short break at 2 am Cairo time.', audience: 'all', reason: 'ops notice'}});
   ok(bc.status === 200 && bc.data.sent >= 1, `broadcast reaches learners (${bc.data.sent})`);
+  // ---- pack 19: custom audiences through the real routes ----
+  const customQ = encodeURIComponent(JSON.stringify({match: 'all', rules: [{field: 'accountAge', op: 'lte', value: 3650}]}));
+  const pvc = await call('/admin/control/broadcast/preview?custom=' + customQ, {cookie: owner});
+  ok(pvc.status === 200 && pvc.data.count >= 1 && pvc.data.audience.rules.length === 1, 'the preview counts a custom audience');
+  ok((await call('/admin/control/broadcast/preview?custom=' + encodeURIComponent('{not json'), {cookie: owner})).status === 400 && (await call('/admin/control/broadcast/preview?custom=' + encodeURIComponent('{"rules":[{"field":"email","op":"gte","value":1}]}'), {cookie: owner})).status === 400, 'a custom audience that is not JSON, or not allowed, is a 400');
+  const bcc = await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Custom audience', body: 'Sent to a built audience.', audience: {match: 'all', rules: [{field: 'xp', op: 'gte', value: 0, junk: 'x'}]}, reason: 'custom audience test'}});
+  ok(bcc.status === 200 && bcc.data.sent >= 1, 'a broadcast to a custom audience reaches learners');
+  ok((await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Bad audience', body: 'This must not be sent.', audience: {rules: []}, reason: 'bad audience test'}})).status === 400, 'an empty custom audience is a 400 and nothing is sent');
   const ins = await call('/admin/control/insights', {cookie: viewer});
   ok(ins.status === 200 && ins.data.totals.users >= 1 && ins.data.topSituations[0]?.id === 'cafe-order', 'insights');
+  // ---- pack 21: view as the learner (read only) ----
+  const learnerOf = (await call('/admin/users?q=' + encodeURIComponent(learnerEmail), {cookie: owner})).data.items[0]?.id;
+  const msgsBefore = (await call('/platform/messages')).data;
+  const asl = await call(`/admin/users/${learnerOf}/as-learner`, {cookie: viewer});
+  ok(asl.status === 200 && asl.data.learner.id === learnerOf && asl.data.me.level.level >= 1 && asl.data.me.achievements.length > 0 && Array.isArray(asl.data.messages) && asl.data.enginesOn.includes('situations'), 'a read-only admin can see what the learner sees');
+  ok(!JSON.stringify(asl.data).includes(learnerEmail) && !('email' in asl.data.learner) && !('phone' in asl.data.learner), 'the view never carries the learner email or phone');
+  ok((await call('/admin/users/no-such-learner/as-learner', {cookie: viewer})).status === 404 && (await call(`/admin/users/${learnerOf}/as-learner`)).status === 401, 'an unknown learner is a 404 and no sign-in is a 401');
+  const finEmail = `fin-${RUN}@example.com`;
+  await call('/admin/admins', {method: 'POST', cookie: owner, body: {email: finEmail, name: 'Finance Viewer', role: 'finance_viewer', password: PW, reason: 'as-learner permission test'}});
+  const finance = await login(finEmail);
+  ok((await call(`/admin/users/${learnerOf}/as-learner`, {cookie: finance})).status === 403, 'a role without users.read cannot open the view');
+  const looked = await call('/admin/audit?event=admin_viewed_learner', {cookie: owner});
+  ok(looked.status === 200 && looked.data.items.some(e => e.event === 'admin_viewed_learner' && e.meta?.view === 'as_learner' && e.target?.id === learnerOf && e.actor?.type === 'admin'), 'opening the view is written to the audit log with who looked at whom');
+  ok(JSON.stringify((await call('/platform/messages')).data) === JSON.stringify(msgsBefore), 'looking does not change what the learner has (no message marked read)');
+  // ---- pack 3 and pack 4: funnel counts from real scene turns, learner timeline, bulk actions ----
+  const fun = await call('/admin/control/funnel', {cookie: viewer});
+  ok(fun.status === 200 && fun.data.scenes.some(x => x.situationId === 'cafe-order' && x.starts >= 1), 'the funnel counts scene starts made through the public routes');
+  // pack 25: a finished state sent again (the browser holds the state) must not count as new finishes
+  const finishedOf = async () => (await call('/admin/control/funnel/cafe-order', {cookie: viewer})).data.finished;
+  const before25 = await finishedOf();
+  const forged = (await call('/platform/situations/cafe-order/start', {method: 'POST', body: {}})).data.state;
+  for (let i = 0; i < 5; i++) await call('/platform/situations/cafe-order/turn', {method: 'POST', body: {state: {...forged, status: 'success'}, reply: 'A green tea, please'}});
+  await new Promise(r => setTimeout(r, 500));
+  ok(await finishedOf() === before25, 'sending a finished state again five times adds no finish to the funnel');
+  const cal = await call('/admin/control/challenges/calendar', {cookie: viewer});
+  ok(cal.status === 200 && cal.data.days.length === 30, 'the challenge calendar lists 30 days');
+  const learnerId = (await call('/admin/users?q=' + encodeURIComponent(learnerEmail), {cookie: owner})).data.items[0]?.id;
+  const tl = await call(`/admin/users/${learnerId}/timeline`, {cookie: owner});
+  ok(tl.status === 200 && tl.data.items.some(x => x.type === 'activity') && tl.data.items.some(x => x.type === 'message') && tl.data.items.some(x => x.type === 'signup'), 'the learner timeline joins activities, messages and the signup');
+  const tlv = await call(`/admin/users/${learnerId}/timeline`, {cookie: viewer});
+  ok(tlv.status === 200 && tlv.data.ordersHidden === false && tlv.data.items.length >= 3, 'a viewer (users.read and orders.read) can read the timeline');
+  const tlAudit = await call('/admin/audit?event=admin_viewed_learner', {cookie: owner});
+  ok(tlAudit.data.items.some(e => e.meta?.view === 'timeline' && e.target?.id === learnerId && e.actor?.type === 'admin'), 'opening a timeline is written to the audit log too (who looked at whom)');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: viewer, body: {ids: [learnerId], status: 'suspended', reason: 'viewer try'}})).status === 403, 'a viewer cannot run bulk actions');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, 'no-such-user'], status: 'suspended', reason: 'bulk test'}})).status === 404, 'one unknown learner: the bulk change is refused');
+  ok((await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'active', '...and nothing was changed (one transaction)');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: Array.from({length: 101}, (_, i) => 'u' + i), status: 'suspended', reason: 'too many'}})).status === 400, 'more than 100 learners is a 400');
+  const bm = await call('/admin/users/bulk/message', {method: 'POST', cookie: owner, body: {ids: [learnerId], title: 'Hello Mona', body: 'A note from the team.', reason: 'bulk message test'}});
+  ok(bm.status === 200 && bm.data.sent === 1 && (await call('/platform/messages', {cookie: lc})).data.messages.some(m => m.title === 'Hello Mona'), 'a bulk message reaches the chosen learner');
+  const bs = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'suspended', reason: 'bulk test'}});
+  ok(bs.status === 200 && bs.data.changed === 1 && (await call(`/admin/users/${learnerId}`, {cookie: owner})).data.user.status === 'suspended' && (await call('/platform/me', {cookie: lc})).status === 401, 'bulk suspend changes the status and ends the learner\'s sessions');
+  const auditRows = await call('/admin/audit?event=user_status_changed', {cookie: owner});
+  ok(auditRows.status === 200 && JSON.stringify(auditRows.data).includes('"bulk":true') && JSON.stringify(auditRows.data).includes('bulk test'), 'the bulk change is in the audit log with its reason');
+  const msgAudit = await call('/admin/audit?event=learner_bulk_message_sent', {cookie: owner});
+  ok(msgAudit.status === 200 && JSON.stringify(msgAudit.data).includes(learnerId) && JSON.stringify(msgAudit.data).includes('bodySha256'), 'the bulk message audit lists the recipients and a hash of the text');
+  ok((await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId], status: 'gone', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [], status: 'active', reason: 'x test'}})).status === 400 && (await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [{a: 1}], status: 'active', reason: 'x test'}})).status === 400, 'bad status, an empty list and non-text ids are 400');
+  const re = await call('/admin/users/bulk/status', {method: 'POST', cookie: owner, body: {ids: [learnerId, learnerId], status: 'active', reason: 'bulk reactivate'}});
+  ok(re.status === 200 && re.data.changed === 1 && re.data.unchanged === 0, 'reactivation works and duplicate ids count once');
   const engines = await call('/admin/engines', {cookie: owner});
   ok(engines.status === 200 && JSON.stringify(engines.data).includes('s3_situations'), 'stage 3 engines show in the health registry');
 } catch (e) { ok(false, 'live server: ' + e.stack); }

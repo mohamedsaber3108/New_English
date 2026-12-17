@@ -204,6 +204,8 @@ export const tokens = {
   },
   // Atomically consumes a valid token; returns its userId or null. Single use: the row is deleted.
   async consume(q, hash, purpose, now = Date.now()) { return (await q.query('DELETE FROM security_tokens WHERE hash = $1 AND purpose = $2 AND expires > $3 RETURNING user_id', [hash, purpose, now])).rows[0]?.user_id || null; },
+  // Read only: is this token still valid? (does not use it up)
+  async valid(q, hash, purpose, now = Date.now()) { return (await q.query('SELECT 1 FROM security_tokens WHERE hash = $1 AND purpose = $2 AND expires > $3', [hash, purpose, now])).rows.length === 1; },
   async removeForUser(q, userId) { await q.query('DELETE FROM security_tokens WHERE user_id = $1', [userId]); },
 };
 
@@ -434,6 +436,39 @@ export const learning = {
       ON CONFLICT (user_id, word) DO ${onlyIfMissing ? 'NOTHING' : 'UPDATE SET reps = EXCLUDED.reps, interval_days = EXCLUDED.interval_days, ease = EXCLUDED.ease, due = EXCLUDED.due, lapses = EXCLUDED.lapses, last_reviewed = EXCLUDED.last_reviewed, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, fsrs_state = EXCLUDED.fsrs_state, fsrs_step = EXCLUDED.fsrs_step'}`,
       [userId, c.word, c.reps | 0, c.interval | 0, c.ease, c.due, c.lapses | 0, reviewed ? now : null, now, c.stability, c.difficulty, st, sp]);
     return r.rowCount > 0;
+  },
+  // C9: per-learner FSRS review history and fitted weights (migration 023).
+  async reviewEventCount(q, userId) { return Number((await q.query('SELECT count(*) AS n FROM review_events WHERE user_id = $1', [userId])).rows[0].n); },
+  async insertReviewEvent(q, e) {
+    const r = await q.query('INSERT INTO review_events (user_id, word, reviewed_at, rating, quality, elapsed_days, prev) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id',
+      [e.userId, e.word, e.reviewedAt, e.rating, e.quality, e.elapsedDays, J(e.prev)]);
+    return Number(r.rows[0].id);
+  },
+  async reviewEvents(q, userId, limit = 800) {
+    const r = await q.query('SELECT * FROM (SELECT * FROM review_events WHERE user_id = $1 ORDER BY reviewed_at DESC, id DESC LIMIT $2) x ORDER BY reviewed_at, id', [userId, Math.max(1, Math.min(2000, limit))]);
+    return r.rows.map(x => ({word: x.word, reviewedAt: num(x.reviewed_at), rating: Number(x.rating), quality: Number(x.quality), elapsedDays: Number(x.elapsed_days), prev: typeof x.prev === 'string' ? JSON.parse(x.prev) : (x.prev || {})}));
+  },
+  async pruneReviewEvents(q, userId, keep = 1000) {
+    return (await q.query('DELETE FROM review_events WHERE user_id = $1 AND id NOT IN (SELECT id FROM review_events WHERE user_id = $1 ORDER BY reviewed_at DESC, id DESC LIMIT $2)', [userId, keep])).rowCount;
+  },
+  async fsrsParams(q, userId) {
+    const x = (await q.query('SELECT * FROM fsrs_params WHERE user_id = $1', [userId])).rows[0];
+    if (!x) return null;
+    const params = typeof x.params === 'string' ? JSON.parse(x.params) : x.params;
+    return {params, fitted: !!x.fitted, fittedAt: num(x.fitted_at), reviewCount: Number(x.review_count), baselineLoss: x.baseline_loss == null ? null : Number(x.baseline_loss), fittedLoss: x.fitted_loss == null ? null : Number(x.fitted_loss)};
+  },
+  // Atomic fit slot: only one caller can claim a learner's fit for the interval. The row is created if needed, and
+  // its fitted_at is moved only when the previous attempt is older than minIntervalMs. Returns true when claimed.
+  async claimFsrsFit(q, userId, now, minIntervalMs) {
+    const r = await q.query(`INSERT INTO fsrs_params (user_id, params, fitted, fitted_at, review_count) VALUES ($1, '[]'::jsonb, false, $2, 0)
+      ON CONFLICT (user_id) DO UPDATE SET fitted_at = EXCLUDED.fitted_at
+      WHERE fsrs_params.fitted_at < $2 - $3 RETURNING user_id`, [userId, now, minIntervalMs]);
+    return r.rowCount > 0;
+  },
+  async saveFsrsParams(q, p) {
+    await q.query(`INSERT INTO fsrs_params (user_id, params, fitted, fitted_at, review_count, baseline_loss, fitted_loss) VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7)
+      ON CONFLICT (user_id) DO UPDATE SET params = EXCLUDED.params, fitted = EXCLUDED.fitted, fitted_at = EXCLUDED.fitted_at, review_count = EXCLUDED.review_count, baseline_loss = EXCLUDED.baseline_loss, fitted_loss = EXCLUDED.fitted_loss`,
+      [p.userId, J(p.params), !!p.fitted, p.fittedAt, p.reviewCount, p.baselineLoss ?? null, p.fittedLoss ?? null]);
   },
   // FEA-5: the newest completed placement v2 attempt (kind placement, result version 2) after `since` (ISO time).
   async lastPlacementV2Since(q, userId, since) { const r = (await q.query("SELECT created_at FROM assessments WHERE user_id = $1 AND kind = 'placement' AND result->>'version' = '2' AND created_at > $2 ORDER BY created_at DESC LIMIT 1", [userId, since])).rows[0]; return r ? iso(r.created_at) : null; },
@@ -767,3 +802,7 @@ export const wallet = {
     return out;
   },
 };
+
+// C14: friends and duels live in their own module, re-exported here so callers keep one repo import.
+export {social} from './social.js';
+export {teacher} from './teacher.js';

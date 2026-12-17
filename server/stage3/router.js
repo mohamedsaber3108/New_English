@@ -15,6 +15,7 @@ import {scorePronunciation} from './pronounce.js';
 import {startSituation, roleplayTurn, summarise} from './roleplay.js';
 import {challengeFor} from './challenges.js';
 import {learnerDay} from '../learning.js';
+import {checkGrammar} from '../grammar.js';
 
 const off = (res, what) => res.status(503).json({error: `${what} is switched off by the team for now.`, paused: true});
 
@@ -23,7 +24,7 @@ export function cleanState(s, situation) {
   if (!s || typeof s !== 'object' || JSON.stringify(s).length > 24000) return null;
   if (s.situationId !== situation.id || typeof s.node !== 'string' || !Object.hasOwn(situation.nodes, s.node)) return null;
   const arr = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
-  return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)),
+  return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)), struggles: Math.max(0, Math.min(99, Number(s.struggles) || 0)),
     goals: arr(s.goals, 20).filter(g => situation.goals.some(x => x.id === g)), xp: Math.max(0, Math.min(2000, Number(s.xp) || 0)),
     vocabularyUsed: arr(s.vocabularyUsed, 30).filter(v => (situation.vocabulary || []).includes(v)), polite: Math.max(0, Math.min(99, Number(s.polite) || 0)),
     questions: Math.max(0, Math.min(99, Number(s.questions) || 0)), status: ['ongoing', 'success', 'failed'].includes(s.status) ? s.status : 'ongoing',
@@ -34,10 +35,16 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   const router = express.Router();
   const getDb = () => customer.db();
   const fail = (res, e) => { if (!e.status) log('error', 'platform route failed', {error: String(e?.message || e).slice(0, 300)}); res.status(e.status || 503).json({error: e.status ? e.message : 'This service is not available right now. Please try again.'}); };
+  // Scene funnel counts (anonymous) are written after the answer, and a failure never affects the learner.
+  const countAsync = (id, node) => { getDb().then(q => stage3.countStep(q, id, node)).catch(e => log('warn', 'scene count failed', {error: String(e?.message || e).slice(0, 120)})); };
   const optionalUser = async req => { try { return (await customer.sessionFromRequest(req))?.user || null; } catch { return null; } };
 
-  router.get('/platform/config', async (_req, res) => {
-    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb)); } catch (e) { fail(res, e); }
+  // C19: the signed-in learner's id, but only while an A/B test is running (no extra session lookup otherwise).
+  // If the test list cannot be read, learners get the plain settings instead of an error.
+  const expUser = async req => { try { return (await stage3.experiments.running(getDb)).length ? ((await optionalUser(req))?.id || null) : null; } catch { return null; } };
+
+  router.get('/platform/config', async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.platformConfig(getDb, await expUser(req))); } catch (e) { fail(res, e); }
   });
 
   router.get('/platform/challenge', async (req, res) => {
@@ -78,7 +85,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
   router.post('/platform/pronunciation/score', async (req, res) => {
     try {
-      const v = (await stage3.controlCached(getDb)).engines.voice;
+      const v = (await stage3.controlFor(getDb, await expUser(req))).engines.voice;
       if (!v.enabled) return off(res, 'The Voice Studio');
       const b = req.body || {};
       res.json(scorePronunciation({target: String(b.target || '').slice(0, 400), transcript: String(b.transcript || '').slice(0, 600), durationMs: Math.min(120000, Math.max(0, Number(b.durationMs) || 0)), confidence: typeof b.confidence === 'number' ? b.confidence : null, config: {passScore: v.passScore, l1Tips: v.arabicSpeakerTips !== false}}));
@@ -86,14 +93,14 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
 
   const loadSituation = async (req, res) => {
-    const ctl = await stage3.controlCached(getDb);
+    const ctl = await stage3.controlFor(getDb, await expUser(req));
     if (!ctl.engines.situations.enabled) { off(res, 'Situations'); return null; }
     const s = await stage3.situationById(await getDb(), ctl, String(req.params.id || '').slice(0, 40));
     if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
     return {s, cfg: ctl.engines.situations};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {
-    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
+    try { const x = await loadSituation(req, res); if (!x) return; const state = startSituation(x.s); countAsync(x.s.id, '_start:'); res.json({state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
   });
   router.post('/platform/situations/:id/turn', async (req, res) => {
     try {
@@ -103,6 +110,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
       const reply = String(req.body?.reply || '').slice(0, 500);
       if (!reply.trim()) return res.status(400).json({error: 'Type or say a reply first.'});
       const out = roleplayTurn(x.s, state, reply, x.cfg);
+      // Counted only when this turn moves an ongoing scene on: a finished state sent again (the browser holds the state) counts nothing.
+      if (state.status === 'ongoing') { if (out.status !== 'ongoing') countAsync(x.s.id, '_end:' + out.status); else if (out.node && out.node !== state.node) countAsync(x.s.id, out.node); }
       if (!x.cfg.showSuggestions) out.suggestions = [];
       res.json({...out, summary: out.status !== 'ongoing' ? summarise(x.s, out) : null});
     } catch (e) { fail(res, e); }
@@ -112,11 +121,23 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   router.get('/platform/leaderboard', customer.requireUser, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json(await stage3.leaderboard(await getDb(), await stage3.controlCached(getDb), req.customer.id));
+      res.json(await stage3.leaderboard(await getDb(), await stage3.controlFor(getDb, req.customer.id), req.customer.id));
     } catch (e) { fail(res, e); }
   });
   router.get('/platform/me', customer.requireUser, async (req, res) => {
-    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlCached(getDb))); } catch (e) { fail(res, e); }
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.learnerStats(await getDb(), req.customer.id, await stage3.controlFor(getDb, req.customer.id))); } catch (e) { fail(res, e); }
+  });
+  // Upgrade 12: the learner's own weak sounds over the last 8 weeks (from their Voice Studio attempts).
+  router.get('/platform/me/sounds', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await stage3.weakSounds(await getDb(), req.customer.id)); } catch (e) { fail(res, e); }
+  });
+  router.post('/platform/me/sounds', customer.requireUser, async (req, res) => {
+    try { res.json({recorded: await stage3.recordSounds(await getDb(), req.customer.id, req.body?.sounds)}); } catch (e) { fail(res, e); }
+  });
+  // Feature 7: grammar and style checks from a self-hosted LanguageTool server (off unless LANGUAGETOOL_URL is set).
+  // Signed-in learners only, with its own rate limit (server/index.js) and an in-flight cap (server/grammar.js).
+  router.post('/platform/grammar', customer.requireUser, async (req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await checkGrammar(req.body?.text)); } catch (e) { fail(res, e); }
   });
   router.get('/platform/messages', customer.requireUser, async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json({messages: await stage3.messages(await getDb(), req.customer.id)}); } catch (e) { fail(res, e); }

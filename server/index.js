@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
+import {createRoomGuard} from './wsGuard.js';
 import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
@@ -44,7 +45,9 @@ app.disable('x-powered-by');app.use(requestMiddleware());app.post('/api/events',
 // Mastercard Gateway (MPGS): only when it is switched on, the bank's gateway host is added for its checkout.js (script),
 // its API calls (connect), its payment page form and 3-D Secure frames. Nothing else is opened.
 const gw=MPGS_HOST?' '+MPGS_HOST:'';
-res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'"+gw,"style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' ws: wss:"+gw,"worker-src 'self'","manifest-src 'self'","frame-src 'self'"+gw,"frame-ancestors 'none'","base-uri 'self'","form-action 'self'"+gw,"object-src 'none'"].join('; '));
+// Web sockets only to this site (not to any host): the Host the browser used, if it looks like a host name.
+const wsSelf=req=>{const h=String(req.headers.host||'');return /^[a-z0-9.\-]{1,253}(:\d{1,5})?$/i.test(h)?`ws://${h} wss://${h}`:'ws: wss:'};
+res.setHeader('Content-Security-Policy',["default-src 'self'","script-src 'self'"+gw,"style-src 'self' 'unsafe-inline'","font-src 'self' data:","img-src 'self' data: blob:","media-src 'self' blob:","connect-src 'self' "+wsSelf(req)+gw,"worker-src 'self'","manifest-src 'self'","frame-src 'self'"+gw,"frame-ancestors 'none'","base-uri 'self'","form-action 'self'"+gw,"object-src 'none'"].join('; '));
 res.setHeader('X-Frame-Options','DENY');next()});
 // Shared rate limiting (Redis when REDIS_URL is set, otherwise per-process memory). 120 req/min/IP on the API.
 const limiter=createRateLimiter();
@@ -59,10 +62,14 @@ app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method)
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
-const stage3=createStage3(customer.repo);
+const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
 const practiceLimit=limiter.middleware({name:'practice',limit:Number(process.env.PRACTICE_RATE_LIMIT_PER_MIN||40),windowMs:60000});
-app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn'],practiceLimit);
+app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/start','/api/platform/situations/:id/turn','/api/platform/me/sounds'],practiceLimit);
+// Feature 7: grammar checks call a LanguageTool server, so they get their own, tighter bucket (scene turns are not starved).
+app.post('/api/platform/grammar',limiter.middleware({name:'grammar',limit:Number(process.env.GRAMMAR_RATE_LIMIT_PER_MIN||10),windowMs:60000}));
+// Feature 5: each AI scene draft spends AI tokens, so drafts are capped per hour as well.
+app.post('/api/admin/control/situations/draft',limiter.middleware({name:'scene_draft',limit:Number(process.env.SCENE_DRAFT_LIMIT_PER_HOUR||10),windowMs:3600000}));
 app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.
@@ -259,7 +266,11 @@ const wss=new WebSocketServer({server,path:'/api/rooms',maxPayload:4096});
 const safeName=v=>String(v||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24)||'Learner';
 const ROOM_MSG_LIMIT=20,ROOM_MSG_WINDOW=10000;
 const memberList=async code=>(await hub.members(code)).map(m=>m.name);
+// Rooms: a browser must come from this site (Origin check; a page on another site cannot open a socket with the learner's
+// cookie), and one address may hold at most ROOM_SOCKETS_PER_IP sockets (the nginx proxy appends the real address last).
+const roomGuard=createRoomGuard({max:Number(process.env.ROOM_SOCKETS_PER_IP||100)});
 wss.on('connection',async(ws,req)=>{
+  if(!roomGuard.admit(ws,req))return;
   if(customer.enforcementEnabled()&&!await customer.hasAccess(req)){ws.close(1008,'Subscription required');return}
   const u=new URL(req.url,'http://localhost');
   const code=(u.searchParams.get('code')||'').replace(/[^A-Z0-9]/gi,'').slice(0,8).toUpperCase();
@@ -291,7 +302,7 @@ wss.on('close',()=>clearInterval(roomPing));
 // Open the database (migrations + one-time legacy import) before accepting traffic, so a broken database fails the
 // start instead of the first request. The listener then serves; readiness reflects storage health.
 let shuttingDown=false;
-customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();stage3.controlCached(customer.db).catch(()=>{});if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
+customer.db().then(()=>server.listen(port,'0.0.0.0',()=>{log('info','listening',{port,storage:customer.storageBackend()});customer.startMpgsSweep();stage3.controlCached(customer.db).catch(()=>{});setInterval(()=>{customer.db().then(d=>stage3.applyDue(d)).catch(()=>{})},60000).unref();if(process.env.STAGE3_AUTOMATION==='on')stopAutomation=stage3.startScheduler(customer.db,{log})}))
   .catch(e=>{log('error','database unavailable at startup',{error:e.message});process.exit(1)});
 // Graceful shutdown (systemd SIGTERM, Ctrl+C, or an IPC 'shutdown' message from a supervising process/test):
 // stop accepting connections, let in-flight requests finish (max 5 s), close sockets, rooms, limiter and the database.

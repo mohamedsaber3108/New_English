@@ -8,6 +8,21 @@
 //          every other route): it is never "unlimited". shortcut: the fallback is per instance, so N instances
 //          allow up to N times the limit until Redis returns; make it stricter only if that matters.
 import {createClient} from 'redis';
+import {isIPv6} from 'node:net';
+
+// The key a client address is counted under. An IPv4 address is its own bucket; an IPv4-mapped IPv6 address counts as
+// that IPv4 address; any other IPv6 address counts as its /64 (the first four groups), because one customer normally
+// holds a whole /64 and could otherwise get a fresh key for every request.
+export function ipBucket(ip) {
+  let s = String(ip || 'local').trim().split('%')[0].toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (mapped) return mapped[1];
+  if (!isIPv6(s) || s.includes('.')) return s.slice(0, 64);
+  const [head, tail = ''] = s.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const groups = s.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  if (groups.length !== 8) return s.slice(0, 64);
+  return groups.slice(0, 4).map(g => g.padStart(4, '0')).join(':') + '::/64';
+}
 
 // RATE_LIMIT_PREFIX namespaces keys (e.g. per environment: staging vs production sharing one Redis, or isolated test runs).
 export function createRateLimiter({redisUrl = process.env.REDIS_URL, prefix = (process.env.RATE_LIMIT_PREFIX || 'usam') + ':rl:'} = {}) {

@@ -17,6 +17,8 @@ import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 import {ControlScreen, ControlIcon} from './AdminControl.jsx';
+import {AsLearnerView} from './AdminAsLearner.jsx';
+import './adminUsers.css';
 
 class ApiError extends Error { constructor(message, status, data = {}) { super(message); this.status = status; this.data = data; } }
 async function rawApi(path, {method = 'GET', body} = {}) {
@@ -280,9 +282,14 @@ function Overview({onAuthLost}) {
 function UsersScreen({perms, onAuthLost}) {
   const [status, setStatus] = useState(''), [subscription, setSubscription] = useState(''), [verified, setVerified] = useState('');
   const list = useList('users', {status, subscription, verified}, onAuthLost);
-  const [sel, setSel] = useState(null), [detail, setDetail] = useState(null);
+  const [sel, setSel] = useState(null), [detail, setDetail] = useState(null), [picked, setPicked] = useState([]), [timeline, setTimeline] = useState(null); const [asLearner, setAsLearner] = useState(null);
   const act = useAction(onAuthLost);
-  const loadDetail = async id => { setDetail(null); try { setDetail(await adminApi('users/' + id)); } catch (e) { if (e.status === 401) onAuthLost(); else act.setMsg({kind: 'error', text: e.message}); } };
+  const selRef = useRef(null); useEffect(() => { selRef.current = sel; }, [sel]);
+  useEffect(() => { setPicked([]); }, [status, subscription, verified]);
+  const togglePick = id => setPicked(p => { if (p.includes(id)) return p.filter(x => x !== id); if (p.length >= 100) { act.setMsg({kind: 'error', text: 'At most 100 learners at a time.'}); return p; } return [...p, id]; });
+  const afterBulk = r => { if (r) { setPicked([]); list.reload(); if (sel) loadDetail(sel); } return !!r; };
+  const loadTimeline = async id => { setTimeline('loading'); try { const t = await adminApi('users/' + id + '/timeline'); setTimeline(cur => (cur === 'loading' && selRef.current === id ? t : cur)); } catch (e) { if (e.status === 401) onAuthLost(); else setTimeline({error: e.message}); } };
+  const loadDetail = async id => { setDetail(null); setTimeline(null); try { setDetail(await adminApi('users/' + id)); } catch (e) { if (e.status === 401) onAuthLost(); else act.setMsg({kind: 'error', text: e.message}); } };
   const open = u => { setSel(u.id); act.setMsg({kind: '', text: ''}); loadDetail(u.id); };
   const after = async r => { if (r) { await loadDetail(sel); list.reload(); } return !!r; };
   const u = detail?.user;
@@ -294,7 +301,15 @@ function UsersScreen({perms, onAuthLost}) {
         <Select label="Email" value={verified} onChange={setVerified} options={{true: 'Verified', false: 'Not verified'}}/>
       </Toolbar>
       <ListState list={list}/>
+      {!sel && <Notice kind={act.msg.kind}>{act.msg.text}</Notice>}
+      {picked.length > 0 && <div className="x-card ad-bulk" role="region" aria-label="Bulk actions"><b aria-live="polite">{picked.length} selected</b> <button type="button" className="ad-btn ghost" onClick={() => setPicked([])}>Clear</button>
+        <div className="ad-actions">
+          {perms.includes('users.write') && <><ReasonAction label={`Suspend ${picked.length}`} tone="danger" confirmText="These learners will be blocked from signing in and their sessions will end. Continue?" busy={act.busy} onSubmit={b => act.run(() => adminApi('users/bulk/status', {method: 'POST', body: {ids: picked, status: 'suspended', reason: b.reason}}), r => `Suspended ${r.changed} (${r.unchanged} already suspended).`).then(afterBulk)}/>
+            <ReasonAction label={`Reactivate ${picked.length}`} busy={act.busy} onSubmit={b => act.run(() => adminApi('users/bulk/status', {method: 'POST', body: {ids: picked, status: 'active', reason: b.reason}}), r => `Reactivated ${r.changed} (${r.unchanged} already active).`).then(afterBulk)}/></>}
+          {perms.includes('engines.write') && <ReasonAction label={`Message ${picked.length}`} busy={act.busy} fields={[{name: 'title', label: 'Title', default: '', required: true}, {name: 'body', label: 'Message', default: '', required: true}]} onSubmit={b => act.run(() => adminApi('users/bulk/message', {method: 'POST', body: {ids: picked, title: b.title, body: b.body, reason: b.reason}}), r => `Sent to ${r.sent} (${r.skipped} skipped: not active).`).then(afterBulk)}/>}
+        </div></div>}
       {list.data && <><Table rowKey={r => r.id} selected={sel} onRow={open} rows={list.data.items} columns={[
+        {key: 'pick', label: 'Select', render: r => <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.includes(r.id)} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onChange={() => togglePick(r.id)}/>},
         {key: 'name', label: 'Name'}, {key: 'email', label: 'Email', ltr: true},
         {key: 'status', label: 'Status', render: r => r.status === 'suspended' ? <Badge tone="bad">Suspended</Badge> : <Badge tone="good">Active</Badge>},
         {key: 'subscription', label: 'Subscription', render: r => r.subscription?.active ? <Badge tone="good">{r.subscription.plan === 'plus' ? 'Plus' : 'Essential'} until {fmtDay(r.subscription.expiresAt)}</Badge> : <Badge>None</Badge>},
@@ -307,6 +322,8 @@ function UsersScreen({perms, onAuthLost}) {
         <div className="ad-kv"><span>Status</span>{u.status === 'suspended' ? <Badge tone="bad">Suspended</Badge> : <Badge tone="good">Active</Badge>}<span>Email</span>{u.emailVerified ? <Badge tone="good">Verified</Badge> : <Badge tone="warn">Not verified</Badge>}<span>Subscription</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'Plus' : 'Essential'} · {u.subscription.active ? 'Active' : 'Expired'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? 'Manual grant' : 'Payment'}</>}</Badge> : <Badge>None</Badge>}<span>Open sessions</span><b>{detail.activeSessions}</b><span>Level</span><b>{detail.learning.level || '—'}</b><span>Learning points</span><b><bdi>{detail.learning.xp} XP</bdi></b><span>Learning sessions</span><b>{detail.learning.sessions}</b><span>Last activity</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>Words to review</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0} due now)</b></div>
         <h3>Recent activity</h3>{detail.recentActivity?.length ? detail.recentActivity.map((a, i) => <div className="ad-line" key={i}><span>{a.title}</span><span>{fmtDate(a.date)}</span><Badge tone={a.xp > 0 ? 'good' : 'neutral'}><bdi>+{a.xp} XP</bdi></Badge></div>) : <p>No activity recorded yet.</p>}
         {detail.orders && <><h3>Orders</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'Plus' : 'Essential'} · {o.term === 'yearly' ? 'Yearly' : 'Monthly'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>No orders.</p>}</>}
+        <h3>View as the learner</h3>{asLearner === u.id ? <AsLearnerView id={u.id} onClose={() => setAsLearner(null)} onAuthLost={onAuthLost}/> : <><p>See what this learner sees, read only. Opening it is recorded in the audit log.</p><button type="button" className="ad-btn ghost" onClick={() => setAsLearner(u.id)}>View as this learner</button></>}
+        <h3>Timeline</h3>{!timeline ? <button type="button" className="ad-btn ghost" onClick={() => loadTimeline(u.id)}>Show the full timeline</button> : timeline === 'loading' ? <p>Loading…</p> : timeline.error ? <Notice kind="error">{timeline.error}</Notice> : <><ol className="ad-timeline" tabIndex={0} role="region" aria-label="Timeline, newest first">{timeline.items.map((x, i) => <li key={i}><span>{fmtDate(x.at)}</span><Badge tone={x.type === 'order' ? 'warn' : x.type === 'reward' ? 'good' : 'neutral'}>{x.type}</Badge><span>{x.title}</span><small>{x.detail}</small></li>)}</ol>{timeline.ordersHidden && <p><small>Orders are hidden: they need the orders.read permission.</small></p>}</>}
         <h3>Support tickets</h3>{detail.tickets.length ? detail.tickets.map(t => <div className="ad-line" key={t.reference}><span lang="en" dir="ltr">{t.reference}</span><span>{t.subject}</span><Badge>{TICKET_STATUS[t.status] || t.status}</Badge></div>) : <p>No tickets.</p>}
         <Notice kind={act.msg.kind}>{act.msg.text}</Notice>
         {(perms.includes('users.write') || perms.includes('orders.write')) && <div className="ad-actions">
@@ -727,9 +744,11 @@ function MfaPanel({session, onAuthLost, onChanged}) {
 // ---------------------------------------------------------------- step-up dialog
 // Asks for the password again (and a written reason when the action did not carry one). Paste is allowed, focus
 // stays inside the dialog, Esc cancels, and the previously focused control gets focus back.
-function StepUpDialog({request, onDone}) {
+function StepUpDialog({request, onDone, mfa = false}) {
   const {needPassword, needReason, hint} = request;
-  const [password, setPassword] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [forceCode, setForceCode] = useState(false); // the server said a code is needed although the page did not know
+  const needCode = needPassword && (mfa || forceCode);
+  const [password, setPassword] = useState(''), [code, setCode] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const box = useRef(null), first = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -746,23 +765,27 @@ function StepUpDialog({request, onDone}) {
     if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
     else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
   };
-  const valid = (!needPassword || password) && (!needReason || reason.trim().length >= 5);
+  const valid = (!needPassword || password) && (!needCode || /^\s*\d{6}\s*$/.test(code) || /^[A-Za-z0-9-]{8,}$/.test(code.trim())) && (!needReason || reason.trim().length >= 5);
   const submit = async e => {
     e.preventDefault(); if (!valid) return;
     setBusy(true); setError('');
     try {
-      if (needPassword) await rawApi('auth/step-up', {method: 'POST', body: {password}});
+      // 6 digits are an authenticator code; anything longer is taken as a recovery code
+      if (needPassword) await rawApi('auth/step-up', {method: 'POST', body: needCode ? {password, ...(/^\s*\d{6}\s*$/.test(code) ? {code: code.trim()} : {recoveryCode: code.trim()})} : {password}});
       onDone({reason: needReason ? reason.trim() : ''});
     } catch (err) {
       if (err.status === 401) onDone(null, err);
-      else { setError(err.status === 403 ? 'Wrong password.' : err.message); setPassword(''); setBusy(false); first.current?.focus(); }
+      else if (err.data?.needCode) { setForceCode(true); setError(err.message); setBusy(false); } // keep the password, show the code box
+      else { setError(err.status === 403 ? (needCode ? 'Wrong password or code.' : 'Wrong password.') : err.message); setPassword(''); setCode(''); setBusy(false); first.current?.focus(); }
     }
   };
   return <div className="ad-modal-back" onKeyDown={onKey}>
     <form ref={box} className="x-card ad-modal" role="dialog" aria-modal="true" aria-labelledby="ad-su-title" aria-describedby="ad-su-help" onSubmit={submit}>
       <h2 id="ad-su-title"><ShieldCheck size={20} aria-hidden="true"/> Confirm a sensitive action</h2>
-      <p id="ad-su-help">{needPassword ? 'Enter your password again to continue. The confirmation stays valid for 5 minutes.' : 'Write the reason for this action. It is recorded in the audit log.'}</p>
+      <p id="ad-su-help">{needPassword ? (needCode ? 'Enter your password and the code from your authenticator app to continue. The confirmation stays valid for 5 minutes.' : 'Enter your password again to continue. The confirmation stays valid for 5 minutes.') : 'Write the reason for this action. It is recorded in the audit log.'}</p>
       {needPassword && <label>Password<input ref={first} type="password" lang="en" dir="ltr" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required/></label>}
+      {needCode && <label>Authenticator code<input type="text" lang="en" dir="ltr" autoComplete="one-time-code" maxLength={64} value={code} onChange={e => setCode(e.target.value)} required aria-describedby="ad-su-code-help"/></label>}
+      {needCode && <p id="ad-su-code-help" className="ad-hint">Six digits from your authenticator app. A recovery code also works. If you signed in less than a minute ago, wait for the next code.</p>}
       {needReason && <label><span>Reason (at least 5 characters, recorded in the audit log)</span><textarea ref={needPassword ? undefined : first} rows={3} minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} required aria-describedby={hint ? 'ad-su-hint' : undefined}/></label>}
       {needReason && hint && <p id="ad-su-hint" className="ad-hint">{hint}</p>}
       <Notice kind="error">{error}</Notice>
@@ -830,7 +853,7 @@ export default function AdminConsole() {
     return () => clearInterval(t);
   }, [hasSession, idleMs, onAuthLost]);
   const extend = async () => { try { await adminApi('auth/me'); setIdleWarn(false); } catch { onAuthLost(); } };
-  const overlay = suReq && <StepUpDialog request={suReq.req} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
+  const overlay = suReq && <StepUpDialog request={suReq.req} mfa={!!session?.admin?.mfaEnabled} onDone={(r, err) => { const q = suReq; setSuReq(null); if (err) q.reject(err); else q.resolve(r); }}/>;
   const idleBanner = idleWarn && <div className="ad-notice info ad-idle" role="alert"><span>Your session will end soon because of inactivity (less than two minutes).</span> <button type="button" className="ad-btn primary" onClick={extend}>Stay signed in</button></div>;
   if (session === undefined) return <section className="x-page"><div className="x-card">Checking your session…</div></section>;
   if (!session) return <SignIn expired={expired} onSignedIn={d => { setExpired(false); setSession(d); const first = TABS.find(t => allowed(t, d.permissions) && (!Array.isArray(d.modules) || d.modules.includes(t.id))); setTab(first?.id || 'overview'); adminApi('auth/me').then(setSession).catch(() => {}); }}/>;

@@ -50,12 +50,16 @@ export const platform = {
     if (STATIC) { const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification)}; }
     try { return await call('me'); } catch (e) { if (e.status !== 401) throw e; const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification), local: true}; }
   },
+  async recordSounds(sounds) { if (STATIC || !sounds?.length) return null; try { return await call('me/sounds', {sounds}); } catch { return null; } },
+  async mySounds() { if (STATIC) return null; try { return await call('me/sounds'); } catch (e) { if (e.status === 401) return null; throw e; } },
   async leaderboard(profile) {
-    if (STATIC) { const me = {id: 'me', name: (profile?.name || 'You').split(' ')[0], weekXp: profile?.xp || 0, me: true}; const demo = ['Nour', 'Karim', 'Salma', 'Youssef', 'Hana', 'Omar', 'Laila', 'Ziad', 'Farah', 'Adam'].map((n, i) => ({id: 'd' + i, name: n + ' ' + 'ABCDEFGHIJ'[i] + '.', weekXp: 40 + ((i * 37) % 260)})); return {enabled: true, demo: true, rows: leagueTable([...demo, me])}; }
+    if (STATIC) { const me = {id: 'me', name: (profile?.name || 'You').split(' ')[0], weekXp: profile?.xp || 0, me: true}; const demo = ['Nour', 'Karim', 'Salma', 'Youssef', 'Hana', 'Omar', 'Laila', 'Ziad', 'Farah', 'Adam'].map((n, i) => ({id: 'd' + i, name: n + ' ' + 'ABCDEFGHIJ'[i] + '.', weekXp: 40 + ((i * 37) % 260)})); return {enabled: true, demo: true, tier: 0, tierName: 'Bronze', rows: leagueTable([...demo, me], {}, 0)}; }
     return call('leaderboard');
   },
   // The server checks today's recorded activity first; that record is sent at the same moment, so a 409 is retried once.
   async completeChallenge(score) { if (STATIC) return {ok: true, local: true}; for (let i = 0; ; i++) { try { return await call('challenge/complete', {score}); } catch (e) { if (e.status === 401) return {ok: true, local: true}; if (e.status === 409 && i === 0) { await new Promise(r => setTimeout(r, 2000)); continue; } throw e; } } },
+  // Feature 7: grammar checks for signed-in learners (the server sends the text to its own LanguageTool).
+  async grammar(text) { return call('grammar', {text}); },
   async messages() { if (STATIC) return {messages: []}; try { return await call('messages'); } catch { return {messages: []}; } },
   async read(id) { if (!STATIC) return call(`messages/${encodeURIComponent(id)}/read`, {}); },
 };
