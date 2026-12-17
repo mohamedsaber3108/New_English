@@ -101,9 +101,9 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
     <div className="scene-head s3-rise">
       <button className="s3-btn ghost" onClick={back}><Icons.ArrowLeft size={16}/> All situations</button>
       <div><span className="s3-eyebrow">{s.category || 'Situation'} · {s.level}</span><h2>{s.title}</h2><p className="s3-muted"><Icons.MapPin size={14}/> {s.place}</p></div>
-      <button className="s3-btn ghost" onClick={() => { setMuted(!muted); globalThis.speechSynthesis?.cancel(); }} aria-label="Voice" aria-pressed={!muted}>{muted ? <Icons.VolumeX size={16}/> : <Icons.Volume2 size={16}/>} {muted ? 'Voice off' : 'Voice on'}</button>
+      <button className="s3-btn ghost" onClick={() => { setMuted(!muted); globalThis.speechSynthesis?.cancel(); }} aria-label="Voice" aria-pressed={!muted}>{muted ? <Icons.VolumeX size={16}/> : <Icons.Volume2 size={16}/>} Voice</button>
       <div className="s3-row scene-caption-tools" role="group" aria-label="Captions">
-        <button className="s3-btn ghost" aria-label="Captions" aria-pressed={caps.on} onClick={() => setCapsSaved({...caps, on: !caps.on})}>Captions: {caps.on ? 'on' : 'off'}</button>
+        <button className="s3-btn ghost" aria-label="Captions" aria-pressed={caps.on} onClick={() => setCapsSaved({...caps, on: !caps.on})}>Captions <span aria-hidden="true">{caps.on ? '✓' : '○'}</span></button>
         <button className="s3-btn ghost" aria-pressed={caps.large} disabled={!caps.on} onClick={() => setCapsSaved({...caps, large: !caps.large})}>Large text</button>
       </div>
     </div>
