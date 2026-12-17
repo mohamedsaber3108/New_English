@@ -104,7 +104,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 |---|---|---|
 | D1 | Schedule a settings change | ✅ pack 6 (applied as a new version at its time, audited, can be cancelled) |
 | D2 | Broadcast reach preview | ✅ PR 112 |
-| D3 | Audience builder | 🟡 automation rules with OR groups (pack 6) build segments by activity, XP, streak, signup, plan and email; broadcasts keep 3 fixed audiences |
+| D3 | Audience builder | ✅ pack 19: Broadcast has a custom audience of up to 6 rules (days since last practice, total XP, days since sign-up, plan) joined by all-of or any-of; live count and plain-words description before sending; checked on the server, values are query parameters; audit log records the audience in words; the 3 fixed audiences stay; no migration |
 | D4 | Rules with OR groups | ✅ pack 6 (groups A-D; old rules unchanged) |
 | D5 | Weekly cap on automatic messages | ✅ PR 112 |
 | D6 | Channels (push, email) | ⛔ needs push keys and an email service |
@@ -135,7 +135,7 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 ## Count
 
-Rows: 85. Done ✅ 61, partial 🟡 17, blocked ⛔ 7, not started ❌ 0.
+Rows: 85. Done ✅ 62, partial 🟡 16, blocked ⛔ 7, not started ❌ 0.
 Weighted (✅ 1, 🟡 0.5): 82% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)

@@ -18,6 +18,7 @@ import {chat as aiChat, aiConfigured} from '../ai.js';
 import {cleanBrief, draftMessages, parseDraft, freeId} from './aidraft.js';
 import {TESTABLE} from './experiments.js';
 import {ACHIEVEMENT_CATALOG} from './gamify.js';
+import {cleanAudience, describeAudience} from './audience.js';
 import {createHash} from 'node:crypto';
 
 export const CONTROL_ROUTES = {
@@ -124,7 +125,9 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   // Before sending: how many learners the audience reaches now. First names only for admins who may see learners.
   router.get('/admin/control/broadcast/preview', requireAdmin('engines.write'), async (req, res) => {
     try {
-      const audience = String(req.query.audience || 'all');
+      // A custom audience (D3) arrives as JSON in ?custom=; the fixed ones as ?audience=all|active|subscribers.
+      let audience = String(req.query.audience || 'all');
+      if (req.query.custom !== undefined) { try { audience = JSON.parse(String(req.query.custom).slice(0, 2000)); } catch { throw Object.assign(Error('custom: not valid JSON.'), {status: 400}); } }
       res.setHeader('Cache-Control', 'no-store');
       res.json(await stage3.broadcastPreview(await db(), {audience, withSample: !req.admin?.legacy && can(req.admin?.role, 'users.read')}));
     } catch (e) { fail(res, e); }
@@ -132,7 +135,7 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   router.post('/admin/control/broadcast', requireAdmin('engines.write'), stepUp, async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db(), b = req.body || {};
-      await d.tx(q => audit(q, {event: 'learner_broadcast_started', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', title: String(b.title || '').slice(0, 100)}}));
+      await d.tx(q => audit(q, {event: 'learner_broadcast_started', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', audienceText: describeAudience(cleanAudience(b.audience)), title: String(b.title || '').slice(0, 100)}}));
       const r = await stage3.broadcast(d, {title: b.title, body: b.body, tone: b.tone || 'info', audience: b.audience || 'all'});
       await d.tx(q => audit(q, {event: 'learner_broadcast_sent', actor: actorOf(req), target: target('learner_messages'), meta: {reason, audience: b.audience || 'all', sent: r.sent, title: String(b.title || '').slice(0, 100)}}));
       res.json(r);

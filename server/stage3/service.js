@@ -8,6 +8,7 @@ import {validateSituation, situationCard} from './roleplay.js';
 import {challengeFor} from './challenges.js';
 import {grammarConfigured} from '../grammar.js';
 import {createExperiments} from './experiments.js';
+import {cleanAudience, compileAudience} from './audience.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, settleLeague, LEAGUES, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
@@ -417,36 +418,38 @@ export function createStage3(repo) {
     return total;
   }
   async function markRead(q, userId, id) { await q.query('UPDATE learner_messages SET read_at = now() WHERE user_id = $1 AND id = $2 AND read_at IS NULL', [userId, id]); }
-  // The broadcast audience as SQL (constant text) plus its one parameter ($5 in broadcast, $1 in the preview).
+  // The broadcast audience as SQL (constant text) plus its parameters, numbered from $n. A fixed audience has one
+  // parameter; a custom audience (server/stage3/audience.js, D3) has one per value.
   function audienceSql(audience, n = 5) {
-    const where = audience === 'subscribers' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = users.id AND e.expires_at > ${'$' + n})`
-      : audience === 'active' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM learning_activities a WHERE a.user_id = users.id AND a.created_at > ${'$' + n}::timestamptz)` : `WHERE status = 'active' AND ${'$' + n}::text IS NOT NULL`;
-    if (!['all', 'active', 'subscribers'].includes(audience)) throw bad(400, 'audience: all, active or subscribers.');
-    const param = audience === 'subscribers' ? Date.now() : audience === 'active' ? new Date(Date.now() - 14 * 86400000).toISOString() : 'x';
-    return {where, param};
+    const a = cleanAudience(audience);
+    if (typeof a !== 'string') return {...compileAudience(a, n), audience: a};
+    const where = a === 'subscribers' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = users.id AND e.expires_at > ${'$' + n})`
+      : a === 'active' ? `WHERE status = 'active' AND EXISTS (SELECT 1 FROM learning_activities a WHERE a.user_id = users.id AND a.created_at > ${'$' + n}::timestamptz)` : `WHERE status = 'active' AND ${'$' + n}::text IS NOT NULL`;
+    const param = a === 'subscribers' ? Date.now() : a === 'active' ? new Date(Date.now() - 14 * 86400000).toISOString() : 'x';
+    return {where, params: [param], audience: a};
   }
   // Upgrade 2: how many learners a broadcast would reach now, and (for admins who may see learners) a few first names.
   async function broadcastPreview(q, {audience = 'all', withSample = false} = {}) {
-    const {where, param} = audienceSql(audience, 1);
-    const n = Number((await q.query(`SELECT count(*) AS n FROM users ${where}`, [param])).rows[0].n);
-    const sample = withSample ? (await q.query(`SELECT name FROM users ${where} ORDER BY created_at DESC LIMIT 5`, [param])).rows.map(r => (String(r.name || '').trim().split(/\s+/)[0] || 'Learner').slice(0, 16)) : [];
-    return {audience, count: n, sample};
+    const {where, params, audience: clean} = audienceSql(audience, 1);
+    const n = Number((await q.query(`SELECT count(*) AS n FROM users ${where}`, params)).rows[0].n);
+    const sample = withSample ? (await q.query(`SELECT name FROM users ${where} ORDER BY created_at DESC LIMIT 5`, params)).rows.map(r => (String(r.name || '').trim().split(/\s+/)[0] || 'Learner').slice(0, 16)) : [];
+    return {audience: clean, count: n, sample};
   }
   async function broadcast(db, {title, body, tone = 'info', audience = 'all'}) {
     const t = String(title || '').trim().slice(0, 100), b = String(body || '').trim().slice(0, 600);
     if (t.length < 3 || b.length < 3) throw bad(400, 'A broadcast needs a title and a message.');
     if (!['info', 'success', 'warning'].includes(tone)) throw bad(400, 'tone: info, success or warning.');
-    const {where, param} = audienceSql(audience);
+    const {where, params, audience: clean} = audienceSql(audience), after$ = '$' + (5 + params.length);
     // Same text, tone and audience on the same UTC day = the same broadcast key. A retry, a double click or a failure
     // after some batches sends only to learners who do not have it yet (unique (user_id, period_key) and the id).
-    const key = 'broadcast:' + createHash('sha256').update(JSON.stringify([t, b, tone, audience, new Date().toISOString().slice(0, 10)])).digest('hex').slice(0, 32);
+    const key = 'broadcast:' + createHash('sha256').update(JSON.stringify([t, b, tone, clean, new Date().toISOString().slice(0, 10)])).digest('hex').slice(0, 32);
     let sent = 0, reached = 0, after = '';
     for (;;) {
       // The page is chosen first, in database order, and the cursor is its max id in the same collation.
-      const r = (await db.query(`WITH page AS (SELECT users.id FROM users ${where} AND users.id > $6 ORDER BY users.id LIMIT ${BROADCAST_BATCH}),
+      const r = (await db.query(`WITH page AS (SELECT users.id FROM users ${where} AND users.id > ${after$} ORDER BY users.id LIMIT ${BROADCAST_BATCH}),
         ins AS (INSERT INTO learner_messages (id, user_id, source, period_key, title, body, tone)
           SELECT md5($1 || page.id), page.id, 'broadcast', $1, $2, $3, $4 FROM page ON CONFLICT DO NOTHING RETURNING 1)
-        SELECT (SELECT count(*) FROM page) AS n, (SELECT max(id) FROM page) AS last, (SELECT count(*) FROM ins) AS sent`, [key, t, b, tone, param, after])).rows[0];
+        SELECT (SELECT count(*) FROM page) AS n, (SELECT max(id) FROM page) AS last, (SELECT count(*) FROM ins) AS sent`, [key, t, b, tone, ...params, after])).rows[0];
       const n = Number(r.n);
       sent += Number(r.sent); reached += n;
       if (n < BROADCAST_BATCH || !r.last) break;
