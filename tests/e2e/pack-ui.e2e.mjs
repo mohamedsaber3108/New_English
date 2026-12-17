@@ -188,6 +188,71 @@ try {
   const back = (await (await sana.ctx.request.get(o + '/api/platform/me')).json()).achievements.find(a => a.id === 'streak-3');
   ok(back.title === 'Warming up' && back.target === 3, 'resetting returns the built-in title and number');
 
+  // ---------------------------------------------------------------- scene player: captions and keyboard only
+  console.log('-- scene player');
+  const sp = sana.page;
+  await sp.goto(o + '/#situations');
+  const card = sp.getByRole('button', {name: /Coffee|café|cafe/i}).first();
+  await card.waitFor({timeout: 20000});
+  await card.click();   // the one mouse click: opening the scene
+  const replyBox = sp.getByRole('textbox', {name: 'Your reply'});
+  await replyBox.waitFor({timeout: 20000});
+  const caption = sp.getByTestId('scene-caption');
+  await caption.waitFor();
+  const inReplyBox = () => sp.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Your reply');
+  await sp.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Your reply', null, {timeout: 10000});
+  ok(true, 'when the scene opens the cursor is already in the reply box');
+  const log = sp.getByRole('log', {name: 'Conversation'});
+  const opening = (await caption.innerText()).trim();
+  ok(/\w{3,}/.test(opening) && !/appear here/.test(opening), 'the caption shows what the partner said');
+  ok(await log.getAttribute('tabindex') === '0' && /says:/.test(await log.innerText()), 'the conversation can be scrolled from the keyboard and each line says who spoke');
+  const bar = sp.getByRole('progressbar', {name: 'Goals reached'});
+  ok(await bar.getAttribute('aria-valuenow') === '0' && Number(await bar.getAttribute('aria-valuemax')) > 0, 'the goal bar is a real progress bar');
+  // an idea, reached by walking back with Shift+Tab from the reply box
+  let onIdea = false;
+  for (let i = 0; i < 8 && !onIdea; i++) { await sp.keyboard.press('Shift+Tab'); onIdea = await sp.evaluate(() => /^💡/.test(document.activeElement?.textContent || '')); }
+  ok(onIdea, 'the ideas can be reached with Shift+Tab from the reply box (they are buttons)');
+  await sp.keyboard.press('Enter');
+  ok((await replyBox.inputValue()).length > 2 && await inReplyBox(), 'Enter on an idea puts it in the reply box and the cursor goes there');
+  // a mouse click on Send removes the focus (the button turns off while the partner answers); it must come back
+  await replyBox.fill('Hello, a coffee please');
+  await sp.getByRole('button', {name: 'Send reply'}).click();
+  await sp.waitForFunction(prev => document.querySelector('[data-testid="scene-caption"]')?.textContent !== prev && document.activeElement?.getAttribute('aria-label') === 'Your reply', opening.length ? await caption.textContent() : '', {timeout: 15000});
+  ok(true, 'after the partner answers the caption has changed and the cursor is back in the reply box');
+  // a learner who moved to a key word while waiting keeps their place
+  await replyBox.fill('Thank you');
+  await sp.keyboard.press('Enter');
+  const word = sp.locator('.scene-side button.s3-chip').first();
+  await word.focus();
+  await sp.waitForFunction(() => document.querySelectorAll('.bubble.partner').length >= 3 && !document.querySelector('.s3-typing'), null, {timeout: 15000});
+  ok(await sp.evaluate(() => document.activeElement?.classList.contains('s3-chip')), 'a learner who moved to a key word while waiting is not pulled back to the reply box');
+  // Esc stops the voice from anywhere, even with the cursor on a button
+  await sp.evaluate(() => { window.__cancels = 0; if (globalThis.speechSynthesis) { const c = speechSynthesis.cancel.bind(speechSynthesis); speechSynthesis.cancel = () => { window.__cancels++; return c(); }; } });
+  await sp.keyboard.press('Escape');
+  ok(await sp.evaluate(() => !globalThis.speechSynthesis || window.__cancels >= 1) && await replyBox.count() === 1, 'Esc asks the browser to stop the voice and the scene stays open');
+  // captions: names stay the same, the pressed state changes, and the choice is kept
+  const capBtn = sp.getByRole('button', {name: 'Captions', exact: true});
+  ok(await capBtn.getAttribute('aria-pressed') === 'true', 'the Captions button is pressed while captions are on');
+  await capBtn.click();
+  ok(await caption.count() === 0 && await capBtn.getAttribute('aria-pressed') === 'false' && await sp.evaluate(() => JSON.parse(localStorage.getItem('usam.scene.captions')).on === false), 'captions can be turned off and the choice is kept on the device');
+  await capBtn.click();
+  await sp.getByRole('button', {name: 'Large text'}).click();
+  ok(await caption.evaluate(el => el.classList.contains('large')), 'captions can be made larger');
+  // play to the end: the cursor moves to the result, and "Play again" brings it back to the reply box
+  for (let i = 0; i < 16 && !(await sp.getByRole('heading', {name: /Scene complete|Good effort/}).count()); i++) {
+    const said = () => sp.locator('.bubble.partner:not(:has(.s3-typing))').count();
+    const before = await said();
+    await replyBox.fill(['Hello, I would like a coffee, please.', 'Thank you very much.', 'How much is it?', 'Can I pay by card, please?', 'Have a nice day, goodbye.'][i % 5]).catch(() => {});
+    await sp.keyboard.press('Enter').catch(() => {});
+    await sp.waitForFunction(n => document.querySelectorAll('.bubble.partner:not(:has(.s3-typing))').length > n || document.querySelector('.scene-summary'), before, {timeout: 15000}).catch(() => {});
+  }
+  const heading = sp.getByRole('heading', {name: /Scene complete|Good effort/});
+  await heading.waitFor({timeout: 15000});
+  ok(await sp.evaluate(() => document.activeElement?.tagName === 'H3' && !!document.activeElement.closest('.scene-summary')), 'at the end of the scene the cursor moves to the result');
+  await sp.getByRole('button', {name: /Play again/}).click();
+  await sp.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Your reply', null, {timeout: 15000});
+  ok(true, 'after Play again the cursor is in the reply box');
+
   // ---------------------------------------------------------------- audience builder for broadcasts
   console.log('-- audience builder');
   await ap.getByRole('tab', {name: /Broadcast/}).click();
