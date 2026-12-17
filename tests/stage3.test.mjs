@@ -210,6 +210,20 @@ try {
   ok((await call('/admin/control/broadcast', {method: 'POST', cookie: owner, body: {title: 'Bad audience', body: 'This must not be sent.', audience: {rules: []}, reason: 'bad audience test'}})).status === 400, 'an empty custom audience is a 400 and nothing is sent');
   const ins = await call('/admin/control/insights', {cookie: viewer});
   ok(ins.status === 200 && ins.data.totals.users >= 1 && ins.data.topSituations[0]?.id === 'cafe-order', 'insights');
+  // ---- pack 21: view as the learner (read only) ----
+  const learnerOf = (await call('/admin/users?q=' + encodeURIComponent(learnerEmail), {cookie: owner})).data.items[0]?.id;
+  const msgsBefore = (await call('/platform/messages')).data;
+  const asl = await call(`/admin/users/${learnerOf}/as-learner`, {cookie: viewer});
+  ok(asl.status === 200 && asl.data.learner.id === learnerOf && asl.data.me.level.level >= 1 && asl.data.me.achievements.length > 0 && Array.isArray(asl.data.messages) && asl.data.enginesOn.includes('situations'), 'a read-only admin can see what the learner sees');
+  ok(!JSON.stringify(asl.data).includes(learnerEmail) && !('email' in asl.data.learner) && !('phone' in asl.data.learner), 'the view never carries the learner email or phone');
+  ok((await call('/admin/users/no-such-learner/as-learner', {cookie: viewer})).status === 404 && (await call(`/admin/users/${learnerOf}/as-learner`)).status === 401, 'an unknown learner is a 404 and no sign-in is a 401');
+  const finEmail = `fin-${RUN}@example.com`;
+  await call('/admin/admins', {method: 'POST', cookie: owner, body: {email: finEmail, name: 'Finance Viewer', role: 'finance_viewer', password: PW, reason: 'as-learner permission test'}});
+  const finance = await login(finEmail);
+  ok((await call(`/admin/users/${learnerOf}/as-learner`, {cookie: finance})).status === 403, 'a role without users.read cannot open the view');
+  const looked = await call('/admin/audit?event=admin_viewed_learner', {cookie: owner});
+  ok(looked.status === 200 && looked.data.items.some(e => e.event === 'admin_viewed_learner' && e.target?.id === learnerOf && e.actor?.type === 'admin'), 'opening the view is written to the audit log with who looked at whom');
+  ok(JSON.stringify((await call('/platform/messages')).data) === JSON.stringify(msgsBefore), 'looking does not change what the learner has (no message marked read)');
   // ---- pack 3 and pack 4: funnel counts from real scene turns, learner timeline, bulk actions ----
   const fun = await call('/admin/control/funnel', {cookie: viewer});
   ok(fun.status === 200 && fun.data.scenes.some(x => x.situationId === 'cafe-order' && x.starts >= 1), 'the funnel counts scene starts made through the public routes');

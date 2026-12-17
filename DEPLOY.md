@@ -26,6 +26,7 @@ Prepared 2026-12-15 (overnight). Nothing was deployed by the agent. The owner ru
 | Pack 18: leagues with promotion and demotion (top places go up on Monday, bottom places go down) | [#134](https://github.com/mohamedsaber3108/New_English/pull/134) | `027_league_tiers` (two new tables) |
 | Pack 19: custom audiences for broadcasts (Control Center > Broadcast > Audience > Custom) | [#135](https://github.com/mohamedsaber3108/New_English/pull/135) | none |
 | Pack 20: captions and keyboard use in the scene player | [#136](https://github.com/mohamedsaber3108/New_English/pull/136) | none |
+| Pack 21: view as the learner, read only (Learners > View as this learner) | [#137](https://github.com/mohamedsaber3108/New_English/pull/137) | none |
 | Pack 22: security fixes from the review (see `docs/SECURITY_REVIEW.md`) | [#138](https://github.com/mohamedsaber3108/New_English/pull/138) | none |
 
 Live today: `94c2bea` (Mastercard code, payments off). Packs 2-11 are on the branch `english/integration` and in

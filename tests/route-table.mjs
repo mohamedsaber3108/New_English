@@ -44,6 +44,7 @@ export const ROUTE_TABLE = {
   'POST /admin/control/experiments/:id/stop': 'engines.write',
   'DELETE /admin/control/experiments/:id': 'engines.write',
   'GET /admin/control/experiments/:id/results': 'dashboard.read',
+  'GET /admin/users/:id/as-learner': 'users.read',
   'GET /admin/backup-status': 'dashboard.read',
   'GET /admin/ai-usage': 'dashboard.read',
   'GET /admin/kpis': 'dashboard.read',
