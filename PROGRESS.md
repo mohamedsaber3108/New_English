@@ -7,14 +7,15 @@ Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partia
 
 ## Summary (2026-12-17)
 
-**Merged into `english/integration`** (each pack: its own branch, an independent review, the full local suite and green CI):
+**Merged into `english/integration`** (each pack: its own branch, the full local suite and green CI; independent review as listed in A9):
 - Packs 1-11 (pack 1 is on `main`; the rest are on the integration branch): reader and listening, scene funnel and challenge calendar, learner timeline and bulk actions, weak sounds with IPA,
   scheduled settings and OR rules, calendar-week league and cohorts, Arabic help, hints and hidden achievements, AI scene drafts and
   grammar checks (off until a key or server is set), per-learner FSRS timing (`SCHEDULER=fsrs`).
 - Packs 12-16: pitch overlay, friends and duels, teacher mode, A/B tests, visual scene editor; browser tests for the new screens.
 - Pack 17: editable achievements. Pack 18: leagues with promotion and demotion (migration 027). Pack 19: custom audiences for broadcasts.
-- Pack 20: captions and keyboard-only scene player. Pack 21: view as the learner (read only). Pack 22: fixes from the whole-server
-  security pass over the main server routes (`docs/SECURITY_REVIEW.md`). Pack 23: step-up needs the authenticator code when MFA is on. Pack 24 (this change): architecture doc and the summary.
+- Pack 20: captions and keyboard-only scene player. Pack 21: view as the learner (read only). Pack 22: fixes from the security pass over
+  the main server routes (`docs/SECURITY_REVIEW.md`). Pack 23: step-up needs the authenticator code when MFA is on. Pack 24 (this change): architecture doc and the summary.
+  Pack 25 (PR 141): fixes from the late review of packs 2-9.
 - `DEPLOY.md`: copy-paste deploy steps with the undo. Nothing was deployed and nothing was merged into `main`.
 
 **Blocked, and why:** live payments (bank test merchant and new privacy text), live AI (key and limit), Whisper and
@@ -37,8 +38,8 @@ A3 and A5 (they close with C1, C16 and D20).
 | A3 | Phase 3: learning features (14 areas) | 🟡 | placement v2, CEFR, FSRS, scenes, voice, gamification exist; gaps in section D |
 | A4 | Phase 4: AI engines | ⛔ | adapter, budget, usage, masking built; live calls need an AI key |
 | A5 | Phase 5: UX of all journeys | 🟡 | Stage 3 screens; packs below |
-| A6 | Phase 6: security, performance | ✅ pack 22: whole-server security pass by an independent reviewer (0 critical, 0 high, 2 medium, 11 low, 6 info); 12 findings fixed (reset cost, IPv6 /64 limits, parallel hash cap, hanging async routes, order limit, WebSocket origin and cap, export fields, print button, page policy) and the rest written in `docs/SECURITY_REVIEW.md` with owner decisions (step-up with authenticator code, second approver) and one accepted risk (forged activity metrics, no money involved). Performance: load script in D27 |
-| A7 | Phase 7: implement fixes | ✅ | PRs 107-139: each finding of the audit (`docs/AUDIT_2026-12-10.md`) and of the security pass is fixed, or written down with its reason in `docs/closeout/REMAINING.md` and `docs/SECURITY_REVIEW.md` (open there: forged activity metrics, three small step-up items, sound-by-sound scoring); each PR had its own branch, the local suite and green CI |
+| A6 | Phase 6: security, performance | ✅ | pack 22: a security pass over the main server routes by an independent reviewer (the files it did not read are listed in `docs/SECURITY_REVIEW.md`) (0 critical, 0 high, 2 medium, 11 low, 6 info); 12 findings fixed (reset cost, IPv6 /64 limits, parallel hash cap, hanging async routes, order limit, WebSocket origin and cap, export fields, print button, page policy) and the rest written in `docs/SECURITY_REVIEW.md` with owner decisions (step-up with authenticator code, second approver) and one accepted risk (forged activity metrics, no money involved). Performance: load script in D27 |
+| A7 | Phase 7: implement fixes | ✅ | PRs 107-139: each finding of the audit (`docs/AUDIT_2026-12-10.md`) and of the security pass is fixed, or written down with its reason in `docs/closeout/REMAINING.md` and `docs/SECURITY_REVIEW.md` (open there: forged activity metrics, three small items L3-L5, sound-by-sound scoring); each PR had its own branch, the local suite and green CI |
 | A8 | Phase 8: tests | ✅ | `npm test`, Postgres lane and browser e2e green in CI |
 | A9 | Phase 9: second review | ✅ | an independent read-only reviewer on every feature pack from pack 10 on (PRs 123-139), each re-checked after its fixes; packs 2-9 (PRs 113-122) had none when they merged and were reviewed late by three reviewers (no High finding; the Mediums and cheap Lows are fixed in pack 25, PR 141); a security pass over the main server routes (pack 22, `docs/SECURITY_REVIEW.md`) |
 | A10 | Checklist with five statuses | ✅ | this file |
