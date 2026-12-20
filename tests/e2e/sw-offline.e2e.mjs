@@ -21,7 +21,9 @@ try { await access('dist/index.html'); } catch { console.error('sw-offline.e2e: 
 
 const dir = await mkdtemp(join(tmpdir(), 'usam-sw-'));
 const env = {...process.env, NODE_ENV: 'test', DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd()};
-const PRECACHED = ['/offline.html', '/offline.js', '/manifest.webmanifest', '/brand/language-mark.svg'];
+// The install-time list comes from the worker's own policy file, so this test and sw.js cannot drift apart.
+await import('../../client/public/sw-policy.js');
+const PRECACHED = globalThis.SWPolicy.PRECACHE;
 let server, browser;
 try {
   const port = await freePort();
