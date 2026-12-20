@@ -116,6 +116,9 @@ ok(c.ANALYTICS_RETENTION_DAYS === serverDefault, `consent.js ANALYTICS_RETENTION
 ok(c.PURPOSES.find(p => p.id === 'analytics').text.includes(toAr(serverDefault) + ' يومًا') && page.includes('سجل استخدام الصفحات: ' + toAr(serverDefault) + ' يومًا'), 'the banner text and the privacy page state the same number of days');
 ok(doc.includes('deleted after 180 days') && /client\/src\/consent\.js/.test(doc.slice(doc.indexOf('deleted after 180 days'), doc.indexOf('deleted after 180 days') + 200)), 'the doc sentence about 180 days names consent.js');
 ok(/لا يشمل المدرب والدفع والبريد/.test(c.FEATURES_NOTE) && /Default taken, owner may change/.test(doc), 'the analytics choice is said not to cover the coach, checkout and email (default taken, owner may change)');
+// the English lists keep step with the Arabic originals: same ids, same order, same retention number, same providers as the doc
+ok(c.PURPOSES_EN.map(p => p.id + p.required).join() === c.PURPOSES.map(p => p.id + p.required).join() && c.PROVIDERS_EN.map(p => p.id).join() === c.PROVIDERS.map(p => p.id).join(), 'the English purposes and providers have the same ids, order and required flags as the Arabic ones');
+ok(c.PURPOSES_EN.find(p => p.id === 'analytics').text.includes(`${c.ANALYTICS_RETENTION_DAYS} days`) && !/[\u0600-\u06FF]/.test(JSON.stringify([c.PURPOSES_EN, c.PROVIDERS_EN, c.FEATURES_NOTE_EN])), 'the English analytics text names the same number of days, and the English lists hold no Arabic');
 
 // wiring: the banner and the privacy page read the lists, and nothing else writes the key by hand
 const extras = await readClient('PortalExtras.jsx');

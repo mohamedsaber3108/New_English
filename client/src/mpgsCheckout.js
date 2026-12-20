@@ -5,20 +5,26 @@
 const SCRIPT_RE = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.mastercard\.com\/static\/checkout\/checkout\.min\.js$/i;
 export const validScriptUrl = url => SCRIPT_RE.test(String(url || ''));
 
-export function openMpgsCheckout({sessionId, scriptUrl} = {}, win = window) {
+// The three refusals before the card page opens, in the language of the page (Arabic is the default, as before).
+export const CHECKOUT_ERRORS = {
+  ar: {invalid: 'تعذر فتح صفحة الدفع. لم يتم خصم أي مبلغ.', open: 'تعذر فتح صفحة الدفع الآن. لم يتم خصم أي مبلغ؛ حاول لاحقًا.', load: 'تعذر الوصول إلى بوابة الدفع. لم يتم خصم أي مبلغ؛ حاول لاحقًا.'},
+  en: {invalid: 'The payment page could not be opened. Nothing was charged.', open: 'The payment page could not be opened right now. Nothing was charged; try again later.', load: 'The payment gateway could not be reached. Nothing was charged; try again later.'},
+};
+export function openMpgsCheckout({sessionId, scriptUrl} = {}, win = window, lang = 'ar') {
+  const E = CHECKOUT_ERRORS[lang === 'en' ? 'en' : 'ar'];
   return new Promise((resolve, reject) => {
-    if (!sessionId || !validScriptUrl(scriptUrl)) return reject(Error('تعذر فتح صفحة الدفع. لم يتم خصم أي مبلغ.'));
+    if (!sessionId || !validScriptUrl(scriptUrl)) return reject(Error(E.invalid));
     // Only errors before the page opens reach us; a cancel on the gateway page comes back through /api/mpgs/return.
-    win.usamMpgsError = () => reject(Error('تعذر فتح صفحة الدفع الآن. لم يتم خصم أي مبلغ؛ حاول لاحقًا.'));
+    win.usamMpgsError = () => reject(Error(E.open));
     const go = () => {
       try { win.Checkout.configure({session: {id: sessionId}}); win.Checkout.showPaymentPage(); resolve(true); }
-      catch { reject(Error('تعذر فتح صفحة الدفع الآن. لم يتم خصم أي مبلغ؛ حاول لاحقًا.')); }
+      catch { reject(Error(E.open)); }
     };
     if (win.Checkout) return go();
     const s = win.document.createElement('script');
     s.src = scriptUrl; s.async = true;
     s.setAttribute('data-error', 'usamMpgsError');
-    s.onload = go; s.onerror = () => reject(Error('تعذر الوصول إلى بوابة الدفع. لم يتم خصم أي مبلغ؛ حاول لاحقًا.'));
+    s.onload = go; s.onerror = () => reject(Error(E.load));
     win.document.head.appendChild(s);
   });
 }

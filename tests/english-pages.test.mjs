@@ -66,6 +66,15 @@ for (const f of ['customer.js', 'index.js', 'operations.js']) {
   ok(missing.length === 0, `server/${f}: no Arabic error or message without an English twin (${missing.slice(0, 2).join(' | ')})`);
 }
 
+console.log('-- checkout errors, legal blocks, payment line');
+const {CHECKOUT_ERRORS, openMpgsCheckout} = await import('../client/src/mpgsCheckout.js');
+ok(Object.keys(CHECKOUT_ERRORS.ar).join() === Object.keys(CHECKOUT_ERRORS.en).join() && Object.values(CHECKOUT_ERRORS.en).every(v => v && !hasArabic(v) && /charged/.test(v)) && Object.values(CHECKOUT_ERRORS.ar).every(hasArabic), 'the three checkout refusals exist in both languages, and the English ones say nothing was charged');
+const refusal = async lang => { try { await openMpgsCheckout({}, {}, lang); return ''; } catch (e) { return e.message; } };
+ok(await refusal('en') === CHECKOUT_ERRORS.en.invalid && await refusal('ar') === CHECKOUT_ERRORS.ar.invalid && await refusal() === CHECKOUT_ERRORS.ar.invalid, 'openMpgsCheckout refuses in the language of the page, Arabic when no language is given');
+const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8'), portal = await readFile(new URL('../client/src/PortalExtras.jsx', import.meta.url), 'utf8');
+ok(/<div className="c-card c-policy"><div \{\.\.\.legalAttrs\(\)\}>/.test(cust) && /<div className="x-card x-policy"><div \{\.\.\.legalAttrs\(\)\}>/.test(portal), 'only the Arabic legal blocks are marked lang=ar dir=rtl; the English links and choices beside them are not');
+ok(!/dir="rtl">\{t\('portal\.payment_result/.test(portal) && /openMpgsCheckout\(data\.mpgs,window,getActiveLang\(\)\)/.test(cust), 'the payment result line follows the language, and checkout gets the language');
+
 console.log('-- the switch and the legal note (the .jsx files cannot be imported in Node, so the source is read)');
 resetLang();
 const sw = await readFile(new URL('../client/src/i18n/LanguageSwitch.jsx', import.meta.url), 'utf8');
