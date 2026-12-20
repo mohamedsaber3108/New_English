@@ -14,6 +14,29 @@
   p{margin:0;line-height:1.7;font-size:1.05rem}
   #retry-status p{margin-top:12px;padding:10px 14px;border-radius:8px;background:#16343a}
   button{margin-top:16px;font:inherit;padding:10px 18px;border-radius:8px;border:0;background:#7fe3d0;color:#0b1f24;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:3px solid #e2b953;outline-offset:2px}
+  #practice h2{font-size:1.3rem;margin:0 0 .5rem}
+  #practice h3{font-size:1.05rem;margin:1rem 0 .4rem}
+  #practice .list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+  #practice .list button,#practice .sentence{margin:0;width:100%;text-align:left;background:#16343a;color:#eaf4f3;border:1px solid #2c4a50}
+  #practice .link{background:none;color:#7fe3d0;padding:0;margin:0 0 12px}
+  #practice .small{margin:0 0 0 6px;padding:2px 8px;font-size:.85rem}
+  #practice .log{list-style:none;padding:0;display:grid;gap:8px;max-height:45vh;overflow:auto}
+  #practice .log li{padding:8px 12px;border-radius:8px;background:#16343a}
+  #practice .log li.learner{background:#1f4a44}
+  #practice .goals{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.95rem}
+  #practice .goals .done{color:#7fe3d0}
+  #practice .hint{color:#e2b953;min-height:1.2em}
+  #practice .reply{display:flex;gap:8px}
+  #practice .reply input{flex:1;font:inherit;padding:10px;border-radius:8px;border:1px solid #2c4a50;background:#0f2a30;color:#eaf4f3;margin-top:16px}
+  #practice .sentences{display:grid;gap:6px;padding-left:1.2rem}
+  #practice .sentence{margin:0}
+  #practice dl.gloss{display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+  #practice dt{font-weight:600}
+  #practice dd{margin:0}
+  #practice fieldset{border:1px solid #2c4a50;border-radius:8px;margin:8px 0;padding:8px 12px}
+  #practice fieldset label{display:block;padding:4px 0}
+  #practice .saved{color:#7fe3d0}
 </style>
 </head>
 <body>
@@ -29,11 +52,14 @@
     <button type="button" id="retry-en" lang="en">Try again</button>
   </section>
   <!-- Announced to screen readers when a line is un-hidden. Each line carries its own language. -->
+  <!-- C16: lessons the learner saved while online (client/public/offline-practice.js). Public course content only. -->
+  <section id="practice" lang="en" dir="ltr" aria-label="Practise offline"></section>
   <div id="retry-status" role="status" aria-live="polite">
     <p id="still-ar" lang="ar" dir="rtl" hidden>ما زلت غير متصل بالإنترنت. حاول مرة أخرى بعد قليل.</p>
     <p id="still-en" lang="en" dir="ltr" hidden>You are still offline. Please try again in a moment.</p>
   </div>
 </main>
 <script src="/offline.js"></script>
+<script src="/offline-practice.js"></script>
 </body>
 </html>

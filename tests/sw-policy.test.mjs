@@ -66,7 +66,7 @@ const off = await readFile(new URL('../client/public/offline.html', import.meta.
 ok(/[\u0600-\u06FF]/.test(off) && /You are offline/.test(off), 'offline page has Arabic and English text');
 ok(/lang="ar"[^>]*dir="rtl"/.test(off) && /lang="en"[^>]*dir="ltr"/.test(off), 'offline page sets language and direction per section');
 ok(!/<script(?![^>]*\bsrc=)/.test(off), 'offline page has no inline script (CSP script-src self)');
-ok((off.match(/<script/g) || []).length === 1 && /<script src="\/offline\.js"><\/script>/.test(off), 'offline.js is the only script on the offline page');
+ok((off.match(/<script/g) || []).length === 2 && /<script src="\/offline\.js"><\/script>/.test(off) && /<script src="\/offline-practice\.js"><\/script>/.test(off), 'offline.js and the offline player (C16) are the only scripts on the offline page');
 // two retry buttons, each inside its own language section and carrying its own lang
 const arSection = off.match(/<section lang="ar" dir="rtl">[\s\S]*?<\/section>/)?.[0] || '', enSection = off.match(/<section lang="en" dir="ltr">[\s\S]*?<\/section>/)?.[0] || '';
 ok(/<button[^>]*id="retry-ar"[^>]*lang="ar"[^>]*>[\u0600-\u06FF ]+<\/button>/.test(arSection), 'the Arabic section has its own Arabic retry button with lang="ar"');

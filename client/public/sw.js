@@ -3,7 +3,7 @@
 // so every release gets its own cache and the activate step deletes the older ones. In `npm run dev` it stays as is.
 importScripts('/sw-policy.js');
 const RELEASE = '__BUILD_ID__';
-const {isCacheableRequest, isCacheableResponse, isPrecachedPath, cacheName, PRECACHE} = self.SWPolicy;
+const {isCacheableRequest, isCacheableResponse, isPrecachedPath, cacheName, PRECACHE, keepsCache} = self.SWPolicy;
 const CACHE = cacheName(RELEASE);
 
 self.addEventListener('install', e => {
@@ -11,13 +11,15 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && !keepsCache(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // The page posts {type: 'clear-caches'} on sign-out (client/src/swCache.js). Everything is deleted except the install-time
-// files (offline page etc.), so the offline page still works right after sign-out.
+// files (offline page etc.), so the offline page still works right after sign-out, and the saved lesson packs
+// (public course files only; the learner's offline results live in localStorage and the app clears them on sign-out).
 async function clearCaches() {
   for (const k of await caches.keys()) {
+    if (keepsCache(k)) continue;
     if (k !== CACHE) { await caches.delete(k); continue; }
     const c = await caches.open(k);
     for (const r of await c.keys()) if (!isPrecachedPath(new URL(r.url).pathname)) await c.delete(r);
