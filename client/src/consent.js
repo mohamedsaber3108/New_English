@@ -34,6 +34,27 @@ export const PROVIDERS = [
     logs: 'لا شيء في سجلاتنا', off: 'لا يعمل حتى تضغط زر الصوت'},
 ];
 
+// The same lists in English (the English pages show these; the Arabic ones above are the originals). The English wording is a
+// translation made for the English version of the site: the owner approves the final legal wording.
+export const PURPOSES_EN = [
+  {id: 'necessary', required: true, title: 'Necessary', text: 'Saves your theme, language, local progress and this choice in your browser. Nothing is sent to any outside party.'},
+  {id: 'analytics', required: false, title: 'Measurement', text: `Anonymous usage events (opening a page, starting a lesson) are sent to our server only and deleted after ${ANALYTICS_RETENTION_DAYS} days. Nothing is sent to any outside party.`},
+];
+export const FEATURES_NOTE_EN = 'The measurement choice does not cover the coach, payment and email. These send their data only when you use them; the details are in the providers table below.';
+export const PROVIDERS_EN = [
+  {id: 'openai', name: 'OpenAI', when: 'The live coach and live scenes, when switched on', sent: 'The text of your messages, your level, your goal and the scene text', notSent: 'Name, email, phone and account ID',
+    logs: 'Our logs and usage table keep counts only (number of requests, units of text processed and cost), with no text', off: 'It does not work without the service key, and an administrator can switch it off from the operations panel'},
+  {id: 'paymob', name: 'Paymob', when: 'Online payment, when switched on', sent: 'Order number, amount, name, email and phone, because the gateway asks for them', notSent: 'Card details do not reach our server; you type them on the Paymob page',
+    logs: 'We keep the gateway reply as it arrived (it holds your name, email and phone). Replies linked to your orders are deleted with your account, and log lines carry only the transaction and order numbers', off: 'It does not work until all the gateway keys and a secure site link are set'},
+  {id: 'resend', name: 'Resend', when: 'Email confirmation and password reset messages', sent: 'Your email address and the message text', notSent: 'Your password',
+    logs: 'Our logs keep neither the message text nor your address', off: 'It does not work without the service key and the sender address'},
+  {id: 'speech', name: 'Browser speech service', when: 'Voice typing and reading text aloud, only when you press the button', sent: 'Your voice or the text, processed by the browser provider (in Chrome, Google)', notSent: 'Our server receives no audio',
+    logs: 'Nothing in our logs', off: 'It does not work until you press the voice button'},
+];
+export const purposesFor = lang => lang === 'en' ? PURPOSES_EN : PURPOSES;
+export const providersFor = lang => lang === 'en' ? PROVIDERS_EN : PROVIDERS;
+export const featuresNoteFor = lang => lang === 'en' ? FEATURES_NOTE_EN : FEATURES_NOTE;
+
 // The version of the purposes text the learner agreed to. Bump it (a new date) whenever the analytics purpose text
 // changes: every stored choice with another version reads as "not chosen yet", so the banner asks once more.
 export const POLICY_VERSION = '2026-12-04';

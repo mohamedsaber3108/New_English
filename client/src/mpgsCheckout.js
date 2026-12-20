@@ -34,6 +34,7 @@ export function paymentReturn(hash = '') {
   return {result, ref};
 }
 // Shown only after the server answers (the address alone never says "paid").
+// The Arabic text is PAYMENT_TEXT (as before); PAYMENT_TEXT_EN says the same in English; paymentText(lang) picks one.
 export const PAYMENT_TEXT = {
   checking: 'نتحقق من حالة الدفع مع البنك…',
   paid: 'تم الدفع بنجاح وتم تفعيل اشتراكك. شكرًا لك.',
@@ -45,3 +46,15 @@ export const PAYMENT_TEXT = {
   unknown: 'لم نتمكن من قراءة نتيجة الدفع. إذا خُصم مبلغ، تواصل معنا مع رقم الطلب.',
   signin: 'سجّل الدخول لترى حالة طلبك.',
 };
+export const PAYMENT_TEXT_EN = {
+  checking: 'We are checking the payment status with the bank…',
+  paid: 'Payment received and your subscription is active. Thank you.',
+  pending: 'The bank has not confirmed the payment yet. Press "Check again" next to the order in a minute. If the money was taken and your subscription is not active within an hour, contact us with the order number.',
+  failed: 'The payment did not go through and nothing was charged. Choose the plan again, or try another card.',
+  cancelled: 'The payment was cancelled. Nothing was charged. You can choose a plan and try again.',
+  refunded: 'The amount of this order was refunded and the access it gave has ended. You can subscribe again or contact us with the order number.',
+  review: 'A transaction was recorded on your order and we are reviewing it by hand. Contact us with the order number if you need help.',
+  unknown: 'We could not read the payment result. If money was taken, contact us with the order number.',
+  signin: 'Sign in to see the status of your order.',
+};
+export const paymentText = lang => lang === 'en' ? PAYMENT_TEXT_EN : PAYMENT_TEXT;

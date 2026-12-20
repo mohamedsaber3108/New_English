@@ -32,10 +32,10 @@ try {
   browser = await chromium.launch({executablePath: exe, headless: true});
 
   // A context that records every request and counts speech-service and beacon calls made by the page.
-  const open = async stored => {
+  const open = async (stored, lang = 'ar') => {
     const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
-    await ctx.addInitScript(([key, value]) => {
-      try { sessionStorage.setItem('usam.language.intro', 'seen'); if (value !== null && !localStorage.getItem('e2e.seeded')) { localStorage.setItem(key, value); localStorage.setItem('e2e.seeded', '1'); } } catch {}
+    await ctx.addInitScript(([key, value, lang]) => {
+      try { localStorage.setItem('usam.lang', lang); sessionStorage.setItem('usam.language.intro', 'seen'); if (value !== null && !localStorage.getItem('e2e.seeded')) { localStorage.setItem(key, value); localStorage.setItem('e2e.seeded', '1'); } } catch {}
       const calls = window.__outside = {speak: 0, recognition: 0, beacon: 0};
       try { if (window.speechSynthesis) { const s = speechSynthesis.speak.bind(speechSynthesis); speechSynthesis.speak = u => { calls.speak++; return s(u); }; } } catch {}
       for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) {
@@ -43,7 +43,7 @@ try {
         window[name] = class extends R { constructor(...a) { super(...a); calls.recognition++; } };
       }
       try { const b = navigator.sendBeacon?.bind(navigator); if (b) navigator.sendBeacon = (...a) => { calls.beacon++; return b(...a); }; } catch {}
-    }, [KEY, stored]);
+    }, [KEY, stored, lang]);
     const seen = [];
     ctx.on('request', r => seen.push(r.url())); // on the context, so service-worker requests count too
     const page = await ctx.newPage();
@@ -168,6 +168,19 @@ try {
   ok(outBefore === 0 && outAfter === 1, `control: outside() counts ${outBefore} before and ${outAfter} after the visit to ${other}, so the visit (not the refused fetch) is what it recorded`);
   ok(outside(p.seen).some(u => u.startsWith(other + '/')), `control: a request to another origin is seen by the check (${outside(p.seen).join(', ') || 'none'})`);
   await p.ctx.close();
+
+  // ---- English version (the default): the same banner and choices in English, nothing leaves the site before a choice ----
+  const en = await open(null, 'en');
+  await en.page.goto(o + '/#pricing');
+  await settle(en.page);
+  const enBanner = en.page.getByRole('dialog', {name: 'Privacy settings'});
+  ok(await enBanner.isVisible(), 'English version: the consent banner shows, named in English');
+  const enText = await enBanner.innerText();
+  ok(!/[\u0600-\u06FF]/.test(enText) && /Necessary/i.test(enText) && /measurement|analytics/i.test(enText), 'English version: the banner names both purposes in English only');
+  ok(outside(en.seen).length === 0 && events(en.seen).length === 0 && await stored(en.page) === null, 'English version: no request leaves the site, no usage event and nothing stored before a choice');
+  await enBanner.getByRole('button', {name: /Necessary only/i}).click();
+  ok(JSON.parse(await stored(en.page)).analytics === false && !(await enBanner.isVisible()), 'English version: "Necessary only" is saved as no measurement and closes the banner');
+  await en.ctx.close();
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }
 finally {
   try { await browser?.close(); } catch {}

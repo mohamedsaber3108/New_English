@@ -2,6 +2,7 @@
 // permission, plain text only (no HTML), versions, draft vs published, publish needs a step-up and the version that was
 // read, a reason and an audit row for each change, and the public page reading only the published version.
 import {spawn} from 'node:child_process';
+import {readClient} from './i18n-source.mjs';
 import {mkdtemp, rm, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -97,11 +98,11 @@ console.log('-- the page (client)');
   const fb = [['q', 'a']];
   ok(pickFaqs(null, fb).items === fb && !pickFaqs(null, fb).published && pickFaqs({faqs: []}, fb).items === fb && pickFaqs({faqs: [{q: 'x'}]}, fb).items === fb, 'no usable FAQ items keeps the built-in questions');
   ok(pickFaqs({faqs: [{q: 'x', a: 'y'}]}, fb).items[0].join() === 'x,y' && pickFaqs({faqs: [{q: 'x', a: 'y'}]}, fb).published, 'published FAQ items replace the built-in ones');
-  const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
+  const mk = await readClient('Marketing.jsx'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
   ok(!/dangerouslySetInnerHTML|innerHTML/.test(mk) && !/dangerouslySetInnerHTML|innerHTML/.test(al), 'neither the public page nor the console screen inserts HTML (text only)');
-  ok(/pick\(cms,'heroTitle'/.test(mk) && /pick\(cms,'heroSubtitle'/.test(mk) && /pick\(cms,'cta'/.test(mk) && /faqList\(cms,faqs,/.test(mk) && /fetch\('\/api\/landing-content'\)/.test(mk), 'the home page reads the published hero title, subtitle, button and FAQ from /api/landing-content');
+  ok(/pick\(cms,'heroTitle'/.test(mk) && /pick\(cms,'heroSubtitle'/.test(mk) && /pick\(cms,'cta'/.test(mk) && /faqList\(cms,faqs\(\),/.test(mk) && /fetch\('\/api\/landing-content'\)/.test(mk), 'the home page reads the published hero title, subtitle, button and FAQ from /api/landing-content');
   ok(/<article key=\{i\}>/.test(mk) && !/<article key=\{q\}>/.test(mk), 'FAQ items use the index as the React key (not the question text)');
-  ok(/function Pricing\(\{request,cms[,\w]*\}\)/.test(mk) && /<Pricing request=\{request\} cms=\{cms\}[^/]*\/>/.test(mk) && !/<Faq compact\/>/.test(mk), 'the Pricing page FAQ reads the same published FAQ as the home page (cms is passed to every Faq)');
+  ok(/function Pricing\(\{request,cms[,\w]*\}\)/.test(mk) && /<Pricing request=\{request\} cms=\{cmsFor\}[^/]*\/>/.test(mk) && !/<Faq compact\/>/.test(mk), 'the Pricing page FAQ reads the same published FAQ as the home page (cms is passed to every Faq)');
   ok(/disabled=\{act\.busy \|\| dirty\}/.test(al) && /JSON\.stringify\(form\) !== JSON\.stringify\(toForm\(draft\.content\)\)/.test(al), 'the publish button is disabled while the form differs from the saved draft');
   ok(/landing\/restore/.test(al) && /landing\/builtin/.test(al) && /reasonHint/.test(al), 'the screen has restore-previous and back-to-built-in buttons that go through the reason and password dialog');
   const ops = await readFile(new URL('../server/operations.js', import.meta.url), 'utf8');
@@ -138,9 +139,9 @@ console.log('-- billing wording stays');
   // ADM-14: the fixed billing answer names no amount; prices come from the price book (EN: "Prices are shown on the plans page and come from the price book.")
   ok(BILLING_FAQS[0][1].includes('الأسعار الحالية في صفحة الباقات.') && !/[0-9٠-٩]/.test(BILLING_FAQS[0][1]) && !/جنيه/.test(BILLING_FAQS[0][1]), 'the billing answer points to the plans page for the current prices, with no amount');
   ok(faqList(null, builtin, {compact: true}).length === 4 && faqList(null, builtin, {compact: false}).length === 7 && faqList({faqs: []}, builtin, {compact: false}).length === 7, 'nothing published: the built-in list is shown as before (4 on Home and Pricing, all on the FAQ page)');
-  const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
-  ok((mk.match(/<Faq compact cms=\{cms\}\/>/g) || []).length >= 2 && /function Pricing\(\{request,cms[,\w]*\}\)/.test(mk) && /<Faq preview=\{preview\} cms=\{cms\}\/>/.test(mk) && /faqList\(cms,faqs,\{compact,preview\}\)/.test(mk) && !/\bfaqs\.slice\(/.test(mk), 'Home, Pricing and the FAQ page all build their list with faqList (so the billing items are always there)');
-  ok(/BILLING_FAQS\[0\]/.test(mk) && /BILLING_FAQS\[1\]/.test(mk) && !/لا يتم تحصيل أي مبلغ من النموذج/.test(mk), 'the built-in list takes those two items from the same fixed constants (one copy of the wording)');
+  const mk = await readClient('Marketing.jsx'), al = await readFile(new URL('../client/src/AdminLanding.jsx', import.meta.url), 'utf8');
+  ok((mk.match(/<Faq compact cms=\{cms\}\/>/g) || []).length >= 2 && /function Pricing\(\{request,cms[,\w]*\}\)/.test(mk) && /<Faq preview=\{preview\} cms=\{cmsFor\}\/>/.test(mk) && /faqList\(cms,faqs\(\),\{compact,preview,lang:getActiveLang\(\)\}\)/.test(mk) && !/\bfaqs\.slice\(/.test(mk), 'Home, Pricing and the FAQ page all build their list with faqList (so the billing items are always there)');
+  ok(/billingFaqs\(getActiveLang\(\)\)\[0\]/.test(mk) && /billingFaqs\(getActiveLang\(\)\)\[1\]/.test(mk) && !/لا يتم تحصيل أي مبلغ من النموذج/.test(mk), 'the built-in list takes those two items from the same fixed constants (one copy of the wording)');
   ok(/are fixed/.test(al) && /cannot be deleted or edited/.test(al) && !al.includes(BILLING_FAQS[1][1]), 'the console help text says the two billing items are fixed and cannot be removed or edited, and the form does not hold them');
 }
 

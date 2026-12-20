@@ -1,6 +1,7 @@
 // SEC-7 privacy: account deletion leaves no row tied to the learner in any table, usage events age out, and the privacy
 // page and the AI screens name the providers. Real router, real database (PGlite; PostgreSQL too when DATABASE_URL is set).
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {readClient} from './i18n-source.mjs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -101,7 +102,7 @@ try {
 }
 
 // ---- what the learner is told ----
-const cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8');
+const cust = await readClient('Customer.jsx');
 const privacy = cust.slice(cust.indexOf('privacy:{'), cust.indexOf('terms:{'));
 ok(['OpenAI', 'Paymob', 'Resend'].every(p => privacy.includes(p)), 'privacy page names OpenAI, Paymob and Resend');
 ok(privacy.includes('مدة الاحتفاظ') && ['٣٠ يومًا', '١٨٠ يومًا', '١٢ شهرًا'].every(s => privacy.includes(s)), 'privacy page has a retention section with the session, usage-event, audit and backup periods');

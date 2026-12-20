@@ -1,5 +1,6 @@
 // FE-10 landing intro: once per visit, landing only, never under reduced motion, timing matches the shared hero token.
 import {readFile} from 'node:fs/promises';
+import {readClient} from './i18n-source.mjs';
 import {INTRO_KEY, INTRO_MS, inertSiblings, markIntroSeen, prefersReducedMotion, shouldShowIntro, supportsInert, trapTab} from '../client/src/intro.js';
 
 let failures = 0;
@@ -22,7 +23,7 @@ const tokens = await readFile(new URL('../client/src/styles/motion-tokens.css', 
 ok(new RegExp(`--usam-motion-duration-hero:\\s*${INTRO_MS}ms`).test(tokens), `INTRO_MS (${INTRO_MS}) equals the kit hero token`);
 const css = await readFile(new URL('../client/src/intro.css', import.meta.url), 'utf8');
 ok(/var\(--usam-motion-duration-hero\)/.test(css) && /@media \(prefers-reduced-motion: reduce\)\{\.m-intro\{display:none\}\}/.test(css), 'intro.css times from the hero token and hides under reduced motion');
-const jsx = await readFile(new URL('../client/src/LandingIntro.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('LandingIntro.jsx');
 ok(/aria-hidden="true"/.test(jsx) && /lang="ar" dir="rtl"/.test(jsx) && /lang="en" dir="ltr"/.test(jsx), 'bubbles are decorative (aria-hidden) and carry their own language and direction');
 
 // ---- FE-10b: focus stays inside the intro while it shows ----

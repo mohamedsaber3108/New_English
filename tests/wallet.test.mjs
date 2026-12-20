@@ -2,6 +2,7 @@
 // the sign rule, one payment record per order, a COMPUTED net-recorded amount (not called balance), and that the ledger is append-only (no update or delete
 // path in the repo, the database refuses UPDATE, DELETE and TRUNCATE, the app role gets SELECT and INSERT only).
 import {readFile, readdir} from 'node:fs/promises';
+import {readClient} from './i18n-source.mjs';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 
@@ -164,7 +165,7 @@ console.log('-- no money moves, nothing uses it yet');
   ok(/append-only/i.test(doc) && /piastres/.test(doc) && /computed/.test(doc) && /no `PAYMENTS_ENABLED`/.test(doc) && /audit row/.test(doc) && /audit-roles\.sql/.test(doc), 'docs/WALLET.md covers append-only, piastres, the computed net recorded amount, the missing PAYMENTS_ENABLED flag, the audit rule and audit-roles.sql');
 }
 {
-  const doc = await readFile(new URL('../docs/WALLET.md', import.meta.url), 'utf8'), priv = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8'), cust = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8');
+  const doc = await readFile(new URL('../docs/WALLET.md', import.meta.url), 'utf8'), priv = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8'), cust = await readClient('Customer.jsx');
   ok(/orders\.amount \* 100/.test(doc) && /order exists/.test(doc) && /grant is the real guard/.test(doc) && /superuser can disable a trigger/.test(doc) && !/for every role/.test(doc) && /re-run `docs\/audit-roles\.sql`/.test(doc), 'docs/WALLET.md: the route rule (order exists, amount = orders.amount x 100), the grant as the real guard, triggers that an owner can disable, and the audit-roles.sql deploy note');
   ok(/not a spendable\s+balance/.test(doc) && /never hold personal data/.test(doc) && !/for every role/.test(mig), 'the docs and the migration say the net recorded amount is not a spendable balance, that reason holds no personal data, and no longer claim the triggers hold "for every role"');
   ok(/wallet_ledger/.test(priv) && /to be set by the owner/.test(priv) && /kept/.test(priv), 'docs/PRIVACY_RETENTION.md: ledger rows are kept after account deletion, retention period to be set by the owner');

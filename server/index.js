@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {customerRouter} from './customer.js';
 import {createRateLimiter} from './ratelimit.js';
 import {createRoomGuard} from './wsGuard.js';
+import {addEnglish} from './messagesEn.js';
 import {createRoomHub} from './rooms.js';
 import {readRevision} from './revision.js';
 import {adminRouter,readBackupStatus} from './admin.js';
@@ -59,6 +60,8 @@ const customer=customerRouter();
 const aiSwitch=createAiSwitch({db:customer.db,repo:customer.repo});setLiveOffCheck(()=>aiSwitch.isOff());
 const AI_PAUSED={en:'Live AI is paused by the team for now. Guided practice is still available.',ar:'أوقف الفريق الذكاء الاصطناعي المباشر مؤقتًا. التدريب الموجّه ما زال متاحًا.'};
 app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method))return next();const origin=req.get('origin');if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Invalid origin'});next()});
+// Known Arabic error / message texts get an English twin (errorEn / messageEn) next to them; see server/messagesEn.js.
+app.use('/api',(req,res,next)=>{const json=res.json.bind(res);res.json=b=>json(addEnglish(b));next()});
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.

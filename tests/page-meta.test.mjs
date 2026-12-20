@@ -1,8 +1,9 @@
 // U-1 (language and direction per page) and U-3 (reduced motion): the pure parts, without a browser.
 // The browser checks are in tests/e2e/lang-motion.e2e.mjs.
 import {readFile, readdir} from 'node:fs/promises';
-import {pageMeta, applyPageMeta, routeOf, ARABIC_PAGES, ADMIN_LANG, WORKSPACE_PAGES, EN_EXTRA_ROUTES} from '../client/src/pageMeta.js';
+import {pageMeta, applyPageMeta, routeOf, ARABIC_PAGES, BILINGUAL_PAGES, hasBothLanguages, ADMIN_LANG, WORKSPACE_PAGES, EN_EXTRA_ROUTES} from '../client/src/pageMeta.js';
 import {motionBehavior} from '../client/src/motion.js';
+import {getActiveLang, setActiveLang} from '../client/src/i18n/lang.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -12,9 +13,15 @@ const read = p => readFile(new URL('../client/' + p, import.meta.url), 'utf8');
 // ---- language, direction, title per route ----
 console.log('-- page meta');
 for (const page of ['landing', 'pricing', 'account', 'contact', 'privacy']) {
-  const m = pageMeta(page);
-  ok(m.lang === 'ar' && m.dir === 'rtl' && hasArabic(m.title) && hasArabic(m.description), `${page}: Arabic page -> lang ar, dir rtl, Arabic title and description`);
+  const m = pageMeta(page, 'ar');
+  ok(m.lang === 'ar' && m.dir === 'rtl' && hasArabic(m.title) && hasArabic(m.description), `${page}: Arabic version -> lang ar, dir rtl, Arabic title and description`);
+  const e = pageMeta(page, 'en'), d = pageMeta(page);
+  ok(e.lang === 'en' && e.dir === 'ltr' && !hasArabic(e.title) && !hasArabic(e.description) && /USAM Language/.test(e.title) && JSON.stringify(d) === JSON.stringify(e), `${page}: English version (the default) -> lang en, dir ltr, English title and description`);
 }
+ok(BILINGUAL_PAGES.every(hasBothLanguages) && !hasBothLanguages('coach') && !hasBothLanguages('admin') && ARABIC_PAGES === BILINGUAL_PAGES, 'the pages with both languages are the marketing, account and trust pages; the workspace and the console are English only');
+ok(['coach', 'home', 'practice', 'admin', 'reader'].every(p => pageMeta(p, 'ar').lang === 'en' && pageMeta(p, 'ar').dir === 'ltr'), 'a workspace or console page stays English even when the visitor chose Arabic');
+ok(new Set(BILINGUAL_PAGES.filter(p => !['forgot-password', 'reset-password', 'verify-email', 'payment-result'].includes(p)).map(p => pageMeta(p, 'en').title)).size === BILINGUAL_PAGES.length - 4, 'each English marketing page has its own title');
+ok(pageMeta('landing', 'xx').lang === 'en' && pageMeta('landing', null).lang === 'en', 'an unknown language choice is English');
 for (const page of ['home', 'path', 'coach', 'practice', 'world', 'review', 'progress']) {
   const m = pageMeta(page);
   ok(m.lang === 'en' && m.dir === 'ltr' && !hasArabic(m.title) && !hasArabic(m.description) && /USAM Language/.test(m.title), `${page}: workspace page -> lang en, dir ltr, English title and description`);
@@ -24,17 +31,17 @@ ok(new Set(['home', 'path', 'coach', 'practice', 'world', 'review', 'progress'].
   const titles = WORKSPACE_PAGES.map(p => pageMeta(p).title);
   ok(WORKSPACE_PAGES.length === 19 && new Set(titles).size === WORKSPACE_PAGES.length, `all ${WORKSPACE_PAGES.length} workspace routes (menu incl. situations, voice studio, friends, classes, achievements + pronunciation, writing, story, reader, group, settings, engines) have a unique title`);
   ok(WORKSPACE_PAGES.every(p => pageMeta(p).lang === 'en' && pageMeta(p).dir === 'ltr' && !hasArabic(pageMeta(p).title) && !/^Learn English/.test(pageMeta(p).title)), 'no workspace route falls back to the generic title');
-  const arabicTitles = [...ARABIC_PAGES.filter(p => !['forgot-password', 'reset-password', 'verify-email', 'payment-result'].includes(p)), 'admin'].map(p => pageMeta(p).title);
+  const arabicTitles = [...ARABIC_PAGES.filter(p => !['forgot-password', 'reset-password', 'verify-email', 'payment-result'].includes(p)).map(p => pageMeta(p, 'ar').title), pageMeta('admin').title];
   ok(new Set([...titles, ...arabicTitles]).size === titles.length + arabicTitles.length, 'no Arabic page title equals another page title');
   // the table must agree with the breadcrumb names shown by main.jsx
   const bc = (await read('src/main.jsx')).match(/\(\{pronunciation:'([^']+)',writing:'([^']+)',story:'([^']+)',reader:'([^']+)',group:'([^']+)',settings:'([^']+)',engines:'([^']+)'\}\)\[page\]/);
   ok(bc && JSON.stringify(Object.values(EN_EXTRA_ROUTES)) === JSON.stringify(bc.slice(1)), 'the extra workspace titles match the breadcrumb names in main.jsx');
 }
-ok(pageMeta('landing').title !== pageMeta('pricing').title && pageMeta('pricing').title !== pageMeta('faq').title, 'each Arabic page has its own title');
-ok(pageMeta('no-such-page').lang === 'en' && pageMeta(undefined).lang === 'ar' && pageMeta('').title === pageMeta('landing').title, 'an unknown route is the English workspace; an empty route is the landing page');
+ok(pageMeta('landing', 'ar').title !== pageMeta('pricing', 'ar').title && pageMeta('pricing', 'ar').title !== pageMeta('faq', 'ar').title, 'each Arabic page has its own title');
+ok(pageMeta('no-such-page').lang === 'en' && pageMeta(undefined, 'ar').lang === 'ar' && pageMeta(undefined).lang === 'en' && pageMeta('').title === pageMeta('landing').title, 'an unknown route is the English workspace; an empty route is the landing page (in the chosen language)');
 const admin = pageMeta('admin');
 ok(ADMIN_LANG === 'ar' ? admin.lang === 'ar' && admin.dir === 'rtl' && hasArabic(admin.title) : admin.lang === 'en' && admin.dir === 'ltr' && !hasArabic(admin.title), `admin: page language follows ADMIN_LANG (${ADMIN_LANG}), and lang, dir and title agree`);
-ok([...ARABIC_PAGES, 'admin', 'home', 'coach', 'zzz'].every(p => { const m = pageMeta(p); return (m.lang === 'ar') === (m.dir === 'rtl') && (m.lang === 'ar') === hasArabic(m.description); }), 'for every route lang, dir and description language agree (they cannot drift apart)');
+ok([...ARABIC_PAGES, 'admin', 'home', 'coach', 'zzz'].every(p => ['ar', 'en'].every(l => { const m = pageMeta(p, l); return (m.lang === 'ar') === (m.dir === 'rtl') && (m.lang === 'ar') === hasArabic(m.description) && (m.title === 'USAM Language' || (m.lang === 'ar') === hasArabic(m.title.replace('USAM Language', ''))); })), 'for every route and both choices lang, dir, title and description language agree (they cannot drift apart)');
 ok(routeOf('#coach') === 'coach' && routeOf('#reset-password/abc123') === 'reset-password' && routeOf('#account?x=1') === 'account' && routeOf('') === 'landing' && routeOf('#') === 'landing', 'routeOf reads the route name from a location hash');
 
 // ---- applyPageMeta moves lang, dir, title and description together ----
@@ -47,8 +54,12 @@ const fakeDoc = () => {
 };
 {
   const {doc, attrs, metas} = fakeDoc();
-  applyPageMeta('pricing', doc);
-  ok(attrs.lang === 'ar' && attrs.dir === 'rtl' && hasArabic(doc.title) && metas.length === 1 && hasArabic(metas[0].a.content), 'applyPageMeta(pricing) sets lang, dir, title and a description together (creating the meta tag if missing)');
+  applyPageMeta('pricing', doc, 'ar');
+  ok(attrs.lang === 'ar' && attrs.dir === 'rtl' && hasArabic(doc.title) && metas.length === 1 && hasArabic(metas[0].a.content), 'applyPageMeta(pricing, ar) sets lang, dir, title and a description together (creating the meta tag if missing)');
+  applyPageMeta('pricing', doc, 'en');
+  ok(attrs.lang === 'en' && attrs.dir === 'ltr' && !hasArabic(doc.title) && !hasArabic(metas[0].a.content) && getActiveLang() === 'en', 'applyPageMeta(pricing, en) gives the English version and tells the translator which language is on screen');
+  applyPageMeta('pricing', doc, 'ar');
+  ok(getActiveLang() === 'ar', 'and on the Arabic version the translator follows');
   applyPageMeta('coach', doc);
   ok(attrs.lang === 'en' && attrs.dir === 'ltr' && /^Coach|AI coach/.test(doc.title) && metas.length === 1 && !hasArabic(metas[0].a.content), 'applyPageMeta(coach) switches all four to English and reuses the same meta tag');
 }
@@ -56,7 +67,7 @@ const fakeDoc = () => {
 // ---- wiring in the client ----
 console.log('-- wiring');
 const html = await read('index.html'), main = await read('src/main.jsx'), marketing = await read('src/Marketing.jsx');
-ok(/<html lang="ar" dir="rtl">/.test(html) && /<title>[^<]*[\u0600-\u06FF][^<]*<\/title>/.test(html), 'index.html starts as the Arabic landing page (lang ar, dir rtl, Arabic title), the default route');
+ok(/<html lang="en" dir="ltr">/.test(html) && /<title>[^<]*A language you live[^<]*<\/title>/.test(html) && !/[\u0600-\u06FF]/.test(html), 'index.html starts as the English landing page (lang en, dir ltr, English title, no Arabic), the default route');
 ok(/applyPageMeta\(page\)\},\[page\]\)/.test(main) && /applyPageMeta\(routeOf\(location\.hash\)\)/.test(main), 'main.jsx applies the page meta on every route change and once before the first render');
 ok(!/document\.title\s*=/.test(marketing) && !/document\.documentElement\.lang/.test(main), 'there is one place that sets the title and the language (no second writer)');
 
@@ -100,4 +111,5 @@ delete globalThis.matchMedia;
 ok(motionBehavior() === 'smooth', 'without matchMedia (Node, old browsers) it falls back to smooth');
 
 if (failures) { console.error(`\nPage meta / motion tests FAILED (${failures}).`); process.exit(1); }
+setActiveLang('en');
 console.log('\nPage meta / motion tests passed.');
