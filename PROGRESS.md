@@ -1,6 +1,6 @@
 # USAM Language: progress
 
-Updated: 2026-12-17. Live: `94c2bea` (last owner-run deploy). Main: `be296af` (PR 112).
+Updated: 2026-12-21. Live: `94c2bea` (last owner-run deploy; it changes when the owner runs block B of `DEPLOY-2026-12-21.md` and block C passes). Main: `088cc5d` (PR 118, packs 2-25).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
 **Overall: about 88% (see the count at the end).**
@@ -93,7 +93,7 @@ A3 and A5 (they close with C1, C16 and D20).
 | C13 | Streak freeze | ✅ | PR 112 |
 | C14 | Friends and duels | ✅ | pack 13: friend codes, requests and seven-day XP duels; scores come from server-recorded learning XP, names are shortened and no email or phone is shared |
 | C15 | Teacher mode | ✅ code / ⛔ needs `TEACHER_MODE=on` and `TEACHER_EMAILS` | pack 14: classes joined by an 8-character code, assignments and completions, teacher view with shortened names, completions and 7-day XP. Off by default; teachers are the verified emails the owner lists |
-| C16 | Offline lesson packs | 🟡 | PWA and service worker exist; no packs |
+| C16 | Offline lesson packs | 🟡 | built by Claude in [PR 146](https://github.com/mohamedsaber3108/New_English/pull/146) (branch `claude/c16-offline-packs`, behind `OFFLINE_PACKS=on`, notes in `docs/OFFLINE_PACKS.md`); open, CI green, not merged |
 | C17 | Scene words into review | ✅ | already built: activity words become review cards (`server/learning.js`) |
 | C18 | Listening lessons with clickable transcript | ✅ | pack 2: each sentence plays on click, "listen to all" marks the current sentence |
 | C19 | A/B tests on engine settings | ✅ | pack 15: Control Center > Experiments. One setting, B for 10-90% of signed-in learners (stable hash, not told), comeback rate and XP per group with a z-test, up to 3 running. Only per-learner settings can be tested; it never changes the Control Center value itself. Audited |
