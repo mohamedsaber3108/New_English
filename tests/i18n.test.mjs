@@ -5,6 +5,7 @@ import {readFile, readdir, mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {transformWithEsbuild} from 'vite';
+import {setActiveLang} from '../client/src/i18n/lang.js';
 import {t as tDefault, has, createI18n, pluralCategory, formatNumber, formatDate, formatTime, formatDateTime, messages, PLURAL_CATEGORIES, DEFAULT_DIGITS, TIME_ZONE, LOCALE} from '../client/src/i18n/index.js';
 
 let failures = 0;
@@ -35,7 +36,9 @@ console.log('-- t(key, vars)');
 {
   const {t, warnings} = make({'a.hello': 'أهلًا {name}'}, {dev: false});
   ok(t('missing') === 'missing' && t('a.hello') === 'أهلًا {name}' && warnings.length === 0, 'in production (dev: false) there are no warnings, and the fallback is the same');
-  ok(tDefault('common.save') === 'حفظ' && has('common.save') && !has('nope') && !has('constructor') && tDefault('common.cancel') === 'إلغاء', 'the default translator reads the Arabic table');
+  setActiveLang('ar');
+  ok(tDefault('common.save') === 'حفظ' && has('common.save') && !has('nope') && !has('constructor') && tDefault('common.cancel') === 'إلغاء', 'the default translator reads the Arabic table while the Arabic version is on screen');
+  setActiveLang('en');
 }
 
 console.log('-- plural rules');
@@ -94,7 +97,7 @@ console.log('-- <Ltr>');
 console.log('-- files and docs');
 {
   const files = await readdir(new URL('../client/src/i18n/', import.meta.url));
-  ok(['index.js', 'messages.ar.js', 'Ltr.jsx'].every(f => files.includes(f)), 'the helper has index.js, messages.ar.js and Ltr.jsx');
+  ok(['index.js', 'messages.ar.js', 'messages.en.js', 'lang.js', 'react.js', 'Ltr.jsx'].every(f => files.includes(f)), 'the helper has index.js, the two message tables, lang.js, react.js and Ltr.jsx');
   const src = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f));
   const users = []; for (const f of src) if (/["']\.\/i18n(\/[\w.]*)?["']/.test(await read('../client/src/' + f))) users.push(f);
   ok(users.length === 0, `no existing screen imports the helper yet${users.length ? ' - FOUND: ' + users.join(', ') : ''}`);
