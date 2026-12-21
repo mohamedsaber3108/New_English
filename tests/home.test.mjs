@@ -1,6 +1,7 @@
 // FE-12 learner home: sessions finished today, one Continue card, every skill estimate. True numbers only.
 import {readFile} from 'node:fs/promises';
 import {continueTarget, sessionsToday, showSkillEstimates, skillLevels, validDate} from '../client/src/home.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -35,7 +36,7 @@ ok(levels.length === 8 && levels[0].name === 'Speaking' && levels[0].value === 4
 ok(JSON.stringify(skillLevels({A: 120, B: -4, C: 33.6, D: 'x'})) === JSON.stringify([{name: 'A', value: 100}, {name: 'B', value: 0}, {name: 'C', value: 34}]), 'values are kept in 0-100 and non-numbers are dropped');
 ok(skillLevels(undefined).length === 0, 'no skills: empty list');
 
-const main = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8');
+const main = await readClient('main.jsx');
 const dash = main.slice(main.indexOf('function Dashboard('), main.indexOf('function ', main.indexOf('function Dashboard(') + 20));
 ok(/skillLevels\(p\.skills\)/.test(dash) && !/\.slice\(0,6\)/.test(dash), 'the home skill snapshot uses every skill');
 ok(/sessionsToday\(p\.sessions\)/.test(dash) && /Finished today \(your local time\)/.test(dash) && /your daily plan \(not measured time\)/.test(dash), 'the daily card shows sessions finished today (labelled local time) and labels the minutes as a plan');

@@ -4,10 +4,11 @@ import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 import {createStage3} from '../server/stage3/service.js';
 import {DEFAULT_GAMIFY_CONFIG, LEAGUES, leagueTable, leagueZones, settleLeague} from '../server/stage3/gamify.js';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const src = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
+const src = async p => { const t = await readFile(new URL('../' + p, import.meta.url), 'utf8'); return /^client\/src\/.*\.jsx$/.test(p) ? expandKeys(t) : t; }; // screens: the texts put back in place of t('key')
 const cfg = {...DEFAULT_GAMIFY_CONFIG, promote: 2, demote: 2};
 const people = (n, tier) => Array.from({length: n}, (_, i) => ({id: 't' + tier + 'p' + i, tier, weekXp: (n - i) * 10}));
 

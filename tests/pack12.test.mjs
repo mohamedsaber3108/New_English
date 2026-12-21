@@ -2,6 +2,7 @@
 // no microphone or audio leaves the browser, so no server is involved.
 import {readFile} from 'node:fs/promises';
 import {detectPitch, downsample, pitchContour, modelContour, compareContours, pitchFeedback, resample, capturePitch} from '../client/src/stage3/pitch.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -54,8 +55,8 @@ ok(pitchFeedback(null).includes('could not hear') && pitchFeedback({match: 80}).
 
 console.log('-- privacy and wiring');
 const src = await readFile(new URL('../client/src/stage3/pitch.js', import.meta.url), 'utf8');
-const voice = await readFile(new URL('../client/src/stage3/VoiceStudio.jsx', import.meta.url), 'utf8');
-const overlay = await readFile(new URL('../client/src/stage3/PitchOverlay.jsx', import.meta.url), 'utf8');
+const voice = await readClient('stage3/VoiceStudio.jsx');
+const overlay = await readClient('stage3/PitchOverlay.jsx');
 ok(!/fetch\(|XMLHttpRequest|sendBeacon|MediaRecorder/.test(src), 'the pitch module never uploads audio or opens a network request');
 ok(/capturePitch\(\)/.test(voice) && /mode === 'shadow'/.test(voice) && /<PitchOverlay/.test(voice), 'Voice Studio captures pitch only in shadowing mode and renders the overlay');
 ok(/pitchStop\.current\?\.stop\(\)/.test(voice) && /starting\.current/.test(voice) && /mounted\.current/.test(voice) && /cap\?\.stop\(\)/.test(voice) && /finishPitch\(session\)/.test(voice), 'the pitch stream is stopped on cleanup, a failed start, a late start and a stale session');

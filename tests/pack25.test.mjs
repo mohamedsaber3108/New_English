@@ -5,10 +5,11 @@ import * as repo from '../server/db/repo.js';
 import {createStage3} from '../server/stage3/service.js';
 import {parseActivity} from '../server/learning.js';
 import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const src = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
+const src = async p => { const t = await readFile(new URL('../' + p, import.meta.url), 'utf8'); return /^client\/src\/.*\.jsx$/.test(p) ? expandKeys(t) : t; }; // screens: the texts put back in place of t('key')
 
 const db = await createDb({databaseUrl: '', dataDir: 'memory://'});
 try {

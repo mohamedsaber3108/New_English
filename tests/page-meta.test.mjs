@@ -4,11 +4,12 @@ import {readFile, readdir} from 'node:fs/promises';
 import {pageMeta, applyPageMeta, routeOf, ARABIC_PAGES, BILINGUAL_PAGES, hasBothLanguages, ADMIN_LANG, WORKSPACE_PAGES, EN_EXTRA_ROUTES} from '../client/src/pageMeta.js';
 import {motionBehavior} from '../client/src/motion.js';
 import {getActiveLang, setActiveLang} from '../client/src/i18n/lang.js';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const hasArabic = s => /[\u0600-\u06FF]/.test(s);
-const read = p => readFile(new URL('../client/' + p, import.meta.url), 'utf8');
+const read = async p => { const t = await readFile(new URL('../client/' + p, import.meta.url), 'utf8'); return /\.jsx$/.test(p) ? expandKeys(t) : t; };
 
 // ---- language, direction, title per route ----
 console.log('-- page meta');
