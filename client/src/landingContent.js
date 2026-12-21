@@ -1,8 +1,10 @@
 // ADM-23: the published landing text from GET /api/landing-content, block by block. A block that is missing keeps its
 // built-in text, so a failed or empty answer changes nothing. The values are printed as React text (escaped), never as HTML.
-export const pick = (cms, key, fallback) => typeof cms?.[key] === 'string' && cms[key].trim() ? cms[key] : fallback;
-export const pickFaqs = (cms, fallback) => {
-  const list = Array.isArray(cms?.faqs) ? cms.faqs.filter(f => typeof f?.q === 'string' && typeof f?.a === 'string' && f.q && f.a).map(f => [f.q, f.a]) : [];
+// `lang` 'ar' (the default) reads the Arabic block, 'en' reads the English block (the key + 'En'); an empty block keeps the built-in text.
+export const pick = (cms, key, fallback, lang = 'ar') => { const k = lang === 'en' ? key + 'En' : key; return typeof cms?.[k] === 'string' && cms[k].trim() ? cms[k] : fallback; };
+export const pickFaqs = (cms, fallback, lang = 'ar') => {
+  const [qk, ak] = lang === 'en' ? ['qEn', 'aEn'] : ['q', 'a'];
+  const list = Array.isArray(cms?.faqs) ? cms.faqs.filter(f => typeof f?.[qk] === 'string' && typeof f?.[ak] === 'string' && f[qk] && f[ak]).map(f => [f[qk], f[ak]]) : [];
   return list.length ? {items: list, published: true} : {items: fallback, published: false};
 };
 
@@ -36,7 +38,7 @@ export const billingText = (a, preview, lang = 'ar') => {
 // billing question is dropped (the fixed one stays). The compact view (Home, Pricing) shows 4 items at most and keeps the
 // billing items, so it shows fewer published ones.
 export function faqList(cms, builtin, {compact = false, preview = false, lang = 'ar'} = {}) {
-  const {items, published} = pickFaqs(cms, builtin);
+  const {items, published} = pickFaqs(cms, builtin, lang);
   if (!published) return items.slice(0, compact ? 4 : undefined).map(([q, a]) => ({q, a: billingText(a, preview, lang), fixed: false}));
   const fixed = billingFaqs(lang).map(([q, a]) => ({q, a: billingText(a, preview, lang), fixed: true}));
   const own = items.filter(([q]) => !billingFaqs(lang).some(([b]) => b === q));

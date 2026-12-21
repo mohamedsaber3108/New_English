@@ -7,15 +7,18 @@
 import {createHash} from 'node:crypto';
 
 export const LANDING_KEY = 'landing_content';
-export const LIMITS = {heroTitle: 80, heroEm: 80, heroSubtitle: 300, cta: 40, faqQ: 150, faqA: 600, faqs: 12};
+export const LIMITS = {heroTitle: 80, heroEm: 80, heroSubtitle: 300, cta: 40, faqQ: 150, faqA: 600, faqs: 12, heroTitleEn: 80, heroEmEn: 80, heroSubtitleEn: 300, ctaEn: 40};
 export const HISTORY_MAX = 30; // shortcut: only the last 30 versions are listed (not their text); move to a table if full history is needed
-const BLOCKS = ['heroTitle', 'heroEm', 'heroSubtitle', 'cta', 'faqs'];
+// Each text block has an Arabic text (the key) and an English text (the key + 'En'). The English page shows the English text and the
+// Arabic page the Arabic one; a block left empty keeps the page's built-in text in that language. A question can have an Arabic pair
+// (q, a), an English pair (qEn, aEn) or both.
+const BLOCKS = ['heroTitle', 'heroEm', 'heroSubtitle', 'cta', 'heroTitleEn', 'heroEmEn', 'heroSubtitleEn', 'ctaEn', 'faqs'];
 const bad = message => Object.assign(Error(message), {status: 400});
 
 // Prices live on the pricing page, so an amount next to a currency (جنيه, EGP, ج.م) is refused. Arabic-Indic digits are
 // read as digits. shortcut: only digits next to a currency word are caught (not "three hundred pounds" in words, and not a
 // currency written another way); widen the list if editors find a way around it.
-const AMOUNT = '[0-9][0-9,.\\u066B\\u066C]*', CURRENCY = '(?:\\u062C\\u0646\\u064A\\u0647|\\u062C\\u0646\\u064A\\u0629|EGP|\\u062C\\s?\\.\\s?\\u0645\\.?)';
+const AMOUNT = '[0-9][0-9,.\\u066B\\u066C]*', CURRENCY = '(?:\\u062C\\u0646\\u064A\\u0647|\\u062C\\u0646\\u064A\\u0629|EGP|pounds?|\\u062C\\s?\\.\\s?\\u0645\\.?)';
 const PRICE_RE = new RegExp(`${AMOUNT}\\s*${CURRENCY}|${CURRENCY}\\s*${AMOUNT}`, 'i');
 const asciiDigits = s => s.replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x6F0);
 const text = (v, max, name) => {
@@ -46,15 +49,22 @@ export function parseContent(body = {}) {
   if (c.faqs !== undefined && c.faqs !== null) {
     if (!Array.isArray(c.faqs)) throw bad('faqs must be a list.');
     if (c.faqs.length > LIMITS.faqs) throw bad(`At most ${LIMITS.faqs} questions.`);
+    const pair = (f, i, qk, ak, label) => {
+      const q = text(f[qk] ?? '', LIMITS.faqQ, `${label}${i + 1}`), a = text(f[ak] ?? '', LIMITS.faqA, `${label === 'Question ' ? 'Answer ' : 'English answer '}${i + 1}`);
+      if (!q && !a) return null;
+      if (!q || !a) throw bad(`${label}${i + 1} needs both a question and an answer.`);
+      return [q, a];
+    };
     const faqs = c.faqs.map((f, i) => {
       if (!f || typeof f !== 'object' || Array.isArray(f)) throw bad(`Question ${i + 1} is not valid.`);
-      const q = text(f.q ?? '', LIMITS.faqQ, `Question ${i + 1}`), a = text(f.a ?? '', LIMITS.faqA, `Answer ${i + 1}`);
-      if (!q && !a) return null;
-      if (!q || !a) throw bad(`Question ${i + 1} needs both a question and an answer.`);
-      return {q, a};
+      const ar = pair(f, i, 'q', 'a', 'Question '), en = pair(f, i, 'qEn', 'aEn', 'English question ');
+      if (!ar && !en) return null;
+      return {...(ar ? {q: ar[0], a: ar[1]} : {}), ...(en ? {qEn: en[0], aEn: en[1]} : {})};
     }).filter(Boolean);
-    const seen = new Map();
-    faqs.forEach((f, i) => { const k = sameQuestion(f.q); if (seen.has(k)) throw bad(`Question ${i + 1} repeats an earlier question (the same as question ${seen.get(k) + 1}). Each question may appear once.`); seen.set(k, i); });
+    for (const [k, label] of [['q', 'Question'], ['qEn', 'English question']]) {
+      const seen = new Map();
+      faqs.forEach((f, i) => { if (!f[k]) return; const key = sameQuestion(f[k]); if (seen.has(key)) throw bad(`${label} ${i + 1} repeats an earlier question (the same as question ${seen.get(key) + 1}). Each question may appear once.`); seen.set(key, i); });
+    }
     if (faqs.length) out.faqs = faqs;
   }
   if (!Object.keys(out).length) throw bad('Write at least one block.');
