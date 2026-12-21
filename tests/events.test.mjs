@@ -3,6 +3,7 @@
 // consent (SHC-4: no X-Consent-Analytics header -> 403, nothing stored, the consent event too), the consent event has
 // no user id, migration 007 and its down file, GET catalog. The browser send gate itself is tested in tests/consent.test.mjs.
 import {spawn} from 'node:child_process';
+import {readClient} from './i18n-source.mjs';
 import {mkdtemp, rm, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -106,7 +107,7 @@ finally {
 // ---------------------------------------------------------------- docs
 const doc = await readFile(new URL('../docs/PRIVACY_RETENTION.md', import.meta.url), 'utf8');
 ok(/ADM-11/.test(doc) && /\/api\/events\/catalog/.test(doc) && /007_event_traffic/.test(doc) && /CTA_IDS/.test(doc) && /APP_ENV/.test(doc), 'docs/PRIVACY_RETENTION.md documents the event catalog, the allowlists, APP_ENV, the catalog route and migration 007');
-const customerJsx = await readFile(new URL('../client/src/Customer.jsx', import.meta.url), 'utf8');
+const customerJsx = await readClient('Customer.jsx');
 ok(/سجل استخدام الصفحات: [٠-٩]+ يومًا ثم يُحذف تلقائيًا، ويُسجَّل فقط بعد اختيارك «السماح بالقياس»/.test(customerJsx), 'the privacy page says usage events are recorded only after the visitor allows measurement');
 {
   // one consent rule (SHC-4): the server checks the header, never a body field, and the catalog route says so

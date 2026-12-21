@@ -1,10 +1,11 @@
 // Pack 20 (D21): captions and keyboard-only use of the scene player.
 import {readFile} from 'node:fs/promises';
 import {readCaps, saveCaps, CAPS_KEY, DEFAULT_CAPS} from '../client/src/stage3/captions.js';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const src = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
+const src = async p => { const t = await readFile(new URL('../' + p, import.meta.url), 'utf8'); return /^client\/src\/.*\.jsx$/.test(p) ? expandKeys(t) : t; }; // screens: the texts put back in place of t('key')
 const mem = (init = {}) => ({d: {...init}, getItem(k) { return Object.hasOwn(this.d, k) ? this.d[k] : null; }, setItem(k, v) { this.d[k] = String(v); }});
 const store = (init = {}) => { const m = mem(init); const f = () => m; f.m = m; return f; };
 

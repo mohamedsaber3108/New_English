@@ -1,7 +1,11 @@
 // SHC-3: the Arabic message table. Keys are flat, dotted names (`area.thing`). A value is a string, or a plural object with all
 // six Arabic categories (zero, one, two, few, many, other); `{count}` and any other `{name}` is filled from the variables.
 // Numbers put into a message are written with Latin digits (see docs/I18N.md). Add a message here, then call t('area.thing').
-export const ar = {
+import {marketingAr} from './areas/marketing.ar.js';
+import {accountAr} from './areas/account.ar.js';
+import {portalAr} from './areas/portal.ar.js';
+
+const base = {
   'common.save': 'حفظ',
   'common.cancel': 'إلغاء',
   'common.delete': 'حذف',
@@ -17,3 +21,4 @@ export const ar = {
   'streak.days': {zero: 'لا أيام متتالية', one: 'يوم واحد متتالٍ', two: 'يومان متتاليان', few: '{count} أيام متتالية', many: '{count} يومًا متتاليًا', other: '{count} يوم متتالٍ'},
   'order.items': {zero: 'لا طلبات', one: 'طلب واحد', two: 'طلبان', few: '{count} طلبات', many: '{count} طلبًا', other: '{count} طلب'},
 };
+export const ar = {...base, ...marketingAr, ...accountAr, ...portalAr};

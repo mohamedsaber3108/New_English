@@ -3,6 +3,7 @@
 // English button names inside the Arabic lines are kept in English (wrapped in <bdi>), so the learner finds them.
 import React, {useEffect, useState} from 'react';
 import './arHelp.css';
+import {t} from './i18n/index.js';
 
 export const AR_HELP_KEY = 'usam.arhelp';
 const read = () => { try { return localStorage.getItem(AR_HELP_KEY) === '1'; } catch { return false; } };
@@ -29,7 +30,7 @@ export function ArHelp({children}) {
 }
 const En = ({children}) => <bdi lang="en" dir="ltr">{children}</bdi>;
 export const AR_HELP = {
-  voice: <>اختر جملة واضغط «<En>Listen</En>» لتسمعها، ثم اضغط «<En>Start recording</En>» وقل الجملة. الكلمات الخضراء صحيحة، والذهبية قريبة، والمرجانية تحتاج محاولة أخرى، وستجد نصيحة للأصوات التي تحتاج تدريبًا. في «<En>Listen & type</En>» اكتب ما تسمعه.</>,
+  voice: <>اختر جملة واضغط «<En>{t('arhelp.ar_help.1')}</En>» لتسمعها، ثم اضغط «<En>{t('arhelp.ar_help.2')}</En>» وقل الجملة. الكلمات الخضراء صحيحة، والذهبية قريبة، والمرجانية تحتاج محاولة أخرى، وستجد نصيحة للأصوات التي تحتاج تدريبًا. في «<En>{t('arhelp.ar_help.3')}</En>» اكتب ما تسمعه.</>,
   situations: <>اختر موقفًا وتحدث أو اكتب ردك بالإنجليزية. إذا لم تعرف ماذا تقول، استخدم الاقتراحات فوق مربع الكتابة. تحصل على نجوم عندما تُنجز أهداف الموقف.</>,
   reader: <>اختر مستواك ثم نصًا. اضغط على الكلمة المسطّرة لترى معناها، واضغط ▶ بجوار الجملة لتسمعها. احفظ الكلمات الجديدة لتعود إليك في المراجعة.</>,
 };

@@ -1,6 +1,7 @@
 // SHC-4: the consent purpose list, the stored choice (old values still read), hasConsent, and the provider list kept in
 // step with docs/PRIVACY_RETENTION.md and wired into the banner and the privacy page.
 import {readFile, readdir} from 'node:fs/promises';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -109,17 +110,20 @@ ok(/removeForUser\(q, userId\) \{ await q\.query\('DELETE FROM payment_events WH
 
 // one number for "180 days": consent.js, the server default and the privacy page agree
 const serverDefault = Number(/ANALYTICS_RETENTION_DAYS \|\| (\d+)/.exec(cust)?.[1]);
-const page = await src('client/src/Customer.jsx');
+const page = await readClient('Customer.jsx');
 const toAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 ok(c.ANALYTICS_RETENTION_DAYS === serverDefault, `consent.js ANALYTICS_RETENTION_DAYS (${c.ANALYTICS_RETENTION_DAYS}) equals the server default (${serverDefault})`);
 ok(c.PURPOSES.find(p => p.id === 'analytics').text.includes(toAr(serverDefault) + ' يومًا') && page.includes('سجل استخدام الصفحات: ' + toAr(serverDefault) + ' يومًا'), 'the banner text and the privacy page state the same number of days');
 ok(doc.includes('deleted after 180 days') && /client\/src\/consent\.js/.test(doc.slice(doc.indexOf('deleted after 180 days'), doc.indexOf('deleted after 180 days') + 200)), 'the doc sentence about 180 days names consent.js');
 ok(/لا يشمل المدرب والدفع والبريد/.test(c.FEATURES_NOTE) && /Default taken, owner may change/.test(doc), 'the analytics choice is said not to cover the coach, checkout and email (default taken, owner may change)');
+// the English lists keep step with the Arabic originals: same ids, same order, same retention number, same providers as the doc
+ok(c.PURPOSES_EN.map(p => p.id + p.required).join() === c.PURPOSES.map(p => p.id + p.required).join() && c.PROVIDERS_EN.map(p => p.id).join() === c.PROVIDERS.map(p => p.id).join(), 'the English purposes and providers have the same ids, order and required flags as the Arabic ones');
+ok(c.PURPOSES_EN.find(p => p.id === 'analytics').text.includes(`${c.ANALYTICS_RETENTION_DAYS} days`) && !/[\u0600-\u06FF]/.test(JSON.stringify([c.PURPOSES_EN, c.PROVIDERS_EN, c.FEATURES_NOTE_EN])), 'the English analytics text names the same number of days, and the English lists hold no Arabic');
 
 // wiring: the banner and the privacy page read the lists, and nothing else writes the key by hand
-const extras = await readFile(new URL('../client/src/PortalExtras.jsx', import.meta.url), 'utf8');
-const marketing = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
-ok(/PURPOSES\.map/.test(extras) && /PROVIDERS\.map/.test(extras), 'the banner and the privacy page render the two lists');
+const extras = await readClient('PortalExtras.jsx');
+const marketing = await readClient('Marketing.jsx');
+ok(/purposesFor\(getActiveLang\(\)\)\.map/.test(extras) && /providersFor\(getActiveLang\(\)\)\.map/.test(extras), 'the banner and the privacy page render the two lists');
 ok(/addEventListener\('storage'/.test(extras) && /e\.key===CONSENT_KEY/.test(extras), 'a choice made in another tab is picked up (storage event)');
 const bannerSrc = extras.slice(extras.indexOf('export function ConsentBanner'), extras.indexOf('export function ConsentChoices'));
 const bannerButtons = [...bannerSrc.matchAll(/<button([^]*?)>(?:الضروري فقط|السماح بالقياس)<\/button>/g)].map(m => m[1].replace(/\s*onClick=\{\(\)=>saveConsent\((true|false)\)\}/, '').trim());
@@ -165,7 +169,7 @@ const after = [];
   const inside = g.fromUserGesture();
   if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator;
   ok(outside === false && inside === true, 'fromUserGesture: false without user activation, true inside a click');
-  const mainJsx = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8'), mkt = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
+  const mainJsx = await readFile(new URL('../client/src/main.jsx', import.meta.url), 'utf8'), mkt = await readClient('Marketing.jsx');
   ok(/const say=\(text,rate=1\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const listen=\(onText,onEnd\)=>\{const R=[^;]*;if\(!R\|\|!fromUserGesture\(\)\)return false;/.test(mainJsx) && /const play=\(\)=>\{if\(!\('speechSynthesis'in window\)\|\|!fromUserGesture\(\)\)return;/.test(mkt), 'read-aloud, voice typing and the landing demo start only from a user gesture');
   // every say(...) / listen(...) / play call sits in a click handler, with no await before it in that handler
   const callers = [...(mainJsx + mkt).matchAll(/onClick=\{(\(\)=>\{?[^}]*?\b(?:say|listen)\(|play\})/g)].length;

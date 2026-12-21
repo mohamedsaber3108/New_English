@@ -2,6 +2,7 @@
 // without an approval note, attribution text carries each package's own copyright line, docs/SOURCES.md lists every row,
 // and the browser gets only client/src/attributions.js (id, name, attribution), equal to the registry's attributions().
 import {readFile, readdir, access} from 'node:fs/promises';
+import {readClient} from './i18n-source.mjs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {SOURCES, TIERS, APPROVAL_PENDING, attributions, licenseFiles} from '../server/sources.js';
@@ -101,7 +102,7 @@ ok(uncIds.every(id => unc.includes('- ' + id + ':')), `docs/SOURCES.md lists eve
 ok(runtimeC.every(s => unc.includes('- ' + s.id + ':') && unc.slice(unc.indexOf('- ' + s.id + ':')).split('\n')[0].includes(APPROVAL_PENDING)), 'docs/SOURCES.md lists the tier C runtime rows under "needs the owner" with "owner approval pending"');
 ok(/Default taken, owner may change/.test(doc) && /runtime[^.]*exempt/i.test(doc) && /by file name/.test(doc), 'docs/SOURCES.md states the runtime exemption (default taken) and that detection is by file name');
 ok(!/\/home\//.test(JSON.stringify(ATTRIBUTIONS)) && !/\/home\//.test(doc), 'no absolute home path in what ships or in the doc');
-const marketing = await readFile(join(ROOT, 'client/src/Marketing.jsx'), 'utf8');
+const marketing = await readClient('Marketing.jsx');
 const attr = await readFile(join(ROOT, 'client/src/Attribution.jsx'), 'utf8');
 ok(/function About\(\)\{[^]*?<Attribution\/>/.test(marketing), 'the about page renders the attribution block');
 ok(/ATTRIBUTIONS\.map/.test(attr) && /import \{ATTRIBUTIONS\}/.test(attr) && attr.includes('./attributions.js'), 'the attribution block renders client/src/attributions.js');

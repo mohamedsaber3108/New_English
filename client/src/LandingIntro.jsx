@@ -1,3 +1,4 @@
+import {t} from './i18n/index.js';
 // Landing intro (FE-10 / ENG-FE-08): two speech bubbles, Arabic then English, for about 5 seconds, over the landing page.
 // The page renders underneath from the start (the intro only overlays it), so the page's own paint is not delayed.
 // Shown once per visit and never under reduced motion (see intro.js). Skip is first in the tab order and gets focus when
@@ -48,10 +49,10 @@ export default function LandingIntro() {
   }, [show]);
   if (!show) return null;
   return <div className="m-intro" data-intro="on" ref={rootRef}>
-    <button type="button" className="m-intro-skip" ref={skipRef} onClick={finish}>تخطي المقدمة</button>
+    <button type="button" className="m-intro-skip" ref={skipRef} onClick={finish}>{t('intro.landing_intro.1')}</button>
     <div className="m-intro-stage" aria-hidden="true">
       <svg className="m-intro-wave" viewBox="0 0 120 24" focusable="false">{[8, 16, 10, 20, 12, 18, 9, 15, 11].map((h, i) => <rect key={i} x={i * 13 + 2} y={12 - h / 2} width="6" height={h} rx="3"/>)}</svg>
-      <p className="m-intro-bubble m-intro-ar" lang="ar" dir="rtl">أهلًا! جاهز تتكلم؟</p>
+      <p className="m-intro-bubble m-intro-ar" lang="ar" dir="rtl">{t('intro.landing_intro.2')}</p>
       <p className="m-intro-bubble m-intro-en" lang="en" dir="ltr">Hi! Ready to talk?</p>
       <span className="m-intro-typing"><i/><i/><i/></span>
     </div>

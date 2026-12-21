@@ -11,22 +11,30 @@ export function monthsSaved(monthly, yearly) {
 }
 
 const AR_MONTHS = n => n === 1 ? 'شهر' : n === 2 ? 'شهران' : n <= 10 ? `${n} أشهر` : `${n} شهرًا`;
+const EN_MONTHS = n => n === 1 ? '1 month' : `${n} months`;
 // The saving line for one plan: "شهران توفير" for whole months, "توفير 840 جنيه" otherwise, or '' when nothing is saved.
-export function savingText(monthly, yearly) {
+// `lang` is 'ar' (the default, as before) or 'en' ("Save 2 months", "Save 840 EGP").
+export function savingText(monthly, yearly, lang = 'ar') {
   const m = monthsSaved(monthly, yearly), s = yearlySaving(monthly, yearly);
+  if (lang === 'en') return m ? `Save ${EN_MONTHS(m)}` : s > 0 ? `Save ${s} EGP` : '';
   return m ? `${AR_MONTHS(m)} توفير` : s > 0 ? `توفير ${s} جنيه` : '';
 }
 
 // The yearly toggle claim covers every plan, so it is shown only when all plans save the same whole months.
-export function toggleSaving(prices) {
+export function toggleSaving(prices, lang = 'ar') {
   const plans = Object.values(prices || {});
   if (!plans.length) return '';
   const months = plans.map(p => monthsSaved(p?.monthly, p?.yearly));
-  return months.every(m => m > 0 && m === months[0]) ? `${AR_MONTHS(months[0])} توفير` : '';
+  if (!months.every(m => m > 0 && m === months[0])) return '';
+  return lang === 'en' ? `Save ${EN_MONTHS(months[0])}` : `${AR_MONTHS(months[0])} توفير`;
 }
 
 export const PRICE_UNAVAILABLE = 'السعر غير متاح الآن';
 export const PRICE_LOADING = 'جاري تحميل الأسعار…';
+export const PRICE_UNAVAILABLE_EN = 'Price not available right now';
+export const PRICE_LOADING_EN = 'Loading prices…';
+export const priceUnavailable = lang => lang === 'en' ? PRICE_UNAVAILABLE_EN : PRICE_UNAVAILABLE;
+export const priceLoading = lang => lang === 'en' ? PRICE_LOADING_EN : PRICE_LOADING;
 export const PREVIEW_NOTE = {en: 'Preview: prices are shown on the live site.', ar: 'معاينة: تظهر الأسعار على الموقع الفعلي.'};
 
 // What a price spot shows: 'price' when the book has it; 'preview' in the static preview (no catalog there);
