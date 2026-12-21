@@ -21,6 +21,9 @@ ok(status(() => parseContent({heroSubtitleEn: 'Only 300 EGP a month'})) === 400 
 ok(parseContent({heroSubtitleEn: 'Plans for every level, from beginner to advanced'}).heroSubtitleEn.length > 20, 'ordinary English text with no price is fine');
 ok(status(() => parseContent({heroTitleEN: 'typo'})) === 400, 'a mistyped block name is still refused');
 
+ok(status(() => parseContent({heroSubtitleEn: 'From 300 Egyptian pounds'})) === 400 && status(() => parseContent({heroSubtitleEn: 'Only $300 a month'})) === 400 && status(() => parseContent({heroSubtitleEn: '£300'})) === 400 && status(() => parseContent({heroSubtitleEn: 'Pay 300 E\u00adGP'})) === 400 && status(() => parseContent({heroSubtitleEn: '\uFF13\uFF10\uFF10 EGP'})) === 400 && status(() => parseContent({heroSubtitleEn: 'EG\u200dP 300'})) === 400, 'more ways to write a price are refused: "300 Egyptian pounds", $, \u00a3, a soft hyphen, a joiner, full-width digits');
+ok(status(() => parseContent({heroSubtitleEn: 'Step 2. Pounding the same sound'})) === 0 && status(() => parseContent({heroSubtitleEn: 'Compound 3 words'})) === 0 && status(() => parseContent({heroSubtitleEn: 'Many pounds of effort'})) === 0 && status(() => parseContent({heroSubtitleEn: 'Join 2 free lessons'})) === 0, 'ordinary English that only contains the letters is not a price (compound 3, pounding, pounds of effort)');
+
 console.log('-- questions: an Arabic pair, an English pair, or both');
 const faq = parseContent({faqs: [{q: 'سؤال؟', a: 'جواب', qEn: 'A question?', aEn: 'An answer'}, {q: 'سؤال ٢', a: 'جواب ٢'}, {qEn: 'English only?', aEn: 'Yes'}, {q: '', a: '', qEn: '', aEn: ''}]}).faqs;
 ok(faq.length === 3 && faq[0].qEn === 'A question?' && faq[1].qEn === undefined && faq[2].q === undefined && faq[2].qEn === 'English only?', 'three kinds of question are kept; an empty one is dropped; no empty keys are added');
@@ -44,6 +47,9 @@ ok(en.length === 4 && en[0].q === 'Q en?' && en.slice(2).every(x => x.fixed) && 
 const ar = faqList(cms, [['built-in?', 'a']], {lang: 'ar'});
 ok(ar.length === 4 && ar[0].q === 'س؟' && ar[2].q === BILLING_FAQS[0][0], 'Arabic page: its own questions, then the fixed billing answers in Arabic');
 ok(faqList({}, [['built-in?', 'a']], {lang: 'en'})[0].q === 'built-in?', 'nothing published: the built-in list');
+
+const dupe = faqList({faqs: [{qEn: 'is there a free VERSION', aEn: 'mine'}, {qEn: 'My own?', aEn: 'x'}]}, [['b', 'b']], {lang: 'en'});
+ok(dupe.filter(x => x.q.toLowerCase().startsWith('is there a free')).length === 1 && dupe.find(x => /free version/i.test(x.q)).fixed === true, 'a published question that only differs in case or the end mark is replaced by the fixed billing question');
 
 console.log('-- the marketing page');
 const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');

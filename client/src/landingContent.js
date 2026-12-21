@@ -41,6 +41,7 @@ export function faqList(cms, builtin, {compact = false, preview = false, lang = 
   const {items, published} = pickFaqs(cms, builtin, lang);
   if (!published) return items.slice(0, compact ? 4 : undefined).map(([q, a]) => ({q, a: billingText(a, preview, lang), fixed: false}));
   const fixed = billingFaqs(lang).map(([q, a]) => ({q, a: billingText(a, preview, lang), fixed: true}));
-  const own = items.filter(([q]) => !billingFaqs(lang).some(([b]) => b === q));
+  const sameQ = q => String(q).toLowerCase().replace(/[\s?\u061F!.,\u060C]+/g, ' ').trim(); // case, spaces and end marks do not make a different question
+  const own = items.filter(([q]) => !billingFaqs(lang).some(([b]) => sameQ(b) === sameQ(q)));
   return [...own.slice(0, compact ? Math.max(4 - fixed.length, 0) : undefined).map(([q, a]) => ({q, a, fixed: false})), ...fixed];
 }

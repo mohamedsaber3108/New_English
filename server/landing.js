@@ -18,9 +18,14 @@ const bad = message => Object.assign(Error(message), {status: 400});
 // Prices live on the pricing page, so an amount next to a currency (جنيه, EGP, ج.م) is refused. Arabic-Indic digits are
 // read as digits. shortcut: only digits next to a currency word are caught (not "three hundred pounds" in words, and not a
 // currency written another way); widen the list if editors find a way around it.
-const AMOUNT = '[0-9][0-9,.\\u066B\\u066C]*', CURRENCY = '(?:\\u062C\\u0646\\u064A\\u0647|\\u062C\\u0646\\u064A\\u0629|EGP|pounds?|\\u062C\\s?\\.\\s?\\u0645\\.?)';
-const PRICE_RE = new RegExp(`${AMOUNT}\\s*${CURRENCY}|${CURRENCY}\\s*${AMOUNT}`, 'i');
-const asciiDigits = s => s.replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x6F0);
+const AMOUNT = '[0-9][0-9,.\\u066B\\u066C]*';
+// English currency words need a word edge, so "compound 2" or "Pounding" is not a price. Up to two words may sit between the number and the
+// currency ("300 Egyptian pounds"). A pound or dollar sign counts too.
+const CURRENCY = '(?:\\u062C\\u0646\\u064A\\u0647|\\u062C\\u0646\\u064A\\u0629|(?<![A-Za-z])(?:EGP|pounds?)(?![A-Za-z])|\\u062C\\s?\\.\\s?\\u0645\\.?)';
+const PRICE_RE = new RegExp(`${AMOUNT}\\s*(?:[A-Za-z]+\\s+){0,2}${CURRENCY}|${CURRENCY}\\s*${AMOUNT}|[\\u00A3$]\\s?${AMOUNT}|${AMOUNT}\\s?[\\u00A3$]`, 'i');
+// What the price check reads: Arabic-Indic and full-width digits as digits, and the invisible characters that could split a word
+// (soft hyphen, zero-width joiner, direction marks) taken out. The saved text is not changed by this.
+const asciiDigits = s => s.replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x6F0).replace(/[\uFF10-\uFF19]/g, d => d.charCodeAt(0) - 0xFF10).replace(/[\u00ad\u200d\u200e\u200f]/g, '');
 const text = (v, max, name) => {
   if (typeof v !== 'string') throw bad(`${name} must be text.`);
   // control characters out; bidi embedding/override/isolate controls (U+202A-202E, U+2066-2069) out, because they can make text
