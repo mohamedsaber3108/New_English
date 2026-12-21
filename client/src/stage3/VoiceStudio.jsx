@@ -11,10 +11,10 @@ import PitchOverlay from './PitchOverlay.jsx';
 import {t} from '../i18n/index.js';
 
 export const SENTENCE_LIBRARY = {
-  Everyday: [['A1', t('voice.sentence_library.1')], ['A1', t('voice.sentence_library.2')], ['A2', t('voice.sentence_library.3')], ['A2', t('voice.sentence_library.4')], ['B1', t('voice.sentence_library.5')]],
-  Travel: [['A2', t('voice.sentence_library.6')], ['A2', t('voice.sentence_library.7')], ['B1', t('voice.sentence_library.8')], ['B1', t('voice.sentence_library.9')], ['B2', t('voice.sentence_library.10')]],
-  Work: [['B1', t('voice.sentence_library.11')], ['B1', t('voice.sentence_library.12')], ['B2', t('voice.sentence_library.13')], ['B2', t('voice.sentence_library.14')], ['C1', t('voice.sentence_library.15')]],
-  'Tricky sounds': [['A2', t('voice.sentence_library.16')], ['B1', t('voice.sentence_library.17')], ['B1', t('voice.sentence_library.18')], ['B2', t('voice.sentence_library.19')], ['B2', t('voice.sentence_library.20')]],
+  Everyday: [['A1', 'Could I have a glass of water, please?'], ['A1', 'What time does the shop open?'], ['A2', 'I am looking for the nearest pharmacy.'], ['A2', 'Would you mind speaking a little slower?'], ['B1', 'I have been living here for about three years.']],
+  Travel: [['A2', 'I would like to check in for my flight.'], ['A2', 'Is breakfast included in the price?'], ['B1', 'Could you tell me how to get to the city centre?'], ['B1', 'My luggage did not arrive with the flight.'], ['B2', 'I was wondering whether I could change my seat.']],
+  Work: [['B1', 'Let me share my screen so everyone can see.'], ['B1', 'I will send you the report by Friday afternoon.'], ['B2', 'I see your point, but I have a different view.'], ['B2', 'Could we schedule a follow-up meeting next week?'], ['C1', 'Our priority is to deliver quality without missing the deadline.']],
+  'Tricky sounds': [['A2', 'Three thin thieves thought a thousand thoughts.'], ['B1', 'She sells seashells by the seashore.'], ['B1', 'Very well, we will wait for the weather.'], ['B2', 'The thirty-third birthday was on Thursday.'], ['B2', 'Peter prepared a perfect pitch for the project.']],
 };
 
 const MODES = [{id: 'repeat', label: t('voice.modes.1'), icon: Mic}, {id: 'shadow', label: 'Shadowing', icon: Headphones}, {id: 'dictation', label: t('voice.modes.2'), icon: Ear}];
