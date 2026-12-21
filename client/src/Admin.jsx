@@ -827,7 +827,7 @@ function ApprovalsScreen({onAuthLost}) {
         {detail(i)}
         <p>{t('admin.approvalsscreen.13')}{' '}<bdi lang="en" dir="ltr">{i.requestedByLabel}</bdi>{i.mine && <Badge>{t('admin.approvalsscreen.14')}</Badge>}</p>
         <p>{t('admin.approvalsscreen.15')}{' '}{i.reason}</p>
-        {i.mine ? <div className="ad-row"><span>{t('admin.approvalsscreen.16')}</span><button type="button" className="ad-btn ghost" disabled={act.busy} onClick={() => decide(i, 'reject', t('admin.approvalsscreen.20'))}>{t('admin.approvalsscreen.17')}</button></div>
+        {i.mine ? <div className="ad-row"><span>{t('admin.approvalsscreen.16')}</span><button type="button" className="ad-btn ghost" disabled={act.busy} onClick={() => decide(i, 'reject', 'Request withdrawn')}>{t('admin.approvalsscreen.17')}</button></div>
           : <div className="ad-actions"><ReasonAction label={t('admin.approvalsscreen.18')} busy={act.busy} confirmText="The action will run now. Continue?" onSubmit={b => decide(i, 'approve', b.reason)}/><ReasonAction label={t('admin.approvalsscreen.19')} tone="danger" busy={act.busy} onSubmit={b => decide(i, 'reject', b.reason)}/></div>}
       </div>)}</div>}
   </div>;

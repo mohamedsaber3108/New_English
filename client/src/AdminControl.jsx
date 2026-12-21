@@ -118,7 +118,7 @@ function Automation({can, onAuthLost}) {
         </div>; })}
         {can && r.conditions.length < 8 && <button type="button" className="ad-btn ghost" onClick={() => upd(i, {conditions: [...r.conditions, {field: 'xp', op: 'gte', value: 100}]})}><Plus size={14}/>{' '}{t('control.automation.33')}</button>}
         <h4>{t('control.automation.18')}</h4>
-        <div className="cc-grid2"><label className="cc-field"><span>{t('control.automation.34')}</span><select value={r.action.type} disabled={!can} onChange={e => upd(i, {action: e.target.value === 'message' ? {type: 'message', tone: 'info', title: 'Hi {name}', body: 'Message'} : e.target.value === 'bonus_xp' ? {type: 'bonus_xp', amount: 25, title: t('control.automation.49')} : {type: 'admin_digest'}})}>{Object.entries(d.actions).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select></label>
+        <div className="cc-grid2"><label className="cc-field"><span>{t('control.automation.34')}</span><select value={r.action.type} disabled={!can} onChange={e => upd(i, {action: e.target.value === 'message' ? {type: 'message', tone: 'info', title: 'Hi {name}', body: 'Message'} : e.target.value === 'bonus_xp' ? {type: 'bonus_xp', amount: 25, title: 'Bonus XP'} : {type: 'admin_digest'}})}>{Object.entries(d.actions).map(([k2, v]) => <option key={k2} value={k2}>{v.label}</option>)}</select></label>
           {r.action.type === 'message' && <label className="cc-field"><span>{t('control.automation.35')}</span><select value={r.action.tone} disabled={!can} onChange={e => upd(i, {action: {...r.action, tone: e.target.value}})}>{['info', 'success', 'warning'].map(o => <option key={o}>{o}</option>)}</select></label>}
           {r.action.type === 'bonus_xp' && <label className="cc-field"><span>{t('control.automation.36')}</span><input type="number" min="1" max="500" value={r.action.amount} disabled={!can} onChange={e => upd(i, {action: {...r.action, amount: Number(e.target.value)}})}/></label>}</div>
         {r.action.type !== 'admin_digest' && <label className="cc-field wide"><span>{t('control.automation.37')}</span><input value={r.action.title} maxLength={100} disabled={!can} onChange={e => upd(i, {action: {...r.action, title: e.target.value}})}/></label>}
@@ -132,11 +132,11 @@ function Automation({can, onAuthLost}) {
 }
 
 // ---------------------------------------------------------------- situations
-const TEMPLATE = {id: 'my-scene', title: t('control.template.1'), level: 'A2', category: 'Health', icon: 'ShieldCheck', color: 'coral', minutes: 5, place: t('control.template.2'), partner: {name: 'Ali', role: 'Pharmacist', mood: 'friendly'}, learnerRole: 'Customer', goal: t('control.template.3'), vocabulary: ['cold', 'tablets', 'twice a day'],
-  goals: [{id: 'ask', label: t('control.template.4')}, {id: 'how', label: t('control.template.5')}], start: 'hello',
-  nodes: {hello: {say: t('control.template.6'), hint: t('control.template.7'), intents: [{id: 'cold', label: t('control.template.8'), match: ['cold', 'flu', 'cough', 'medicine'], next: 'how', goal: 'ask'}]},
-    how: {say: t('control.template.9'), hint: t('control.template.10'), intents: [{id: 'often', label: t('control.template.11'), match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: t('control.template.12')}]},
-    bye: {say: t('control.template.13'), end: 'success'}}};
+const TEMPLATE = {id: 'my-scene', title: 'At the pharmacy', level: 'A2', category: 'Health', icon: 'ShieldCheck', color: 'coral', minutes: 5, place: 'City pharmacy', partner: {name: 'Ali', role: 'Pharmacist', mood: 'friendly'}, learnerRole: 'Customer', goal: 'Ask for something for a cold and how to take it.', vocabulary: ['cold', 'tablets', 'twice a day'],
+  goals: [{id: 'ask', label: 'Ask for help'}, {id: 'how', label: 'Ask how to take it'}], start: 'hello',
+  nodes: {hello: {say: 'Hello! How can I help you today?', hint: 'Try: "I have a cold. Do you have something for it?"', intents: [{id: 'cold', label: 'Ask for cold medicine', match: ['cold', 'flu', 'cough', 'medicine'], next: 'how', goal: 'ask'}]},
+    how: {say: 'These tablets will help. Any questions?', hint: 'Ask: "How often should I take them?"', intents: [{id: 'often', label: 'Ask how often', match: ['how often', 'how many', 'when', 'take'], next: 'bye', goal: 'how', reply: 'Twice a day, after meals.'}]},
+    bye: {say: 'Feel better soon!', end: 'success'}}};
 function SituationsAdmin({can, canEngines, onAuthLost}) {
   const {d, err, load} = useLoad('control/situations', onAuthLost), act = useAction(onAuthLost), [text, setText] = useState(''), [parseErr, setParseErr] = useState(''), [importErr, setImportErr] = useState(''), [brief, setBrief] = useState({topic: '', level: 'A2'}), [draftErr, setDraftErr] = useState([]), [mode, setMode] = useState('visual');
   if (err) return <ErrorState message={err} onRetry={load}/>;

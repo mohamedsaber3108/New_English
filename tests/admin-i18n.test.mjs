@@ -31,6 +31,13 @@ const unused = keys.filter(k => !used.has(k));
 ok(unused.length === 0, `no admin text is left unused (${unused.slice(0, 3).join(', ')})`);
 ok(FILES.every(f => /import \{[^}]*\bt\b[^}]*\}/.test(sources[f]) && sources[f].includes('i18n/index.js')), 'every admin screen imports t from the i18n helper');
 
+console.log('-- values the console saves or sends stay plain strings');
+const control = sources['AdminControl.jsx'], admin = sources['Admin.jsx'];
+ok(/const TEMPLATE = \{id: 'my-scene', title: 'At the pharmacy'/.test(control) && !/control\.template\./.test(control), 'the scene example (TEMPLATE) is plain text: it is turned into JSON and saved');
+ok(/title: 'Bonus XP'/.test(control) && /title: 'Hi \{name\}'/.test(control) && /name: 'New rule'/.test(control), 'the defaults of a new automation rule are plain text: they are saved with the rule');
+ok(/decide\(i, 'reject', 'Request withdrawn'\)/.test(admin), 'the reason sent when a request is withdrawn is plain text: it goes to the audit log');
+ok(keys.every(k => !/^control\.template\./.test(k)) && !Object.values(adminEn).includes('Request withdrawn') && !Object.values(adminEn).includes('Bonus XP'), 'none of those texts is in the table');
+
 console.log('-- no new hard-coded English text between tags');
 const CODE = text => /^: |^[\w.!?]+( \?)?$| \?$|\? '$|^npm run|^autoFocus required$|^finally$/.test(text); // code that only looks like text between tags
 const strays = [];
