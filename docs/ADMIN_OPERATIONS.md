@@ -203,6 +203,12 @@ what the role may not read (it is not sent as 0), and the screen hides that card
 - The section **نصوص الصفحة الرئيسية** (`/api/admin/landing`, `server/landing.js`) edits the home page text: hero title
   (two lines), subtitle, main button and up to 12 FAQ items. It needs `content.write` (owner and administrator by
   default; finance, support and viewer do not have it).
+- **English and Arabic.** Each block has two boxes: English (saved as `heroTitleEn`, `heroEmEn`, `heroSubtitleEn`, `ctaEn`) and Arabic
+  (the old names). A question has an English pair (`qEn`, `aEn`), an Arabic pair (`q`, `a`), or both. The English page shows the English
+  text and the Arabic page the Arabic text. A box left empty keeps the built-in text of that page, in that language. A question needs both
+  halves of a pair; one with no complete pair is dropped. The same rules (no HTML, no price, length limits, no repeated question) apply
+  to the English text. Text saved before the English boxes existed loads as it was, with empty English boxes. The two fixed billing
+  answers always show after the published questions, in the language of the page.
 - **Draft, then publish.** Saving makes the next version number (a new draft replaces the old unpublished one) and
   visitors do not see it. Publishing needs the password again (step-up), a reason, and the version number that was read,
   so a save made in between gives 409 instead of publishing text nobody read. Two saves at once get two version numbers.

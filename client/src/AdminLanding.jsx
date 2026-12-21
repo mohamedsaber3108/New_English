@@ -9,13 +9,18 @@ import {ErrorState, LoadingState} from './AdminStates.jsx';
 import {t} from './i18n/index.js';
 
 export const LandingIcon = FileText;
+// English first (the site is English first), then the Arabic text of the same blocks. An empty block keeps the built-in text of that page.
 const FIELDS = [
-  {key: 'heroTitle', label: t('landing.fields.1'), rows: 1},
-  {key: 'heroEm', label: t('landing.fields.2'), rows: 1},
-  {key: 'heroSubtitle', label: t('landing.fields.3'), rows: 3},
-  {key: 'cta', label: t('landing.fields.4'), rows: 1},
+  {key: 'heroTitleEn', label: t('landing.fields.5'), rows: 1, lang: 'en'},
+  {key: 'heroEmEn', label: t('landing.fields.6'), rows: 1, lang: 'en'},
+  {key: 'heroSubtitleEn', label: t('landing.fields.7'), rows: 3, lang: 'en'},
+  {key: 'ctaEn', label: t('landing.fields.8'), rows: 1, lang: 'en'},
+  {key: 'heroTitle', label: t('landing.fields.1'), rows: 1, lang: 'ar'},
+  {key: 'heroEm', label: t('landing.fields.2'), rows: 1, lang: 'ar'},
+  {key: 'heroSubtitle', label: t('landing.fields.3'), rows: 3, lang: 'ar'},
+  {key: 'cta', label: t('landing.fields.4'), rows: 1, lang: 'ar'},
 ];
-const toForm = c => ({...Object.fromEntries(FIELDS.map(f => [f.key, c?.[f.key] || ''])), faqs: (c?.faqs || []).map(x => ({q: x.q, a: x.a}))});
+const toForm = c => ({...Object.fromEntries(FIELDS.map(f => [f.key, c?.[f.key] || ''])), faqs: (c?.faqs || []).map(x => ({q: x.q || '', a: x.a || '', qEn: x.qEn || '', aEn: x.aEn || ''}))});
 
 export function LandingScreen({onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState(''), [form, setForm] = useState(toForm());
@@ -39,6 +44,7 @@ export function LandingScreen({onAuthLost}) {
       <p>{pub ? <>{t('landing.landingscreen.11')}{' '}{pub.version}{' '}{t('landing.landingscreen.12')}{' '}<bdi>{pub.publishedByName || pub.publishedBy}</bdi> {fmtDate(pub.publishedAt)}</> : t('landing.landingscreen.13')}</p>
       <p>{draft ? <>{t('landing.landingscreen.14')}{' '}{draft.version}{' '}{t('landing.landingscreen.15')}{' '}<bdi>{draft.editedByName || draft.editedBy}</bdi> {fmtDate(draft.editedAt)} · <Badge tone="warn">{t('landing.landingscreen.16')}</Badge></> : t('landing.landingscreen.17')}</p>
       <p><small>{t('landing.landingscreen.18')}</small></p>
+      <p><small>{t('landing.landingscreen.42')}</small></p>
     </div>
     <div className="x-card"><h3>{t('landing.landingscreen.19')}</h3>
       <p>{prev ? <>{t('landing.landingscreen.20')}{' '}{prev.version}{' '}{t('landing.landingscreen.21')}{' '}{fmtDate(prev.publishedAt)}.</> : t('landing.landingscreen.22')}</p>
@@ -50,17 +56,19 @@ export function LandingScreen({onAuthLost}) {
     </div>
     <form className="x-card" onSubmit={save}>
       {FIELDS.map(f => <label className="ad-field" key={f.key}><span>{f.label}{' '}{t('landing.landingscreen.26')}{' '}{L[f.key]}{' '}{t('landing.landingscreen.27')}</span>
-        {f.rows > 1 ? <textarea rows={f.rows} maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/> : <input maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/>}</label>)}
+        {f.rows > 1 ? <textarea rows={f.rows} lang={f.lang} dir={f.lang === 'ar' ? 'rtl' : 'ltr'} maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/> : <input lang={f.lang} dir={f.lang === 'ar' ? 'rtl' : 'ltr'} maxLength={L[f.key]} value={form[f.key]} onChange={e => setForm({...form, [f.key]: e.target.value})}/>}</label>)}
       <h3>{t('landing.landingscreen.28')}</h3>
       <p><small>{t('landing.landingscreen.29')}</small></p>
       {form.faqs.length === 0 && <p><small>{t('landing.landingscreen.30')}</small></p>}
       {form.faqs.map((x, i) => <fieldset className="ad-field" key={i}><legend>{t('landing.landingscreen.31')}{' '}{i + 1}</legend>
-        <label className="ad-field"><span>{t('landing.landingscreen.31')}</span><input maxLength={L.faqQ} value={x.q} onChange={e => setFaq(i, 'q', e.target.value)}/></label>
-        <label className="ad-field"><span>{t('landing.landingscreen.32')}</span><textarea rows={3} maxLength={L.faqA} value={x.a} onChange={e => setFaq(i, 'a', e.target.value)}/></label>
+        <label className="ad-field"><span>{t('landing.landingscreen.45')}</span><input lang="en" dir="ltr" maxLength={L.faqQ} value={x.qEn} onChange={e => setFaq(i, 'qEn', e.target.value)}/></label>
+        <label className="ad-field"><span>{t('landing.landingscreen.46')}</span><textarea rows={3} lang="en" dir="ltr" maxLength={L.faqA} value={x.aEn} onChange={e => setFaq(i, 'aEn', e.target.value)}/></label>
+        <label className="ad-field"><span>{t('landing.landingscreen.43')}</span><input lang="ar" dir="rtl" maxLength={L.faqQ} value={x.q} onChange={e => setFaq(i, 'q', e.target.value)}/></label>
+        <label className="ad-field"><span>{t('landing.landingscreen.44')}</span><textarea rows={3} lang="ar" dir="rtl" maxLength={L.faqA} value={x.a} onChange={e => setFaq(i, 'a', e.target.value)}/></label>
         <button type="button" className="ad-btn" onClick={() => setForm(f => ({...f, faqs: f.faqs.filter((_, j) => j !== i)}))}>{t('landing.landingscreen.33')}{' '}{i + 1}</button>
       </fieldset>)}
       <div className="ad-row">
-        <button type="button" className="ad-btn" disabled={form.faqs.length >= L.faqs} onClick={() => setForm(f => ({...f, faqs: [...f.faqs, {q: '', a: ''}]}))}>{t('landing.landingscreen.34')}</button>
+        <button type="button" className="ad-btn" disabled={form.faqs.length >= L.faqs} onClick={() => setForm(f => ({...f, faqs: [...f.faqs, {q: '', a: '', qEn: '', aEn: ''}]}))}>{t('landing.landingscreen.34')}</button>
         <button type="submit" className="ad-btn" disabled={act.busy}>{t('landing.landingscreen.35')}</button>
         {draft && <button type="button" className="ad-btn primary" disabled={act.busy || dirty} onClick={publish} title={dirty ? t('landing.landingscreen.36') : undefined}>{t('landing.landingscreen.37')}{' '}{draft.version})</button>}
       </div>

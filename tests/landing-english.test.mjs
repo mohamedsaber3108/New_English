@@ -2,6 +2,7 @@
 // the page reads the one of its language (client/src/landingContent.js, Marketing.jsx), and an empty block keeps the built-in text.
 import {readFile} from 'node:fs/promises';
 import {parseContent, LIMITS, publicView, normalize} from '../server/landing.js';
+import {readClient} from './i18n-source.mjs';
 import {pick, pickFaqs, faqList, BILLING_FAQS_EN, BILLING_FAQS} from '../client/src/landingContent.js';
 
 let failures = 0;
@@ -48,6 +49,13 @@ console.log('-- the marketing page');
 const mk = await readFile(new URL('../client/src/Marketing.jsx', import.meta.url), 'utf8');
 ok(/const cmsFor=cms;/.test(mk) && !/getActiveLang\(\)==='ar'\?cms:null/.test(mk), 'the English pages no longer ignore the published text');
 ok(['heroTitle', 'heroEm', 'heroSubtitle', 'cta'].every(k => new RegExp(`pick\\(cms,'${k}',[^)]*\\),?getActiveLang\\(\\)\\)|pick\\(cms,'${k}',t\\('[a-z0-9_.]+'\\),getActiveLang\\(\\)\\)`).test(mk)), 'the four hero blocks are read in the language of the page');
+
+console.log('-- the console form');
+const form = await readClient('AdminLanding.jsx', 'en');
+ok(['heroTitleEn', 'heroEmEn', 'heroSubtitleEn', 'ctaEn'].every(k => form.includes(`key: '${k}'`)) && form.indexOf("key: 'heroTitleEn'") < form.indexOf("key: 'heroTitle',"), 'the form has an English field for each block, listed before the Arabic one');
+ok(/lang=\{f\.lang\} dir=\{f\.lang === 'ar' \? 'rtl' : 'ltr'\}/.test(form) && /lang="ar" dir="rtl"[^>]*value=\{x\.q\}/.test(form) && /lang="en" dir="ltr"[^>]*value=\{x\.qEn\}/.test(form), 'Arabic boxes are right-to-left, English boxes left-to-right');
+ok(/faqs: \[\.\.\.f\.faqs, \{q: '', a: '', qEn: '', aEn: ''\}\]/.test(form) && /qEn: x\.qEn \|\| ''/.test(form), 'a new question has all four boxes, and old saved questions load with empty English boxes');
+ok(/Question \(English\)/.test(form) && /Question \(Arabic\)/.test(form) && /keeps its original text on its page/.test(form), 'the form says which box is which language and that an empty language keeps the original text');
 
 if (failures) { console.error(`Landing English tests FAILED (${failures}).`); process.exit(1); }
 console.log('Landing English tests passed.');
