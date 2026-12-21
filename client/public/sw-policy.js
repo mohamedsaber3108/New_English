@@ -4,7 +4,7 @@
 (() => {
   const PRIVATE_PREFIXES = ['/api', '/admin', '/customer', '/account'];
   const STATIC_PREFIXES = ['/assets/', '/brand/'];
-  const STATIC_FILES = ['/manifest.webmanifest', '/offline.html', '/offline.js'];
+  const STATIC_FILES = ['/manifest.webmanifest', '/offline.html', '/offline.js', '/offline-practice.js'];
   const STATIC_DESTINATIONS = ['script', 'style', 'font', 'image', 'manifest'];
 
   const isPrivatePath = path => PRIVATE_PREFIXES.some(p => path === p || path.startsWith(p + '/'));
@@ -39,9 +39,14 @@
   const CACHE_PREFIX = 'usam-language-';
   const cacheName = version => CACHE_PREFIX + version;
 
-  const PRECACHE = ['/offline.html', '/offline.js', '/manifest.webmanifest', '/brand/language-mark.svg'];
+  const PRECACHE = ['/offline.html', '/offline.js', '/offline-practice.js', '/manifest.webmanifest', '/brand/language-mark.svg'];
+  // C16: lesson packs the learner saved live in their own bucket. It holds public course files only (/packs/<id>.json),
+  // so a new release and sign-out keep it; the app removes a pack when the learner asks.
+  const PACKS_CACHE = 'usam-language-packs';
+  const isPackPath = pathname => /^\/packs\/[a-z0-9-]{1,20}\.json$/.test(pathname);
+  const keepsCache = name => name === PACKS_CACHE;
   // Sign-out clears everything EXCEPT these install-time files, so the offline page keeps working after sign-out.
   const isPrecachedPath = pathname => PRECACHE.includes(pathname);
 
-  globalThis.SWPolicy = {isCacheableRequest, isCacheableResponse, isPrivatePath, isPrecachedPath, cacheName, CACHE_PREFIX, PRECACHE};
+  globalThis.SWPolicy = {isCacheableRequest, isCacheableResponse, isPrivatePath, isPrecachedPath, cacheName, CACHE_PREFIX, PRECACHE, PACKS_CACHE, isPackPath, keepsCache};
 })();

@@ -92,7 +92,7 @@ const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled(
   ?{error:'المدرب المباشر متاح في باقة بلس. افتح صفحة حسابك لتغيير الباقة.',errorEn:'The live coach is part of the Plus plan. Open your account page to change your plan.'}
   :{error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.',errorEn:'Your English subscription is not active. Open your account page to choose a plan.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
-app.get('/api/health',(_req,res)=>res.json({ok:true,revision,coachConfigured:aiConfigured(),scenarioEngine:scenarioEngineEnabled(),certificates:certificatesEnabled(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
+app.get('/api/health',(_req,res)=>res.json({ok:true,revision,offlinePacks:process.env.OFFLINE_PACKS==='on',coachConfigured:aiConfigured(),scenarioEngine:scenarioEngineEnabled(),certificates:certificatesEnabled(),paymentConfigured:customer.paymentEnabled(),accessEnforcement:customer.enforcementEnabled(),accessMode:customer.accessMode(),storageBackend:customer.storageBackend(),languagePacks:learnerLanguages().map(l=>l.code)}));
 // Readiness: storage is reachable. Use this for load-balancer readiness/rolling-deploy gates.
 // Readiness = storage reachable. Rate-limit degradation is reported but does not fail readiness
 // (the limiter falls back to per-instance memory limits so the service stays available and limited).

@@ -35,4 +35,18 @@ const shipLicenses = () => ({
   }
 });
 
-export default defineConfig({plugins:[react(),swRelease(),shipLicenses()],root:'client',build:{outDir:'../dist',emptyOutDir:true},server:{port:4173,allowedHosts:['terminal.local'],proxy:{'/api':{target:'http://localhost:4100',ws:true}}}});
+// C16: writes the offline lesson packs (public course content only, server/offlinePacks.js) as dist/packs/*.json.
+const offlinePacks = () => ({
+  name: 'offline-packs',
+  apply: 'build',
+  async closeBundle() {
+    const {buildPacks} = await import('./server/offlinePacks.js');
+    const dir = fileURLToPath(new URL('./dist/packs/', import.meta.url));
+    mkdirSync(dir, {recursive: true});
+    const {index, files} = buildPacks();
+    for (const [name, pack] of Object.entries(files)) writeFileSync(join(dir, name), JSON.stringify(pack));
+    writeFileSync(join(dir, 'index.json'), JSON.stringify(index));
+  }
+});
+
+export default defineConfig({plugins:[react(),swRelease(),shipLicenses(),offlinePacks()],root:'client',build:{outDir:'../dist',emptyOutDir:true},server:{port:4173,allowedHosts:['terminal.local'],proxy:{'/api':{target:'http://localhost:4100',ws:true}}}});

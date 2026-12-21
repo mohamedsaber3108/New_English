@@ -176,3 +176,15 @@
 .chat-log:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}
 .scene-summary h3:focus{outline:none}
 .scene-summary h3:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
+
+/* C16 offline lessons panel (client/src/offline/OfflinePacks.jsx) */
+.offline-packs{margin-top:28px;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--border)}
+.offline-packs h2{margin:0 0 6px}
+.offline-list{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}
+.offline-item{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--surface2);border:1px solid var(--border)}
+.offline-item p{margin:4px 0 0;font-size:.9rem}
+.offline-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.offline-actions button{padding:8px 14px;border-radius:10px;border:0;background:var(--mint);color:#0b1f24;font:inherit;cursor:pointer}
+.offline-actions button.secondary{background:transparent;color:inherit;border:1px solid var(--border)}
+.offline-saved{color:var(--mint);font-weight:600}
+.offline-note{font-size:.9rem;min-height:1.2em}
