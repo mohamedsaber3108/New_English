@@ -3,6 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {ACHIEVEMENTS, ACHIEVEMENT_CATALOG, achievements, cleanAchievementEdits, newlyUnlocked} from '../server/stage3/gamify.js';
 import {validateControl, mergeControl, defaultControl, diffControl, ENGINE_CATALOG} from '../server/stage3/control.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -58,7 +59,7 @@ ok(diffControl(ctl.engines, saved).some(c => c.engine === 'gamification' && c.ke
 ok(ENGINE_CATALOG.find(e => e.id === 'gamification').public === true, 'the gamification settings are public, so learners get the edited titles');
 
 console.log('-- admin screen');
-const admin = await readFile(new URL('../client/src/AdminControl.jsx', import.meta.url), 'utf8'), routes = await readFile(new URL('../server/stage3/admin-routes.js', import.meta.url), 'utf8');
+const admin = await readClient('AdminControl.jsx'), routes = await readFile(new URL('../server/stage3/admin-routes.js', import.meta.url), 'utf8');
 ok(/\['achievements', 'Achievements', Award\]/.test(admin) && /<AchievementsAdmin can=\{canEngines\}/.test(admin) && /achievementEdits: edits/.test(admin) && /aria-label=\{`Title for \$\{a\.id\}`\}/.test(admin) && /aria-label=\{`Target for \$\{a\.id\}`\}/.test(admin), 'the Control Center has an Achievements tab with labelled title and target boxes');
 ok(/achievements: ACHIEVEMENT_CATALOG/.test(routes), 'the settings call returns the catalog with the limits');
 

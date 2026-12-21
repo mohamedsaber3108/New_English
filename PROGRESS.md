@@ -1,6 +1,6 @@
 # USAM Language: progress
 
-Updated: 2026-12-21. Live: `94c2bea` (last owner-run deploy; it changes when the owner runs block B of `DEPLOY-2026-12-21.md` and block C passes). Main: `088cc5d` (PR 118, packs 2-25).
+Updated: 2026-12-21. Live: `c09b5c2` (owner-run deploy, checked). Main: `c09b5c2` (release PR 149).
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
 **Overall: about 88% (see the count at the end).**
@@ -23,8 +23,8 @@ grammar server (hosting), push and email (keys, provider), error tracking (endpo
 
 **Still partial (the code is there, one piece is missing):** C1 sound-by-sound scoring (needs a phoneme model: a download-size decision),
 C16 offline lesson packs (the service worker deliberately caches no page or private data; a pack needs a design decision),
-D20 strings in one file (helper exists, not every screen), D27 load test at scale (needs a staging copy), D28 archive (a plan; no data change until the table is big),
-A3 and A5 (they close with C1, C16 and D20).
+D27 load test at scale (needs a staging copy), D28 archive (a plan; no data change until the table is big),
+A3 and A5 (they close with C1 and C16).
 
 **What you need to do:** merge [PR 118](https://github.com/mohamedsaber3108/New_English/pull/118)
 (`english/integration` → `main`), then run `DEPLOY.md` steps 2-6.
@@ -122,7 +122,7 @@ A3 and A5 (they close with C1, C16 and D20).
 | D17 | Challenge calendar | ✅ pack 3 |
 | D18 | Lighter motion on light devices | ✅ PR 112 |
 | D19 | Ambient canvas only when idle | ✅ pack 6 |
-| D20 | Strings into an i18n file | 🟡 runtime done (PR for `english/feat-i18n-runtime`: English table, Arabic table, language store, `useLang`, tests); marketing, account and trust pages are now English by default with an EN \| ع switch and Arabic kept (branch `english/feat-marketing-english`, 574 keys per language, page meta follows the language, English API texts via `server/messagesEn.js`); legal texts stay Arabic with an English note until the owner approves wording; learner screens (workspace, classes, friends, reader, scenes, trophy room, voice studio) now read 669 English texts from `client/src/i18n/areas/learner.en.js` (branch `english/feat-i18n-learner`; English only for now, Arabic optional); administrator console still to move |
+| D20 | Strings into an i18n file | ✅ all screens read their texts through `t()`: marketing, account and trust pages (English and Arabic tables, EN \| ع switch), learner screens (669 English texts, `areas/learner.en.js`) and the administrator console (`areas/admin.en.js`, English only). Left on purpose: legal texts (Arabic, owner's wording), emails (Arabic), learning content and saved values (plain strings). Still to do: English fields in the landing editor, the offline lessons panel texts, the English consent wording (owner approval) |
 | D21 | Captions and keyboard-only scene player | ✅ pack 20: captions of the partner's line (on by default, larger text, kept on the device); cursor goes to the reply box after each answer and to the result at the end; Esc stops voice and microphone; reply ideas are buttons; the conversation log can be reached and scrolled by keyboard and says who spoke; goal progress bar; toggles say if they are on; checked with a real Chrome keyboard-only run |
 | D22 | Bulk user actions | ✅ pack 4 (suspend, reactivate, message; up to 100; step-up, reason, audit; all or nothing) |
 | D23 | View as learner (read-only) | ✅ pack 21: Learners > pick a learner > View as this learner: level, daily goal, streak, achievements, league place, inbox with read state, and which parts of the app are on or off for them; the numbers use the learner's own A/B group. Needs users.read; every opening is an audit row (who looked at whom); it only reads (no league settlement, no A/B exposure, no message marked read); no email or phone in the view; no migration |
@@ -136,7 +136,7 @@ A3 and A5 (they close with C1, C16 and D20).
 
 ## Count
 
-Rows: 85. Done ✅ 71, partial 🟡 7, blocked ⛔ 7, not started ❌ 0.
+Rows: 85. Done ✅ 72, partial 🟡 6, blocked ⛔ 7, not started ❌ 0.
 Weighted (✅ 1, 🟡 0.5): 88% of rows. Some ✅ rows are built but wait for a key or server from the owner (marked in the row).
 
 ## Needs from me (owner)
@@ -169,20 +169,16 @@ Weighted (✅ 1, 🟡 0.5): 88% of rows. Some ✅ rows are built but wait for a 
 
 ## Deploy commands (latest milestone)
 
-Run on the server (`ssh -i <your-key.pem> ubuntu@16.171.70.129`, from your own computer):
+Live: `c09b5c27e210ecdf7ddf9bb0d091da9b55d98097` (release PR 149: English pages and learner screens, offline lessons off). The owner ran the
+deploy and the check on 2026-12-21: `revision` starts with `c09b5c2`, `ready 200`, `home 200`, `funnel 401`, `"paymentConfigured":false`,
+`"offlinePacks":false`, 0 errors. The release before it was `088cc5d1f18190db5af8a233bb11b984c7f9a033`.
+
+Every next release has its own dated deploy sheet written by Claude (backup, deploy, check, undo). An undo always names the full commit of
+the version that was live before, never a file. For the release above the undo is:
 
 ```bash
-export DATABASE_URL="$(sudo grep -E '^DATABASE_URL=' /etc/usam-language.env | cut -d= -f2- | sed 's/^"//; s/"$//')"
-sudo cat /opt/usam-language/current/REVISION > "$HOME/english-prev-live.txt"
-if sudo systemctl start usam-language-backup.service; then
-  echo "BACKUP OK"
-  if sudo -u usam-language DEPLOY_REF=main /opt/usam-language/repo/scripts/deploy.sh; then echo "DEPLOY OK"; else echo "STOP: deploy failed; it restored the old version"; fi
-else
-  echo "STOP: backup failed"
-fi
-curl -sS http://127.0.0.1:4100/api/health | grep -o '"revision":"[a-f0-9]\{7\}'
+sudo -u usam-language DEPLOY_REF=088cc5d1f18190db5af8a233bb11b984c7f9a033 /opt/usam-language/repo/scripts/deploy.sh
 ```
 
-`deploy.sh` pulls, installs, builds, restarts and waits for `/api/ready`; migrations run at start-up. Undo:
-`sudo -u usam-language DEPLOY_REF="$(cat $HOME/english-prev-live.txt)" /opt/usam-language/repo/scripts/deploy.sh`.
-Nothing to set by hand for packs 1 and 2. No new port, security group or DNS change.
+Node 20 on the server is correct (`engines` asks for 20.3 or higher). `deploy.sh` pulls, installs, builds, restarts and waits for `/api/ready`;
+migrations run at start-up. No new port, security group or DNS change.

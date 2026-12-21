@@ -8,6 +8,7 @@ import {renderToStaticMarkup as html} from 'react-dom/server';
 import {validateSituation, startSituation, roleplayTurn, SITUATION_LIMITS} from '../server/stage3/roleplay.js';
 import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
 import {blankScene, addNode, renameNode, deleteNode, setNode, addIntent, setIntent, removeIntent, addGoal, setGoal, removeGoal, splitList, analyseGraph, shapeProblems, slug} from '../client/src/sceneEditorModel.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -130,8 +131,8 @@ console.log('-- the editor component');
   const ro = render(JSON.stringify(blank), {disabled: true});
   const fields = ro.match(/<(input|select|textarea)\b[^>]*>/g) || [];
   ok(fields.length > 20 && fields.every(f => /disabled/.test(f)) && (page.match(/<(input|select|textarea)\b[^>]*>/g) || []).some(f => !/disabled/.test(f)), `a read-only role cannot edit: all ${fields.length} fields are disabled, and they are not when editing is allowed`);
-  ok(!/dangerouslySetInnerHTML/.test(await readFile(new URL('../client/src/SceneEditor.jsx', import.meta.url), 'utf8')), 'the editor renders text only (no raw HTML)');
-  const source = await readFile(new URL('../client/src/SceneEditor.jsx', import.meta.url), 'utf8');
+  ok(!/dangerouslySetInnerHTML/.test(await readClient('SceneEditor.jsx')), 'the editor renders text only (no raw HTML)');
+  const source = await readClient('SceneEditor.jsx');
   ok(/<TryIt key=\{JSON\.stringify\(scene\)\}/.test(source) && /catch \{ setState\(null\)/.test(source) && source.includes('Another step already has that name') && source.includes('Another goal already has that id'), 'Try it starts again when the scene changes and never throws; a taken step name or goal id says so');
   const xss = clone(blank); xss.title = '<img src=x onerror=alert(1)>';
   ok(!render(JSON.stringify(xss)).includes('<img src=x'), 'scene text is escaped');
@@ -139,7 +140,7 @@ console.log('-- the editor component');
 
 console.log('-- wiring');
 {
-  const admin = await readFile(new URL('../client/src/AdminControl.jsx', import.meta.url), 'utf8');
+  const admin = await readClient('AdminControl.jsx');
   ok(admin.includes('SceneEditor.jsx') && /<SceneEditor text=\{text\} onChange=\{setText\}/.test(admin) && /aria-label="Situation JSON"/.test(admin) && /aria-pressed=\{mode === 'visual'\}/.test(admin) && /Validate & publish/.test(admin), 'the Situations screen has the Visual and JSON views and the same publish button');
 }
 

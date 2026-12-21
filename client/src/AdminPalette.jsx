@@ -7,6 +7,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Search} from 'lucide-react';
 import {paletteEntries, search, isPaletteKey, isMacPlatform} from './palette.js';
+import {t} from './i18n/index.js';
 
 const otherModalOpen = () => !!document.querySelector('[aria-modal="true"]:not(.ad-pal)');
 
@@ -60,19 +61,19 @@ export function CommandPalette({tabs, perms, onGo}) {
   const optionId = n => 'ad-pal-opt-' + n;
   const keyLabel = mac ? '⌘ K' : 'Ctrl K';
   return <>
-    <button type="button" className="ad-btn ghost ad-pal-open" onClick={show} aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}><Search size={15} aria-hidden="true"/> Quick search <kbd lang="en" dir="ltr">{keyLabel}</kbd></button>
+    <button type="button" className="ad-btn ghost ad-pal-open" onClick={show} aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}><Search size={15} aria-hidden="true"/>{' '}{t('palette.commandpalette.1')}{' '}<kbd lang="en" dir="ltr">{keyLabel}</kbd></button>
     {open && createPortal(<div className="ad-pal-back" dir="ltr" lang="en" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); close(); } }}>
-      <div className="ad-pal" role="dialog" aria-modal="true" aria-label="Quick search in the console" onKeyDown={onKeyDown} onMouseDown={keepFocus}>
+      <div className="ad-pal" role="dialog" aria-modal="true" aria-label={t('palette.commandpalette.2')} onKeyDown={onKeyDown} onMouseDown={keepFocus}>
         <input ref={input} className="ad-pal-input" type="search" value={q} onChange={e => setQ(e.target.value)}
-          placeholder="Type a section or action name…" aria-label="Search for a section or action" role="combobox" aria-expanded="true" aria-controls="ad-pal-list" aria-autocomplete="list"
+          placeholder={t('palette.commandpalette.3')} aria-label={t('palette.commandpalette.4')} role="combobox" aria-expanded="true" aria-controls="ad-pal-list" aria-autocomplete="list"
           aria-activedescendant={results.length ? optionId(i) : undefined}/>
-        <p className="ad-sr" role="status" aria-live="polite">{results.length ? `${results.length} results` : 'No result'}</p>
-        <ul id="ad-pal-list" className="ad-pal-list" role="listbox" aria-label="Results">
+        <p className="ad-sr" role="status" aria-live="polite">{results.length ? t('palette.commandpalette.5', {v0: results.length}) : t('palette.commandpalette.6')}</p>
+        <ul id="ad-pal-list" className="ad-pal-list" role="listbox" aria-label={t('palette.commandpalette.7')}>
           {results.map((e, n) => <li key={e.id} id={optionId(n)} role="option" aria-selected={n === i} className={n === i ? 'active' : ''} onMouseEnter={() => setI(n)} onMouseDown={ev => { ev.preventDefault(); choose(e); }}>
             <span>{e.label}</span><small>{e.kind === 'section' ? 'Section' : 'Action'}</small></li>)}
         </ul>
-        {!results.length && <p className="ad-pal-empty">No result. Try another word.</p>}
-        <p className="ad-pal-hint"><small>↑ ↓ to move · <kbd lang="en" dir="ltr">Enter</kbd> to open · <kbd lang="en" dir="ltr">Esc</kbd> to close</small></p>
+        {!results.length && <p className="ad-pal-empty">{t('palette.commandpalette.8')}</p>}
+        <p className="ad-pal-hint"><small>{t('palette.commandpalette.9')}{' '}<kbd lang="en" dir="ltr">{t('palette.commandpalette.10')}</kbd>{' '}{t('palette.commandpalette.11')}{' '}<kbd lang="en" dir="ltr">{t('palette.commandpalette.12')}</kbd>{' '}{t('palette.commandpalette.13')}</small></p>
       </div>
     </div>, document.body)}
   </>;

@@ -7,6 +7,7 @@ import * as repo from '../server/db/repo.js';
 import {qualityReport, learners, KNOWN_LESSONS, KNOWN_WORDS, SUPPRESS_BELOW, IDLE_DAYS} from '../server/quality.js';
 import {gradeAssessment} from '../server/engine.js';
 import {learnerDay} from '../server/learning.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -108,7 +109,7 @@ console.log('-- route and screen');
 // the live 401 / 403 per role for this route runs in tests/route-permissions.test.mjs
 const admin = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
 ok(/router\.get\('\/admin\/learning-quality', requireAdmin\('users\.read'\)/.test(admin), 'GET /admin/learning-quality needs users.read');
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const screen = jsx.slice(jsx.indexOf('function LearningQualityScreen'), jsx.indexOf('function SettingsScreen'));
 ok(/<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(screen) && /c\?\.suppressed \? '<5'/.test(jsx), 'the screen shows an error with retry on failure, and "<5" for hidden counts');
 ok(/\{d\.minDropOffDays\} days or more/.test(screen), 'the screen note states the real rule from the server (minDropOffDays, 15)');

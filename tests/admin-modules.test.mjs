@@ -6,6 +6,7 @@ import {ADMIN_MODULES, SHARED_ROUTES, routerRoutes, workingModules} from '../ser
 import {adminRouter, can} from '../server/admin.js';
 import {ROUTE_TABLE} from './route-table.mjs';
 import {ADMIN_TABS} from '../client/src/adminTabs.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -61,11 +62,11 @@ ok(workingModules([], () => true, {env: {}, warn: () => { throw Error('no warnin
 }
 
 // the console uses the same ids and permissions, and filters its sections by session.modules
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const tabs = ADMIN_TABS.map(({id, perm}) => ({id, perm})); // the real list the console is built from (client/src/adminTabs.js)
 ok(same(tabs.map(t => t.id), ADMIN_MODULES.map(m => m.id)), `console sections equal the registry (${tabs.map(t => t.id).join(', ')})`);
 ok(tabs.every(t => JSON.stringify(t.perm) === JSON.stringify(ADMIN_MODULES.find(m => m.id === t.id).perm)), 'each console section uses the registry permission');
-ok(/session\.modules\.includes\(t\.id\)/.test(jsx) && /d\.modules\.includes\(t\.id\)/.test(jsx), 'the console shows only the sections listed in session.modules');
+ok(/session\.modules\.includes\(tv\.id\)/.test(jsx) && /d\.modules\.includes\(tv\.id\)/.test(jsx), 'the console shows only the sections listed in session.modules');
 const admin = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
 ok(/modules: workingModules\(routerRoutes\(router\), p => can\(admin\.role, p\)\)/.test(admin), 'the admin session carries the working modules for the role');
 

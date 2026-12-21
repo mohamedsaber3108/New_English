@@ -6,6 +6,7 @@ import {PERMISSIONS, ROLES, can, OVERVIEW_NEEDS, KPI_NEEDS} from '../server/admi
 import {KPI_DEFS} from '../server/kpis.js';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -38,7 +39,7 @@ ok(KPI_DEFS.every(k => k.id in KPI_NEEDS), 'every KPI has a permission rule (a K
 ok(Object.keys(ROLES).every(r => r.length <= 20), 'role names fit the 20-character limit of the admin routes');
 const mig = await readFile(new URL('../server/db/migrations/001_init.sql', import.meta.url), 'utf8');
 ok(/role\s+text NOT NULL,/.test(mig) && !/role\s+text[^,]*CHECK/.test(mig), 'admins.role has no CHECK list, so new roles need no migration');
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const labels = jsx.slice(jsx.indexOf('const ROLE_LABEL = {'), jsx.indexOf('};', jsx.indexOf('const ROLE_LABEL = {')));
 ok(Object.keys(ROLES).every(r => new RegExp(`\\b${r}: '[A-Z]`).test(labels)), 'every role has an English label in the console');
 ok(/\.filter\(\(\[, v\]\) => v !== undefined\)/.test(jsx) && /!d\.kpis\.length\) return null/.test(jsx) && /detail\.orders && /.test(jsx), 'the console hides overview cards, the KPI card and the order list it did not get');

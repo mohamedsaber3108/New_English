@@ -5,12 +5,13 @@ import {ACTIONS, normalize, paletteEntries, search, isPaletteKey} from '../clien
 import {ADMIN_TABS} from '../client/src/adminTabs.js';
 import {ROLES, can} from '../server/admin.js';
 import {ADMIN_MODULES, workingModules} from '../server/modules.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 
 // the console's own sections (id, label, perm): the real list the console is built from (client/src/adminTabs.js)
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const TABS = ADMIN_TABS;
 ok(/const TABS = ADMIN_TABS\.map\(/.test(jsx), 'the console builds its sections from the same list');
 ok(TABS.length === ADMIN_MODULES.length, `the console sections were read (${TABS.length})`);
@@ -46,7 +47,7 @@ ok(isPaletteKey(mk, true) && isPaletteKey({metaKey: true, key: 'K'}, true) && !i
 ok(!isPaletteKey({key: 'k'}, false) && !isPaletteKey({...pc, altKey: true}, false) && !isPaletteKey({...pc, shiftKey: true}, false), 'plain K, Ctrl+Alt+K and Ctrl+Shift+K do not open it');
 ok(isPaletteKey({ctrlKey: true, key: 'ن', code: 'KeyK'}, false) && isPaletteKey({metaKey: true, key: 'ن', code: 'KeyK'}, true), 'Arabic layout: the physical K key works (e.key is not a Latin letter)');
 ok(!isPaletteKey({ctrlKey: true, key: 't', code: 'KeyK'}, false) && isPaletteKey({ctrlKey: true, key: 'k', code: 'KeyV'}, false), 'Dvorak / Colemak: the key labelled K works, the key in the K position does not');
-const pal = await readFile(new URL('../client/src/AdminPalette.jsx', import.meta.url), 'utf8');
+const pal = await readClient('AdminPalette.jsx');
 ok(/role="dialog" aria-modal="true"/.test(pal) && /role="combobox"/.test(pal) && /role="listbox"/.test(pal) && /role="option" aria-selected/.test(pal) && /aria-activedescendant/.test(pal), 'the dialog is a modal with a combobox and a listbox of options (screen readers hear the active option)');
 ok(/e\.key === 'Escape'\) \{ e\.preventDefault\(\); close\(\); \}/.test(pal) && /back\.current = document\.activeElement/.test(pal) && /el\.focus\(\)/.test(pal), 'Esc closes and focus goes back to where it was');
 ok(/ArrowDown/.test(pal) && /ArrowUp/.test(pal) && /e\.key === 'Enter'/.test(pal) && /onGo\(e\.tab\)/.test(pal) && /\.ad-tabs button\[aria-current="page"\]'\)\?\.focus\(\)/.test(pal), 'arrow keys move; Enter opens the section and moves focus to its tab');

@@ -8,6 +8,7 @@ import {
   qrSvgPath, rawDataModules, rsDivisor, rsRemainder, versionBits,
 } from '../client/src/qr.js';
 import {newSecret, otpauthUri} from '../server/totp.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -127,7 +128,7 @@ const path = qrSvgPath([[true, false], [false, true]]);
 ok(path === 'M4 4h1v1h-1zM5 5h1v1h-1z', 'SVG path: one unit square per dark module, offset by the 4-module quiet zone');
 
 // ---- the admin screen uses it without logging or sending the secret
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 ok(/from '\.\/qr\.js'/.test(jsx) && /encodeQr\(/.test(jsx) && /role="img"/.test(jsx) && /aria-label="QR code/.test(jsx), 'Admin MFA setup renders the QR as an SVG image with an English label');
 ok(!/console\.\w+\([^)]*(secret|otpauth)/i.test(jsx), 'no console call near the secret or the otpauth URI');
 ok(/ad-secret/.test(jsx) && /setup\.otpauthUri/.test(jsx), 'the text secret and the otpauth link stay as the fallback');

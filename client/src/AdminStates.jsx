@@ -2,22 +2,23 @@
 // Each says what is happening in words (never colour alone) and uses role=status / role=alert so screen readers hear it.
 import React from 'react';
 import {RefreshCw} from 'lucide-react';
+import {t} from './i18n/index.js';
 
 export function LoadingState({text = 'Loading…'}) {
   return <div className="ad-empty ad-state" role="status" aria-live="polite" data-state="loading">{text}</div>;
 }
-export function EmptyState({text = 'No results.'}) {
+export function EmptyState({text = t('states.emptystate.1')}) {
   return <div className="ad-empty ad-state" data-state="empty">{text}</div>;
 }
-export function NoPermission({text = 'Your role cannot open this section. Ask the owner for wider access if you need it.'}) {
+export function NoPermission({text = t('states.nopermission.1')}) {
   return <div className="ad-notice info ad-state" role="status" data-state="no-permission">{text}</div>;
 }
 export function ErrorState({message, onRetry}) {
-  return <div className="ad-notice error ad-state" role="alert" data-state="error"><span>Could not load the data: <bdi>{message}</bdi></span>
-    {onRetry && <button type="button" className="ad-btn ghost" onClick={onRetry}><RefreshCw size={14} aria-hidden="true"/> Try again</button>}</div>;
+  return <div className="ad-notice error ad-state" role="alert" data-state="error"><span>{t('states.errorstate.1')}{' '}<bdi>{message}</bdi></span>
+    {onRetry && <button type="button" className="ad-btn ghost" onClick={onRetry}><RefreshCw size={14} aria-hidden="true"/>{' '}{t('states.errorstate.2')}</button>}</div>;
 }
 export function StaleState({loadedAt, onRefresh}) {
-  const t = new Date(loadedAt).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
-  return <div className="ad-notice info ad-state" role="status" data-state="stale"><span>This data is from {t} and may be out of date.</span>
-    {onRefresh && <button type="button" className="ad-btn ghost" onClick={onRefresh}><RefreshCw size={14} aria-hidden="true"/> Refresh</button>}</div>;
+  const tv = new Date(loadedAt).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  return <div className="ad-notice info ad-state" role="status" data-state="stale"><span>{t('states.stalestate.1')}{' '}{tv}{' '}{t('states.stalestate.2')}</span>
+    {onRefresh && <button type="button" className="ad-btn ghost" onClick={onRefresh}><RefreshCw size={14} aria-hidden="true"/>{' '}{t('states.stalestate.3')}</button>}</div>;
 }

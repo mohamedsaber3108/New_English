@@ -100,8 +100,8 @@ console.log('-- files and docs');
   ok(['index.js', 'messages.ar.js', 'messages.en.js', 'lang.js', 'react.js', 'Ltr.jsx'].every(f => files.includes(f)), 'the helper has index.js, the two message tables, lang.js, react.js and Ltr.jsx');
   const src = (await readdir(new URL('../client/src/', import.meta.url))).filter(f => /\.(js|jsx)$/.test(f));
   const users = []; for (const f of src) if (/["']\.\/i18n(\/[\w.]*)?["']/.test(await read('../client/src/' + f))) users.push(f);
-  const allowed = ['Attribution.jsx', 'Classes.jsx', 'Customer.jsx', 'Friends.jsx', 'Gate.jsx', 'LandingIntro.jsx', 'LegalNote.jsx', 'Marketing.jsx', 'PortalExtras.jsx', 'Reader.jsx', 'arHelp.jsx', 'main.jsx', 'pageMeta.js'];
-  ok(users.every(f => allowed.includes(f)) && allowed.every(f => users.includes(f)), `the screens that use the helper are the marketing, account, trust and learner pages (FOUND: ${users.join(', ')})`);
+  const allowed = ['Admin.jsx', 'AdminAsLearner.jsx', 'AdminControl.jsx', 'AdminExport.jsx', 'AdminInbox.jsx', 'AdminLanding.jsx', 'AdminPalette.jsx', 'AdminStates.jsx', 'AdminWinback.jsx', 'Attribution.jsx', 'Classes.jsx', 'Customer.jsx', 'Friends.jsx', 'Gate.jsx', 'LandingIntro.jsx', 'LegalNote.jsx', 'Marketing.jsx', 'PortalExtras.jsx', 'Reader.jsx', 'SceneEditor.jsx', 'arHelp.jsx', 'main.jsx', 'pageMeta.js'];
+  ok(users.every(f => allowed.includes(f)) && allowed.every(f => users.includes(f)), `the screens that use the helper are the marketing, account, trust, learner and administrator pages (FOUND: ${users.join(', ')})`);
   const doc = await read('../docs/I18N.md');
   ok(/Latin digits/.test(doc) && /Africa\/Cairo/.test(doc) && /Intl\.PluralRules/.test(doc) && /<Ltr>/.test(doc) && /zero/.test(doc) && /DEFAULT_DIGITS/.test(doc), 'docs/I18N.md states the digits choice and why, the time zone, the plural rules and <Ltr>');
 }

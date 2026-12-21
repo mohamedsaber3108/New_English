@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 import {KPI_DEFS, kpiReport, periodDays} from '../server/kpis.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -81,7 +82,7 @@ try {
 
 const admin = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
 ok(/router\.get\('\/admin\/kpis', requireAdmin\('dashboard\.read'\)/.test(admin), 'route GET /api/admin/kpis needs dashboard.read (also in tests/route-permissions.test.mjs)');
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const panel = jsx.slice(jsx.indexOf('function KpiPanel('), jsx.indexOf('function Overview('));
 ok(/if \(err\) return [^;]*<Notice kind="error">\{err\}<\/Notice>/.test(panel) && /<KpiPanel onAuthLost=\{onAuthLost\}\/>/.test(jsx), 'the overview shows the KPI panel; a failed load shows the error');
 ok(/Period:/.test(panel) && /computed at:/.test(panel) && !/last refresh/i.test(panel) && /Source:/.test(panel) && /ar\.def/.test(panel), 'each card shows the period, the last update, the source and the definition');

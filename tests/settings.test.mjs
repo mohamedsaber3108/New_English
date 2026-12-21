@@ -3,6 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {ENV_FLAGS, RUNTIME_FLAGS, settingsView} from '../server/settings.js';
 import {ADMIN_TABS} from '../client/src/adminTabs.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -37,7 +38,7 @@ ok(err?.message === 'db down', 'a failing database read throws (the route answer
 const admin = src['admin.js'];
 ok(/router\.get\('\/admin\/settings', requireAdmin\('admins\.read'\)/.test(admin) && !/router\.(post|patch|put|delete)\('\/admin\/settings/.test(admin), 'one read-only route, GET /api/admin/settings with admins.read (owner and admin); no write route');
 
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const screenStart = jsx.indexOf('function SettingsScreen('), screenEnd = jsx.indexOf('\n// ------', screenStart);
 const screen = jsx.slice(screenStart, screenEnd > screenStart ? screenEnd : undefined); // just the SettingsScreen block (other screens follow it)
 ok(ADMIN_TABS.some(t => t.id === 'settings' && t.label === 'Settings & flags' && t.perm === 'admins.read') && /current === 'settings' \? <SettingsScreen/.test(jsx), 'a settings section with admins.read renders SettingsScreen');
@@ -47,7 +48,7 @@ const ops = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.ur
 ok(/can\s+differ per instance/.test(ops) && /never writes one/.test(ops) && /Audit rows and a revert exist only for the AI switch/.test(ops), 'docs: values per instance, the screen never writes, audit and revert only for the AI switch');
 ok(/if \(err\) return <Notice kind="error">\{err\}<\/Notice>;\s*if \(!d\) return/.test(screen), 'a failed load shows the error; nothing renders before data arrives');
 ok(/Set in the server environment/.test(screen) && /cannot be changed here/.test(screen) && !/<input|<select|method: 'POST'/.test(screen), 'env flags say "set in the server env" and the screen has no control that changes them');
-ok(/openTab\('ai'\)/.test(screen) && /TABS\.some\(t => t\.id === 'ai'\)/.test(screen), 'ai_live_off links to the AI usage screen when the console has it');
+ok(/openTab\('ai'\)/.test(screen) && /TABS\.some\(tv => tv\.id === 'ai'\)/.test(screen), 'ai_live_off links to the AI usage screen when the console has it');
 
 if (failures) { console.error(`\nSettings tests FAILED (${failures}).`); process.exit(1); }
 console.log('\nSettings tests passed.');

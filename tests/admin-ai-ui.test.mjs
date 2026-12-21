@@ -2,10 +2,11 @@
 // real server in tests/ai-usage.test.mjs; the browser run is in tests/e2e/admin.e2e.mjs (section count).
 import {readFile} from 'node:fs/promises';
 import {ADMIN_TABS} from '../client/src/adminTabs.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
 const screen = jsx.slice(jsx.indexOf('function AiUsageScreen('), jsx.indexOf('function AdminsScreen('));
 
 ok(ADMIN_TABS.some(t => t.id === 'ai' && t.label === 'AI usage' && t.perm === 'dashboard.read') && /current === 'ai' \? <AiUsageScreen/.test(jsx), 'a new section, visible with dashboard.read, renders AiUsageScreen');

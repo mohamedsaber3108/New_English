@@ -14,6 +14,7 @@ import {learnerDay} from '../server/learning.js';
 import {winbackReport, inHoldout, count, parseDraft, draftHash, SENDING_ENABLED, HOLDOUT_PERCENT} from '../server/winback.js';
 import {adminRouter, DENIED_MESSAGE} from '../server/admin.js';
 import {routerRoutes} from '../server/modules.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -190,7 +191,7 @@ finally {
 }
 
 console.log('-- screen');
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8'), wb = await readFile(new URL('../client/src/AdminWinback.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx'), wb = await readClient('AdminWinback.jsx');
 ok(ADMIN_TABS.some(t => t.id === 'winback' && t.label === 'Win-back' && t.perm === 'users.read') && /current === 'winback' \? <WinbackScreen/.test(jsx), 'the console has a win-back section (users.read)');
 ok(/Sending is off/.test(wb) && !/Send now|winback\/send/.test(wb) && /<ErrorState message=\{err\} onRetry=\{load\}\/>/.test(wb) && /'<5'/.test(wb), 'the screen says sending is off, has no send button, shows an error on failure and "<5" for small counts');
 const doc = await readFile(new URL('../docs/ADMIN_OPERATIONS.md', import.meta.url), 'utf8');

@@ -1,6 +1,7 @@
 // ADM-5 admin shell: grouped navigation, product + environment bar, shared states, <bdi> for ltr values.
 import {readFile} from 'node:fs/promises';
 import {NAV_GROUPS, STALE_MS, envBadge, groupTabs, isStale} from '../client/src/adminShell.js';
+import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
@@ -23,8 +24,8 @@ ok(['development', 'test', 'staging', 'local', undefined].every(e => !envBadge(e
 const now = 1_000_000_000;
 ok(!isStale(0, now) && !isStale(now - STALE_MS, now) && isStale(now - STALE_MS - 1, now) && STALE_MS === 300000, 'data older than 5 minutes is stale; never loaded is not stale');
 
-const jsx = await readFile(new URL('../client/src/Admin.jsx', import.meta.url), 'utf8');
-const states = await readFile(new URL('../client/src/AdminStates.jsx', import.meta.url), 'utf8');
+const jsx = await readClient('Admin.jsx');
+const states = await readClient('AdminStates.jsx');
 ok(['LoadingState', 'EmptyState', 'NoPermission', 'ErrorState', 'StaleState'].every(n => new RegExp(`export function ${n}\\(`).test(states)), 'shared state components: loading, empty, no permission, error, stale');
 const fn = n => states.slice(states.indexOf(`export function ${n}(`), states.indexOf('\n}', states.indexOf(`export function ${n}(`)));
 ok(/role="status" aria-live="polite" data-state="loading"/.test(fn('LoadingState')) && /Loading…/.test(fn('LoadingState')), 'loading: a polite status with the words "جاري التحميل"');

@@ -5,11 +5,12 @@ import {createDb} from '../server/db/index.js';
 import * as repo from '../server/db/repo.js';
 import {createStage3} from '../server/stage3/service.js';
 import {validateRule, matchRule} from '../server/stage3/automation.js';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
 const throws = (fn, status = 400) => { try { fn(); return false; } catch (e) { return e.status === status; } };
-const src = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
+const src = async p => { const t = await readFile(new URL('../' + p, import.meta.url), 'utf8'); return /^client\/src\/.*\.jsx$/.test(p) ? expandKeys(t) : t; }; // screens: the texts put back in place of t('key')
 
 console.log('-- OR groups');
 const base = {id: 'or-rule', name: 'Quiet or new', cooldownDays: 7, action: {type: 'message', title: 'Hi {name}', body: 'Come back.'}};

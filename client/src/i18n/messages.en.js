@@ -5,6 +5,7 @@ import {marketingEn} from './areas/marketing.en.js';
 import {accountEn} from './areas/account.en.js';
 import {portalEn} from './areas/portal.en.js';
 import {learnerEn} from './areas/learner.en.js';
+import {adminEn} from './areas/admin.en.js';
 
 const base = {
   'common.save': 'Save',
@@ -22,4 +23,4 @@ const base = {
   'streak.days': {one: '1 day in a row', other: '{count} days in a row'},
   'order.items': {one: '1 order', other: '{count} orders'},
 };
-export const en = {...base, ...marketingEn, ...accountEn, ...portalEn, ...learnerEn};
+export const en = {...base, ...marketingEn, ...accountEn, ...portalEn, ...learnerEn, ...adminEn};

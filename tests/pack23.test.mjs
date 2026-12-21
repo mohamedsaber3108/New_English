@@ -1,10 +1,11 @@
 // Pack 23 (D29): step-up with the authenticator code. The server behaviour is tested against the real routes in
 // tests/admin-mfa.test.mjs; here the wiring and the screen.
 import {readFile} from 'node:fs/promises';
+import {expandKeys} from './i18n-source.mjs';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const src = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
+const src = async p => { const t = await readFile(new URL('../' + p, import.meta.url), 'utf8'); return /^client\/src\/.*\.jsx$/.test(p) ? expandKeys(t) : t; }; // screens: the texts put back in place of t('key')
 const admin = await src('server/admin.js'), ui = await src('client/src/Admin.jsx'), deploy = await src('DEPLOY.md'), review = await src('docs/SECURITY_REVIEW.md');
 
 console.log('-- server');
