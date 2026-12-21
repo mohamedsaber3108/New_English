@@ -78,7 +78,7 @@ A3 and A5 (they close with C1, C16 and D20).
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| C1 | Sound-level pronunciation feedback with IPA | 🟡 | pack 5: IPA for 22 sound-practice sentences (our own broad transcription); the engine names the swapped sound. Scoring each sound from audio needs a phoneme model (decision: browser model download size) |
+| C1 | Sound-level pronunciation feedback with IPA | 🟡 | pack 5: IPA for 22 sound-practice sentences (our own broad transcription); the engine names the swapped sound. Scoring each sound from audio needs a phoneme model (decision: browser model download size); proposal for the owner in `docs/C1_SOUND_SCORING_PROPOSAL.md` (options, sizes, expected accuracy, a test with volunteers); nothing is built until the owner says yes |
 | C2 | Tips for Arabic speakers | ✅ | PR 110 |
 | C3 | Whisper fallback (Safari, Firefox) | ⛔ | needs a CPU server |
 | C4 | Live AI conversation partner by voice | ⛔ | needs an AI key and voice hosting |
