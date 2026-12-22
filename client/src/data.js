@@ -1,5 +1,5 @@
 export const skillNames=['Speaking','Listening','Reading','Writing','Grammar','Vocabulary','Pronunciation','Fluency','Comprehension','Conversation','Sentence formation','Spelling','Intonation','Functional English'];
-export const nav=[['home','Today'],['situations','Situations'],['voice','Voice studio'],['path','My path'],['coach','AI coach'],['practice','Practice studio'],['world','Immersion world'],['review','Review'],['friends','Friends'],['classes','Classes'],['achievements','Achievements'],['progress','My progress']];
+export const nav=[['home','Today'],['course','My course'],['library','Library'],['situations','Situations'],['voice','Voice studio'],['path','My path'],['coach','AI coach'],['practice','Practice studio'],['world','Immersion world'],['review','Review'],['friends','Friends'],['classes','Classes'],['achievements','Achievements'],['progress','My progress']];
 export const activities=[
  {id:'conversation',title:'AI conversation',desc:'Open-ended conversation when live AI is connected',icon:'MessageCircle',tag:'Speak',color:'mint'},
  {id:'simulation',title:'Real-world simulations',desc:'Make decisions inside guided, changing situations',icon:'Compass',tag:'Immersive',color:'gold'},

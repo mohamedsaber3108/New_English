@@ -88,6 +88,9 @@ try {
   await form.locator('input[type=email]').fill(`eve-${RUN}@example.com`);
   await form.locator('input[type=password]').fill('correct-horse-battery-1');
   await form.locator('button[type=submit]').click();
+  // 2026-12: sign-up opens the learning space; the account page still greets the learner when opened again
+  await page.waitForFunction(() => location.hash.startsWith('#home'), null, {timeout: 15000});
+  await page.goto(page.url().replace(/#.*$/, '#account'));
   await page.locator('.c-welcome').waitFor({timeout: 15000});
   const welcome = await englishText();
   ok(!AR.test(welcome) && /Eve/.test(welcome), `after sign-up the account page is English and greets the learner by name (${AR.test(welcome) ? (welcome.match(/.{0,30}[\u0600-\u06FF]+.{0,30}/)?.[0] || '') : welcome.slice(0, 80)})`.replace(/\s+/g, ' '));

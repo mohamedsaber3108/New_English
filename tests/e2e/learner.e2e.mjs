@@ -48,8 +48,9 @@ try {
   await form.locator('input[type=email]').fill(email);
   await form.locator('input[type=password]').fill(PW);
   await form.locator('button[type=submit]').click();
-  await page.locator('.c-welcome').waitFor({timeout: 15000});
-  ok(true, 'registration through the account page signs the learner in');
+  // 2026-12: after sign-up the learner goes straight to the learning space (no extra "Open my space" step)
+  await page.waitForFunction(() => location.hash.startsWith('#home'), null, {timeout: 15000});
+  ok(true, 'registration through the account page signs the learner in and opens the learning space');
 
   // ---- enforced deployment: no subscription -> the learning space asks for a plan ----
   await page.goto(o + '/#home');
@@ -118,7 +119,7 @@ try {
   await f2.locator('input[type=email]').fill(email);
   await f2.locator('input[type=password]').fill(PW);
   await f2.locator('button[type=submit]').click();
-  await p2.locator('.c-welcome').waitFor({timeout: 10000});
+  await p2.waitForFunction(() => location.hash.startsWith('#home'), null, {timeout: 10000}); // sign-in opens the learning space
   await p2.goto(o + '/#progress');
   await p2.locator('.progress-overview').waitFor({timeout: 10000});
   const ptext = await p2.locator('.progress-overview').innerText();

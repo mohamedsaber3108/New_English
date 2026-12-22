@@ -27,6 +27,8 @@ Kit commit: `73eb3bf` is the latest commit of `outputs/_shared/kit`, but the two
 when they were copied (2026-11-30, `git status` showed them untracked). The sha256 values above identify the exact files.
 Copied byte for byte with `cp`; not edited, traced or redrawn.
 
-Use: `client/src/Logo.jsx` (`<Logo variant="nav">` in headers and the workspace sidebar, `<Logo variant="full">` in
-footers and onboarding). The PNG is black on white: on the dark theme it sits on a light rounded chip; on the light theme
-it is shown plain. No colour filters. The old `client/public/brand/usam-wordmark.png` is kept (no longer referenced).
+On screen since 2026-12-22 (owner asked for a full logo change): `client/src/Logo.jsx` draws a vector mark (a speech
+bubble with a sound wave and a gold dot, on a mint gradient tile) and the USAM wordmark in live text (DM Sans 800).
+`<Logo variant="nav">` in headers and the workspace sidebar, `<Logo variant="full">` in footers and onboarding. The
+wordmark takes the text colour, so there is no white chip on the dark theme. The two kit PNGs above stay in the repo
+unchanged (print, partners); they and the old `usam-wordmark.png` are no longer shown in the app.

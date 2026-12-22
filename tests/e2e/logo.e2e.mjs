@@ -1,5 +1,5 @@
-// UI-01 logo in a real browser: the official navigation logo loads (naturalWidth > 0) on landing, pricing and the
-// workspace, with width/height/alt set; on the dark theme it sits on a light chip, on the light theme it is plain.
+// Logo in a real browser: the SVG mark and the USAM wordmark show on landing, pricing and the workspace, with one
+// accessible name; the wordmark is light on dark backgrounds and dark on the light header, with no chip or filter.
 // Needs `npm run build:app` and Chrome/Edge (or CHROME_PATH); skips with a message when no browser is found.
 import {spawn} from 'node:child_process';
 import {mkdtemp, rm, access} from 'node:fs/promises';
@@ -37,40 +37,38 @@ try {
     } catch {} }, theme);
     return ctx.newPage();
   };
-  const navLogo = page => page.evaluate(() => {
-    const img = document.querySelector('img[src="/brand/usam-navigation-logo.png"]');
-    if (!img) return null;
-    const chip = getComputedStyle(img.parentElement).backgroundColor;
-    return {loaded: img.complete && img.naturalWidth > 0, natural: img.naturalWidth, width: img.getAttribute('width'), height: img.getAttribute('height'), alt: img.alt, chip, filter: getComputedStyle(img).filter};
-  });
+  // The logo is an inline SVG mark plus the USAM wordmark in live text (2026-12 redesign).
+  const logoAt = (page, sel) => page.evaluate(sel => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const svg = el.querySelector('svg.usam-mark'), word = el.querySelector('.usam-word'), r = svg?.getBoundingClientRect();
+    const brand = el.closest('.brand'), br = brand?.getBoundingClientRect(), er = el.getBoundingClientRect();
+    return {label: el.getAttribute('aria-label'), role: el.getAttribute('role'), svg: !!svg && r.width >= 30 && r.height >= 30, word: word?.textContent, wordColor: word && getComputedStyle(word).color, bg: getComputedStyle(el).backgroundColor, filter: svg && getComputedStyle(svg).filter, fits: !brand || (er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5)};
+  }, sel);
+  const lum = c => { const m = (c || '').match(/\d+(\.\d+)?/g) || []; return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255; };
 
   const page = await newPage('dark');
   for (const route of ['landing', 'pricing', 'home']) {
     await page.goto(o + '/#' + route);
-    await page.waitForFunction(() => { const i = document.querySelector('img[src="/brand/usam-navigation-logo.png"]'); return i && i.complete; }, null, {timeout: 10000}).catch(() => {});
-    const l = await navLogo(page);
-    ok(l && l.loaded, `${route}: the navigation logo image loads (naturalWidth ${l?.natural})`);
-    ok(l && l.width === '1000' && l.height === '559' && l.alt === 'USAM', `${route}: width, height and alt are set`);
-    ok(l && l.chip === 'rgb(255, 255, 255)' && l.filter === 'none', `${route}, dark theme: logo on a white chip, no colour filter (${l?.chip}, ${l?.filter})`);
+    await page.waitForSelector('.usam-logo svg.usam-mark', {timeout: 10000}).catch(() => {});
+    const l = await logoAt(page, route === 'home' ? '.sidebar .usam-logo' : '.usam-logo');
+    ok(l && l.svg && l.word === 'USAM', `${route}: the logo mark and the USAM wordmark are drawn`);
+    ok(l && l.role === 'img' && l.label === 'USAM', `${route}: the logo has the accessible name USAM`);
+    ok(l && l.bg === 'rgba(0, 0, 0, 0)' && !/invert|brightness|grayscale/.test(l.filter), `${route}, dark theme: no chip and no colour-changing filter (${l?.bg}, ${l?.filter})`);
+    ok(l && lum(l.wordColor) > 0.6, `${route}, dark theme: the wordmark is light (${l?.wordColor})`);
   }
   const light = await newPage('light');
   await light.goto(o + '/#pricing');
-  await light.waitForFunction(() => { const i = document.querySelector('img[src="/brand/usam-navigation-logo.png"]'); return i && i.complete; }, null, {timeout: 10000}).catch(() => {});
-  const l = await navLogo(light);
-  ok(l && l.loaded && l.chip === 'rgba(0, 0, 0, 0)', `light theme: the logo is shown plain, no chip (${l?.chip})`);
-  // light theme, workspace: the sidebar stays dark (var(--deep)), so the logo keeps its white chip there
+  await light.waitForSelector('.usam-logo svg.usam-mark', {timeout: 10000}).catch(() => {});
+  const l = await logoAt(light, '.usam-logo');
+  ok(l && l.svg && lum(l.wordColor) < 0.4, `light theme: the wordmark is dark on the light header (${l?.wordColor})`);
+  // light theme, workspace: the sidebar stays dark, so the wordmark stays light there
   await light.goto(o + '/#home');
-  await light.waitForFunction(() => { const i = document.querySelector('.sidebar img[src="/brand/usam-navigation-logo.png"]'); return i && i.complete; }, null, {timeout: 10000}).catch(() => {});
-  const side = await light.evaluate(() => {
-    const img = document.querySelector('.sidebar img[src="/brand/usam-navigation-logo.png"]');
-    if (!img) return null;
-    const r = img.getBoundingClientRect(), chip = img.parentElement, brand = chip.closest('.brand'), cr = chip.getBoundingClientRect(), br = brand.getBoundingClientRect();
-    return {loaded: img.complete && img.naturalWidth > 0, visible: r.width > 0 && r.height > 0 && getComputedStyle(img).visibility === 'visible', chip: getComputedStyle(chip).backgroundColor, filter: getComputedStyle(img).filter, fits: cr.top >= br.top - 0.5 && cr.bottom <= br.bottom + 0.5};
-  });
-  ok(side && side.loaded && side.visible, `light theme, #home sidebar: the logo loads and is visible`);
-  ok(side && side.chip === 'rgb(255, 255, 255)' && side.filter === 'none', `light theme, #home sidebar: white chip, no colour filter (${side?.chip}, ${side?.filter})`);
-  ok(side && side.fits, 'the logo chip fits inside the sidebar brand row (no overflow)');
-  ok(await light.evaluate(() => !document.querySelector('img[src*="usam-wordmark"]')), 'the old wordmark image is no longer used');
+  await light.waitForSelector('.sidebar .usam-logo svg.usam-mark', {timeout: 10000}).catch(() => {});
+  const side = await logoAt(light, '.sidebar .usam-logo');
+  ok(side && side.svg && lum(side.wordColor) > 0.6, `light theme, #home sidebar: the logo is visible and light (${side?.wordColor})`);
+  ok(side && side.fits, 'the logo fits inside the sidebar brand row (no overflow)');
+  ok(await light.evaluate(() => !document.querySelector('img[src*="/brand/usam-"]')), 'no old logo image is shown');
 } catch (e) { console.error('  FAIL: unexpected error', e.message); failures++; }
 finally {
   try { await browser?.close(); } catch {}

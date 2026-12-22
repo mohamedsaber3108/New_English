@@ -18,6 +18,7 @@ export const accountEn = {
   "acct.auth.6": "New account",
   "acct.auth.7": "Name",
   "acct.auth.8": "Phone",
+  "acct.auth.optional": "(optional)",
   "acct.auth.9": "Email",
   "acct.auth.10": "Password",
   "acct.auth.11": "One moment...",

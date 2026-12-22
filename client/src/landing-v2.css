@@ -1,0 +1,83 @@
+/* Landing refresh (2026-12): larger reading text, bigger icon tiles, a moving ticker, the "inside the course" section,
+   and gentle motion that respects prefers-reduced-motion. Loaded after marketing.css, so it only adds and overrides. */
+
+/* reading size: body text was 13-14px on the landing; now 16-17px */
+.m-section-heading p{font-size:clamp(16px,1.25vw,18px);max-width:680px;margin-inline:auto}
+.m-method-grid p,.m-explore-text p,.m-home-language p,.m-home-price p{font-size:16px}
+.m-method-grid h3{font-size:22px;letter-spacing:-.02em}
+.m-eyebrow{font-size:13px;letter-spacing:.04em}
+
+/* method cards: icons in big gradient tiles, hover lift */
+.m-method-grid article{position:relative;overflow:hidden;transition:transform .35s cubic-bezier(.2,.8,.2,1),border-color .35s ease,box-shadow .35s ease}
+.m-method-grid article:hover{transform:translateY(-6px);border-color:var(--m-purple);box-shadow:0 22px 50px rgba(0,0,0,.22)}
+.m-method-grid article:after{content:'';position:absolute;inset:auto -40% -60% auto;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(154,227,219,.14),transparent 70%);pointer-events:none;transition:transform .6s ease}
+.m-method-grid article:hover:after{transform:scale(1.35)}
+.m-method-top{margin-bottom:28px}
+.m-method-top svg{width:56px;height:56px;padding:14px;border-radius:17px;background:linear-gradient(140deg,rgba(141,235,198,.28),rgba(20,112,95,.35));color:var(--m-purple);box-shadow:inset 0 0 0 1px rgba(154,227,219,.22);transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.m-method-grid article:hover .m-method-top svg{transform:rotate(-8deg) scale(1.08)}
+.m-method-top span{font-size:13px}
+.m-mode-pills span{font-size:14px;padding:9px 14px}
+.m-mode-pills svg{width:18px;height:18px}
+.m-hero-meta span{font-size:14px}
+.m-hero-meta svg{width:19px;height:19px}
+
+/* ticker: one slow moving line instead of a static row */
+.m-ticker{display:block;overflow:hidden;padding:18px 0;font-size:16px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.m-ticker-track{display:flex;width:max-content;animation:m-ticker 38s linear infinite}
+.m-ticker:hover .m-ticker-track{animation-play-state:paused}
+.m-ticker-set{display:flex;gap:56px;padding-right:56px}
+.m-ticker-set span{white-space:nowrap;letter-spacing:.01em}
+@keyframes m-ticker{to{transform:translateX(-50%)}}
+[dir=rtl] .m-ticker-track{animation-direction:reverse}
+
+/* buttons: a soft shine on hover */
+.m-action{position:relative;overflow:hidden;transition:transform .25s ease,box-shadow .25s ease}
+.m-action:hover{transform:translateY(-2px)}
+.m-action:after{content:'';position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-20deg);transition:left .6s ease}
+.m-action:hover:after{left:120%}
+
+/* hero: floating chips drift slowly */
+.m-floating-word{animation:m-float 6s ease-in-out infinite}
+.m-floating-word.word-b{animation-delay:-3s}
+@keyframes m-float{50%{transform:translateY(-10px) rotate(-2deg)}}
+
+/* sections slide in as they enter the view (transform only, so text never sits invisible) */
+@supports (animation-timeline: view()){
+  .m-section>*{animation:m-rise linear both;animation-timeline:view();animation-range:entry 0% entry 45%}
+}
+@keyframes m-rise{from{transform:translateY(40px) scale(.985)}to{transform:none}}
+
+/* inside the course */
+.m-course-preview{padding-top:60px}
+.m-cp-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:0 auto 26px;max-width:1000px}
+.m-cp-stats>div{display:grid;justify-items:center;gap:6px;text-align:center;padding:22px 14px;border-radius:20px;border:1px solid var(--m-border);background:var(--m-surface)}
+.m-cp-stats span{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(140deg,rgba(141,235,198,.28),rgba(20,112,95,.35));color:var(--m-purple)}
+.m-cp-stats b{font-size:clamp(2rem,3.4vw,2.9rem);line-height:1;color:var(--m-text);font-variant-numeric:tabular-nums}
+.m-cp-stats small{color:var(--m-muted);font-size:14px;font-weight:700}
+.m-cp-units{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.m-cp-unit{border-radius:20px;border:1px solid var(--m-border);background:var(--m-surface);padding:18px;display:grid;align-content:start;gap:10px;transition:transform .3s ease,border-color .3s ease}
+.m-cp-unit:hover{transform:translateY(-5px);border-color:var(--m-purple)}
+.m-cp-unit header{display:flex;align-items:center;justify-content:space-between}
+.m-cp-level{font-weight:900;font-size:15px;padding:6px 10px;border-radius:10px;background:var(--m-raised);color:var(--m-purple)}
+.m-cp-gold .m-cp-level{color:#e6c46a}.m-cp-blue .m-cp-level{color:#9abfe2}.m-cp-lilac .m-cp-level{color:#c3a8ec}.m-cp-coral .m-cp-level{color:#f0a897}
+:root[data-theme=light] .m-cp-gold .m-cp-level{color:#8d651b}:root[data-theme=light] .m-cp-blue .m-cp-level{color:#2f5f97}:root[data-theme=light] .m-cp-lilac .m-cp-level{color:#6a48a3}:root[data-theme=light] .m-cp-coral .m-cp-level{color:#a2483a}
+.m-cp-unit header small{color:var(--m-muted);font-weight:700}
+.m-cp-unit h3{font-size:18px;margin:0;line-height:1.3;text-align:start}
+.m-cp-unit ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.m-cp-unit li{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--m-text)}
+.m-cp-unit li svg{flex:none;color:var(--m-muted)}
+.m-cp-unit li em{margin-inline-start:auto;font-style:normal;font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;background:rgba(66,219,168,.18);color:var(--m-purple)}
+.m-cp-unit p{margin:0;font-size:13px}
+.m-cp-cta{display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:30px}
+.m-cp-cta .m-action{width:auto;margin:0}
+.m-cp-cta small{flex-basis:100%;text-align:center;color:var(--m-muted)}
+@media (max-width:1100px){.m-cp-units{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.m-cp-stats{grid-template-columns:repeat(2,1fr)}.m-cp-units{grid-template-columns:1fr}.m-ticker{font-size:13px}}
+
+@media (prefers-reduced-motion:reduce){
+  .m-ticker-track,.m-floating-word,.m-section>*{animation:none!important}
+  .m-ticker-set[aria-hidden]{display:none}
+  .m-ticker-track{width:auto;flex-wrap:wrap;justify-content:center}
+  .m-method-grid article,.m-method-top svg,.m-action,.m-cp-unit{transition:none}
+}
+:root[data-motion=off] .m-ticker-track,:root[data-motion=off] .m-floating-word,:root[data-motion=off] .m-section>*{animation:none!important}

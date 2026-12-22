@@ -32,6 +32,7 @@ import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,eventTurnO
 import {RUBRIC as SCENE_RUBRIC} from './scenarios/schema.js';
 import {createStage3} from './stage3/service.js';
 import {platformRouter} from './stage3/router.js';
+import {isFree} from '../client/src/freePlan.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
 const configFindings=checkConfig();
@@ -88,7 +89,8 @@ app.use('/api',adminRouter(customer,{stage3,root,leadsFile:process.env.LEADS_FIL
 }),configFindings:()=>configFindings,engines,aiSwitch,aiConfigured}));
 // Paid-content gate. Access enforcement is INDEPENDENT of payment-provider configuration (fail closed).
 // Only ACCESS_ENFORCEMENT=open serves learning content without an entitlement; the absence of Paymob keys never opens it.
-const paid=(tier='essential')=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)?next():res.status(402).json(tier==='plus'&&customer.active(req.customer,'English')
+// freeOk(req): with FREE_TIER=on, the free plan may use this route for this request (never the Plus coach).
+const paid=(tier='essential',freeOk=null)=>(req,res,next)=>{if(!customer.enforcementEnabled())return next();return customer.requireUser(req,res,()=>customer.active(req.customer,'English',tier)||(tier!=='plus'&&freeOk&&customer.freeTierOn()&&freeOk(req))?next():res.status(402).json(tier==='plus'&&customer.active(req.customer,'English')
   ?{error:'المدرب المباشر متاح في باقة بلس. افتح صفحة حسابك لتغيير الباقة.',errorEn:'The live coach is part of the Plus plan. Open your account page to change your plan.'}
   :{error:'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.',errorEn:'Your English subscription is not active. Open your account page to choose a plan.'}))};
 // Liveness: process is up. Cheap, no dependencies — safe for load-balancer liveness probes.
@@ -176,8 +178,8 @@ app.post('/api/assessment/v2',async(req,res)=>{
     res.json({done:true,...step.result,message:step.message,stored:true,assessmentId:r.row.id});
   }catch(e){log('warn','placement v2 failed',{error:e.message});res.status(503).json({error:'The placement test is not available right now.'})}
 });
-app.post('/api/feedback',paid(),(req,res)=>res.json(assessText(String(req.body.text||'').slice(0,2500))));
-app.post('/api/recommendation',paid(),(req,res)=>res.json(nextActivity(req.body.profile||{})));
+app.post('/api/feedback',paid('essential',()=>true),(req,res)=>res.json(assessText(String(req.body.text||'').slice(0,2500))));
+app.post('/api/recommendation',paid('essential',()=>true),(req,res)=>res.json(nextActivity(req.body.profile||{})));
 // ---------------- AI-assisted practice ----------------
 // Scenarios come from the server's own copy (client/src/data.js): text sent by the browser never reaches the AI's
 // instructions (prompt injection) and cannot change the guided script.
@@ -211,7 +213,7 @@ const guided=(s,turns,text)=>{
   const g=guidedTurn(sc,learnerTextsOf(turns,text));
   return {reply:g.reply.en,replyAr:g.reply.ar,facts:g.facts,analysis:assessText(text),hint:g.hint?.en||null,hintAr:g.hint?.ar||null,event:g.turn===eventTurnOf(sc),turn:g.turn,evaluation:g.evaluation};
 };
-app.post('/api/simulation',paid(),async(req,res)=>{
+app.post('/api/simulation',paid('essential',req=>isFree('scenarios',scenarioOf(req)?.id)),async(req,res)=>{
   const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});
   const turns=turnsOf(req,20),text=String(req.body?.text||'').slice(0,1000);
   if(!aiConfigured())return res.json({...guided(s,turns,text),mode:'guided'});
@@ -226,7 +228,7 @@ app.post('/api/simulation',paid(),async(req,res)=>{
     return res.json({reply,analysis:assessText(text),hint:s.hint,turn:n,mode:'live',...(sc?{evaluation:evaluateScene(sc,learnerTextsOf(turns,text))}:{})});
   }catch(e){log('warn','ai simulation fallback',{requestId:req.id,kind:e.kind||'error'});return res.json({...guided(s,turns,text),mode:'guided',notice:'Live AI paused. The guided scene continued.'})}
 });
-app.post('/api/report',paid(),(req,res)=>{const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});const turns=turnsOf(req,40),sc=scenarioEngineEnabled()&&sceneOf(s);
+app.post('/api/report',paid('essential',req=>isFree('scenarios',scenarioOf(req)?.id)),(req,res)=>{const s=scenarioOf(req);if(!s)return res.status(400).json({error:'Unknown scenario.'});const turns=turnsOf(req,40),sc=scenarioEngineEnabled()&&sceneOf(s);
   res.json({...reportSession(s,turns),...(sc?{evaluation:evaluateScene(sc,learnerTextsOf(turns,'')),rubric:sc.rubric.map(id=>({id,...SCENE_RUBRIC[id]})),objective:sc.objective}:{})})});
 app.post('/api/coach',paid('plus'),async(req,res)=>{
   // Every coach error carries errorAr next to the English error, so the coach screen can show both.

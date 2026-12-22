@@ -1,0 +1,10 @@
+/* Logo (2026-12 redesign): the SVG mark plus the USAM wordmark in live text. The older chip rules in styles.css (white
+   background on the dark theme and in the sidebar) are overridden here; the doubled selectors outrank them whatever the
+   order the stylesheets load in. */
+:root:root .usam-logo.usam-logo{display:inline-flex;align-items:center;gap:9px;flex:none;line-height:1;color:var(--text);background:none;padding:0;box-shadow:none;border-radius:0}
+:root:root .sidebar .usam-logo.usam-logo{color:#f1faf6}
+.usam-mark{display:block;flex:none;filter:drop-shadow(0 4px 10px rgba(52,184,154,.28));transition:transform .35s var(--usam-motion-easing-standard,ease)}
+a:hover .usam-mark,.usam-logo:hover .usam-mark{transform:rotate(-6deg) scale(1.06)}
+.usam-word{font-family:'DM Sans','IBM Plex Sans',sans-serif;font-weight:800;font-size:1.32rem;letter-spacing:.02em}
+.usam-logo--full .usam-word{font-size:1.5rem}
+@media (prefers-reduced-motion:reduce){.usam-mark{transition:none}}

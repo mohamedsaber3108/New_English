@@ -10,13 +10,13 @@ import {t} from './i18n/index.js';
 const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 const stopSpeech = () => { if (canSpeak()) window.speechSynthesis.cancel(); };
 
-export default function Reader({award}) {
+export default function Reader({award, locked, onLocked}) {
   const [level, setLevel] = useState('A1'), [open, setOpen] = useState(null);
   return <div className="page reader-page">
     <div className="section-title"><span className="eyebrow">{t('reader.reader.1')}</span><h2>{t('reader.reader.2')}</h2><p>{t('reader.reader.3')}</p><ArHelpToggle/><ArHelp>{AR_HELP.reader}</ArHelp></div>
     {!open ? <>
       <div className="reader-levels" role="group" aria-label={t('reader.reader.4')}>{READER_LEVELS.map(l => <button key={l} aria-pressed={level === l} className={'chip' + (level === l ? ' active' : '')} onClick={() => setLevel(l)}>{l}</button>)}</div>
-      <div className="reader-grid">{READER_TEXTS.filter(t => t.level === level).map(x => <button key={x.id} className="practice-card" onClick={() => setOpen(x)}><span className="pill-label">{x.level} · {x.minutes}{' '}{t('reader.reader.min')}</span><h3>{x.title}</h3><p>{x.sentences[0]}</p><span>{t('reader.reader.open_text')}</span></button>)}</div>
+      <div className="reader-grid">{READER_TEXTS.filter(t => t.level === level).map(x => <button key={x.id} className="practice-card" onClick={() => locked?.(x.id) ? onLocked?.() : setOpen(x)} data-locked={locked?.(x.id) ? 'true' : undefined}>{locked?.(x.id) && <span className="cx-lock">{t('course.lock.label')}</span>}<span className="pill-label">{x.level} · {x.minutes}{' '}{t('reader.reader.min')}</span><h3>{x.title}</h3><p>{x.sentences[0]}</p><span>{t('reader.reader.open_text')}</span></button>)}</div>
     </> : <ReaderText key={open.id} text={open} award={award} onBack={() => { stopSpeech(); setOpen(null); }}/>}
   </div>;
 }

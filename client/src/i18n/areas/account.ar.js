@@ -18,6 +18,7 @@ export const accountAr = {
   "acct.auth.6": "حساب جديد",
   "acct.auth.7": "الاسم",
   "acct.auth.8": "الهاتف",
+  "acct.auth.optional": "(اختياري)",
   "acct.auth.9": "البريد الإلكتروني",
   "acct.auth.10": "كلمة المرور",
   "acct.auth.11": "لحظة...",

@@ -104,7 +104,7 @@ async function createSession(req, res, q, userId) {
 }
 function validInput(b) {
   const name = clean(b.name, 80), email = clean(b.email, 120).toLowerCase(), phone = clean(b.phone, 25), password = String(b.password || '');
-  return {name, email, phone, password, valid: name.length >= 2 && /^\S+@\S+\.\S+$/.test(email) && phone.replace(/\D/g, '').length >= 8 && password.length >= 12 && password.length <= 128};
+  return {name, email, phone, password, valid: name.length >= 2 && /^\S+@\S+\.\S+$/.test(email) && (phone === '' || phone.replace(/\D/g, '').length >= 8) && password.length >= 12 && password.length <= 128};
 }
 function hmacTransaction(obj) {
   const vals = [obj.amount_cents, obj.created_at, obj.currency, obj.error_occured, obj.has_parent_transaction, obj.id, obj.integration_id, obj.is_3d_secure, obj.is_auth, obj.is_capture, obj.is_refunded, obj.is_standalone_payment, obj.is_voided, obj.order?.id, obj.owner, obj.pending, obj.source_data?.pan, obj.source_data?.sub_type, obj.source_data?.type, obj.success];
@@ -147,6 +147,9 @@ async function applyVerified(q, reference, state, transactionId) {
 // ACCESS_ENFORCEMENT=enforced|auto (default) -> a valid entitlement is required; absence of Paymob keys never opens content.
 const accessMode = () => { const v = String(process.env.ACCESS_ENFORCEMENT || 'auto').toLowerCase(); return ['open', 'enforced', 'auto'].includes(v) ? v : 'auto'; };
 const enforcementEnabled = () => accessMode() !== 'open';
+// FREE_TIER=on: a signed-in learner without a subscription gets the free plan (client/src/freePlan.js): the first lessons,
+// a few situations, reader texts and one guided scene, and their progress is saved. Everything else still needs a plan.
+const freeTierOn = () => process.env.FREE_TIER === 'on';
 export const analyticsRetentionDays = () => { const d = Number(process.env.ANALYTICS_RETENTION_DAYS || 180); return Number.isFinite(d) && d >= 1 ? Math.floor(d) : 180; };
 export async function purgeOldAnalytics(now = Date.now()) {
   return repo.analytics.purgeBefore(await getDb(), new Date(now - analyticsRetentionDays() * 86400000).toISOString());
@@ -167,7 +170,7 @@ export function customerRouter() {
     try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
     res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
       priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
-      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), billing: 'one-time paid periods; no automatic renewal'});
+      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), billing: 'one-time paid periods; no automatic renewal'});
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
@@ -218,9 +221,11 @@ export function customerRouter() {
   // ---------------- Learning records ----------------
   // Writing learning records is part of the paid learning experience: same entitlement rule as the practice APIs.
   const requireLearningAccess = (req, res, next) => requireUser(req, res, () => (!enforcementEnabled() || active(req.customer)) ? next() : res.status(402).json({error: 'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}));
+  // Saving progress, grading reviews and the review-timing fit are open to the free plan too, so free work is never lost.
+  const requireLearningOrFree = (req, res, next) => requireUser(req, res, () => (freeTierOn() ? next() : requireLearningAccess(req, res, next)));
   const send = (res, fn) => fn().catch(e => res.status(e.status || 503).json({error: e.status ? e.message : 'تعذر حفظ نشاط التعلم الآن.'}));
   router.get('/customer/learning/progress', requireUser, (req, res) => send(res, async () => { res.setHeader('Cache-Control', 'no-store'); res.json({progress: await learning.progress(await getDb(), req.customer)}); }));
-  router.post('/customer/learning/activities', requireLearningAccess, (req, res) => send(res, async () => {
+  router.post('/customer/learning/activities', requireLearningOrFree, (req, res) => send(res, async () => {
     const r = await learning.recordActivity(await getDb(), req.customer, req.body || {});
     res.status(r.duplicate ? 200 : 201).json(r);
   }));
@@ -232,7 +237,7 @@ export function customerRouter() {
     const db = await getDb(); await learning.ensureImported(db, req.customer);
     res.json({cards: (req.query.due === 'true' ? await repo.learning.dueCards(db, req.customer.id) : await repo.learning.cards(db, req.customer.id)).map(c => learnerCard(c))});
   }));
-  router.post('/customer/learning/reviews', requireLearningAccess, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
+  router.post('/customer/learning/reviews', requireLearningOrFree, (req, res) => send(res, async () => res.json(await learning.gradeReview(await getDb(), req.customer, req.body))));
   // C9: the learner's own FSRS fit. GET says whether review timing is personalised; POST asks for a fit now (at most
   // once an hour). The fit uses only this learner's own review history.
   router.get('/customer/learning/fsrs', requireUser, (req, res) => send(res, async () => {
@@ -241,7 +246,7 @@ export function customerRouter() {
     res.setHeader('Cache-Control', 'no-store');
     res.json({...fitStatus(row), reviewCount: count, minReviews: MIN_FIT_REVIEWS, fresh: false});
   }));
-  router.post('/customer/learning/fsrs/fit', requireLearningAccess, (req, res) => send(res, async () => {
+  router.post('/customer/learning/fsrs/fit', requireLearningOrFree, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
     const rl = await authLimiter.consume(`fsrs-fit:${req.customer.id}`, 4, 3600000);
     if (!rl.allowed) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil((rl.retryAfterMs || 1000) / 1000)))); return res.status(429).json({error: 'A fit was run recently. Try again later.'}); }
@@ -398,7 +403,7 @@ export function customerRouter() {
   // Edit account identity fields (name, phone). Email changes need re-verification and are not editable here yet.
   router.patch('/customer/account', requireUser, async (req, res) => {
     const name = clean(req.body?.name, 80), phone = clean(req.body?.phone, 25);
-    if (name.length < 2 || phone.replace(/\D/g, '').length < 8) return res.status(400).json({error: 'اكتب اسمًا صحيحًا ورقم هاتف صحيحًا.'});
+    if (name.length < 2 || (phone !== '' && phone.replace(/\D/g, '').length < 8)) return res.status(400).json({error: 'اكتب اسمًا صحيحًا ورقم هاتف صحيحًا.'});
     const db = await getDb();
     await repo.users.update(db, req.customer.id, {name, phone});
     const updated = await repo.users.byId(db, req.customer.id);
@@ -664,7 +669,7 @@ export function customerRouter() {
 
   return {
     router, throttle, adminThrottle, rateLimitStatus: () => authLimiter.status(), requireUser, active, sessionFromRequest, db: getDb, repo, learning,
-    publicUser, clean, hash, passwordHash, checkPassword, paymentEnabled, startMpgsSweep, runMpgsSweep, accessMode, enforcementEnabled,
+    publicUser, clean, hash, passwordHash, checkPassword, paymentEnabled, startMpgsSweep, runMpgsSweep, accessMode, enforcementEnabled, freeTierOn,
     storageBackend: () => backendName, storageHealth: async () => (await getDb()).health(), storageClose: async () => { if (dbPromise) await (await dbPromise).close(); },
     hasAccess: async req => { if (!enforcementEnabled()) return true; const found = await sessionFromRequest(req); return active(found?.user); },
   };

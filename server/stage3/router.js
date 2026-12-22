@@ -16,6 +16,7 @@ import {startSituation, roleplayTurn, summarise} from './roleplay.js';
 import {challengeFor} from './challenges.js';
 import {learnerDay} from '../learning.js';
 import {checkGrammar} from '../grammar.js';
+import {isFree} from '../../client/src/freePlan.js';
 
 const off = (res, what) => res.status(503).json({error: `${what} is switched off by the team for now.`, paused: true});
 
@@ -51,9 +52,11 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     try {
       const ctl = await stage3.controlCached(getDb), day = learnerDay();
       const situations = ctl.engines.situations.enabled ? await stage3.allSituations(await getDb(), ctl) : [];
-      const challenge = challengeFor(day, ctl.engines.challenges, situations);
+      const user = await optionalUser(req);
+      // free plan: the daily scene is one the learner can open
+      const pool = customer.freeTierOn?.() && customer.enforcementEnabled?.() && !customer.active(user) ? situations.filter(x => isFree('situations', x.id)) : situations;
+      const challenge = challengeFor(day, ctl.engines.challenges, pool.length ? pool : situations);
       let done = false;
-      const user = challenge && await optionalUser(req);
       if (user) done = (await (await getDb()).query('SELECT 1 FROM learning_activities WHERE user_id = $1 AND ref = $2 LIMIT 1', [user.id, `challenge-${day}`])).rows.length > 0;
       res.setHeader('Cache-Control', 'no-store');
       res.json({challenge, done});
@@ -97,6 +100,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     if (!ctl.engines.situations.enabled) { off(res, 'Situations'); return null; }
     const s = await stage3.situationById(await getDb(), ctl, String(req.params.id || '').slice(0, 40));
     if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
+    // FREE_TIER=on: without a subscription only the free-plan situations open (client/src/freePlan.js).
+    if (customer.freeTierOn?.() && customer.enforcementEnabled?.() && !isFree('situations', s.id) && !customer.active(await optionalUser(req))) { res.status(402).json({error: 'This situation is part of the full course.', errorEn: 'This situation is part of the full course.', locked: true}); return null; }
     return {s, cfg: ctl.engines.situations};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {

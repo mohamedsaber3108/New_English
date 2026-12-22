@@ -13,7 +13,7 @@ const Icon = ({name, size = 20}) => { const C = Icons[name] || Icons.MessagesSqu
 const MOOD_FACE = {cheerful: '😊', happy: '😄', friendly: '🙂', professional: '🧑‍💼', calm: '😌', helpful: '🙂', concerned: '😟', apologetic: '😔', busy: '😅', curious: '🤔', surprised: '😮', determined: '😤', relaxed: '😎', scripted: '🎧', conciliatory: '🤝'};
 const LEVELS = ['All', 'A1', 'A2', 'B1', 'B2', 'C1'];
 
-export default function Situations({config = {}, voice = {}, situations = [], award, challenge, onChallengeDone, initial}) {
+export default function Situations({config = {}, voice = {}, situations = [], award, challenge, onChallengeDone, initial, locked, onLocked}) {
   const [level, setLevel] = useState('All'), [cat, setCat] = useState('All'), [open, setOpen] = useState(null);
   useEffect(() => { if (initial) { const s = situations.find(x => x.id === initial); if (s) setOpen(s); } }, [initial, situations.length]);
   const cats = useMemo(() => ['All', ...new Set(situations.map(s => s.category || 'Custom'))], [situations]);
@@ -30,7 +30,7 @@ export default function Situations({config = {}, voice = {}, situations = [], aw
       <div className="s3-row" role="group" aria-label={t('situations.situations.8')}>{cats.map(c => <button key={c} className={'s3-chip ' + (cat === c ? 'on' : '')} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
     </div>
     <div className="s3-grid three s3-stagger situation-grid" key={level + cat}>
-      {list.map(s => <button key={s.id} className={'s3-card s3-lift situation-card c-' + (s.color || 'mint')} onClick={() => setOpen(s)}>
+      {list.map(s => <button key={s.id} className={'s3-card s3-lift situation-card c-' + (s.color || 'mint')} onClick={() => locked?.(s.id) ? onLocked?.() : setOpen(s)} data-locked={locked?.(s.id) ? 'true' : undefined}>{locked?.(s.id) && <span className="cx-lock s3-lock"><Icons.LockKeyhole size={12}/>{' '}{t('course.lock.label')}</span>}
         {challenge?.kind === 'situation' && challenge.situationId === s.id && <span className="s3-challenge-tag"><Icons.Sparkles size={13}/>{' '}{t('situations.situations.9')}</span>}
         <div className="sc-top"><span className="sc-icon"><Icon name={s.icon}/></span><span className="s3-chip">{s.level}</span></div>
         <h3>{s.title}</h3><p className="s3-muted">{s.goal}</p>
