@@ -32,6 +32,7 @@ import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,eventTurnO
 import {RUBRIC as SCENE_RUBRIC} from './scenarios/schema.js';
 import {createStage3} from './stage3/service.js';
 import {platformRouter} from './stage3/router.js';
+import {sentencesRouter} from './sentences.js';
 import {isFree} from '../client/src/freePlan.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
@@ -74,6 +75,7 @@ app.post(['/api/platform/pronunciation/score','/api/platform/situations/:id/star
 app.post('/api/platform/grammar',limiter.middleware({name:'grammar',limit:Number(process.env.GRAMMAR_RATE_LIMIT_PER_MIN||10),windowMs:60000}));
 // Feature 5: each AI scene draft spends AI tokens, so drafts are capped per hour as well.
 app.post('/api/admin/control/situations/draft',limiter.middleware({name:'scene_draft',limit:Number(process.env.SCENE_DRAFT_LIMIT_PER_HOUR||10),windowMs:3600000}));
+app.use('/api',sentencesRouter(customer,{log}));
 app.use('/api',platformRouter(customer,stage3,{log}));
 // Admin operations (individual accounts + RBAC). Integration status reports only whether a provider is
 // configured, never the secret itself.
