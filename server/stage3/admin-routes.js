@@ -12,6 +12,7 @@
 //   POST   /admin/control/broadcast            {title, body, tone, audience, reason}            engines.write + step-up
 //   GET    /admin/control/insights             engine usage over 14 days
 import {catalogView} from './control.js';
+import {lessonStats} from './dropoff.js';
 import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {chat as aiChat, aiConfigured} from '../ai.js';
@@ -39,6 +40,7 @@ export const CONTROL_ROUTES = {
   'DELETE /admin/control/schedule/:id': 'engines.write',
   'GET /admin/control/funnel': 'dashboard.read',
   'GET /admin/control/funnel/:id': 'dashboard.read',
+  'GET /admin/control/lessons': 'dashboard.read',
   'GET /admin/control/challenges/calendar': 'dashboard.read',
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
@@ -157,6 +159,10 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   });
   router.get('/admin/control/funnel/:id', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await stage3.funnel(await db(), String(req.params.id).slice(0, 40), {days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+  // K5: per-lesson finished / reached / drop-off counts (no learner is named).
+  router.get('/admin/control/lessons', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json(await lessonStats(await db())); } catch (e) { fail(res, e); }
   });
   // Upgrade 17: the challenge each learner gets on each of the next days (same rule as the learner side).
   router.get('/admin/control/challenges/calendar', requireAdmin('dashboard.read'), async (req, res) => {

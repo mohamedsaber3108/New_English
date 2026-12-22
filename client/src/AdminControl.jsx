@@ -28,7 +28,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'automation' ? <Automation can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'situations' ? <SituationsAdmin can={canContent} canEngines={canEngines} onAuthLost={onAuthLost}/>
         : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
-        : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
+        : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><LessonStats onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
         : section === 'experiments' ? <Experiments can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'achievements' ? <AchievementsAdmin can={canEngines} onAuthLost={onAuthLost}/>
@@ -221,6 +221,19 @@ function Broadcast({can, onAuthLost}) {
 }
 
 // ---------------------------------------------------------------- insights
+// ---------------------------------------------------------------- lesson stats (K5)
+function LessonStats({onAuthLost}) {
+  const {d, err, load} = useLoad('control/lessons', onAuthLost);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const any = d.lessons.some(l => l.finished > 0);
+  return <div className="x-card"><h3>{t('control.lessons.1')}</h3><p className="cc-muted">{t('control.lessons.2')}</p>
+    {any ? <><p>{t('control.lessons.10', {v0: d.totals.lessonLearners, v1: d.totals.activeLearners})}</p>
+      <table className="cc-table"><thead><tr><th scope="col">{t('control.lessons.3')}</th><th scope="col">{t('control.lessons.4')}</th><th scope="col">{t('control.lessons.5')}</th><th scope="col">{t('control.lessons.6')}</th><th scope="col">{t('control.lessons.7')}</th></tr></thead>
+        <tbody>{d.lessons.map(l => <tr key={l.id}><td>{l.level} · {l.index} · {l.title}</td><td>{l.reached}</td><td>{l.finished}</td><td>{l.dropOffPct == null ? '—' : l.dropOff + ' (' + l.dropOffPct + '%)'}</td><td>{l.last7}</td></tr>)}</tbody></table>
+      {d.truncated && <Notice kind="error">{t('control.lessons.9')}</Notice>}</> : <p>{t('control.lessons.8')}</p>}
+  </div>;
+}
 // ---------------------------------------------------------------- scene funnel (upgrade 10)
 function Funnel({onAuthLost}) {
   const {d, err, load} = useLoad('control/funnel', onAuthLost), [open, setOpen] = useState(null), [one, setOne] = useState(null);
