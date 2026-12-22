@@ -32,6 +32,7 @@ import {guidedTurn,evaluate as evaluateScene,allowedFacts,partnerLine,eventTurnO
 import {RUBRIC as SCENE_RUBRIC} from './scenarios/schema.js';
 import {createStage3} from './stage3/service.js';
 import {platformRouter} from './stage3/router.js';
+import {weeklyRouter} from './weekly.js';
 import {isFree} from '../client/src/freePlan.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
@@ -65,6 +66,7 @@ app.use('/api',(req,res,next)=>{if(['GET','HEAD','OPTIONS'].includes(req.method)
 app.use('/api',(req,res,next)=>{const json=res.json.bind(res);res.json=b=>json(addEnglish(b));next()});
 app.use('/api',customer.router);
 app.use('/api',operationsRouter(customer,{root}));
+app.use('/api',weeklyRouter(customer,{log}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
 const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.
