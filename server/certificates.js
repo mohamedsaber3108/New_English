@@ -54,6 +54,23 @@ const insert = async (q, c) => {
 };
 const skillLevelsOf = result => Object.fromEntries(Object.entries(result?.skillLevels || {}).filter(([k, v]) => Object.hasOwn(TEXT.skillNames, k) && LEVELS.includes(v)));
 
+// K4.6: a certificate earned by passing a course unit test. Its assessment_id is "unit:<unit id>", it is one per unit,
+// and it never replaces or is replaced by the placement certificate that issue() makes.
+export const COURSE_PREFIX = 'unit:';
+export const isCourseCertificate = c => String(c?.assessmentId || '').startsWith(COURSE_PREFIX);
+export async function issueLevel(db, user, {level, unitId, shareName = false}) {
+  if (!LEVELS.includes(level) || !/^[a-z0-9-]{1,40}$/.test(String(unitId))) return {error: 'Bad unit.', status: 400};
+  return db.tx(async q => {
+    await q.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+    const key = COURSE_PREFIX + unitId;
+    const have = (await listFor(q, user.id)).find(c => c.status === 'valid' && c.assessmentId === key);
+    if (have) return {certificate: have, existing: true};
+    const name = shareName ? String(user.name || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
+    const made = await insert(q, {id: randomUUID(), number: newNumber(), userId: user.id, level, skillLevels: {}, assessmentId: key, shareName: !!name, displayName: name, issuedAt: new Date().toISOString()});
+    return {certificate: made, existing: false};
+  });
+}
+
 // Issues a certificate from the learner's latest placement result (inside a transaction, learner row locked). The same
 // result and the same name choice give back the same valid certificate; a newer result, or a changed name choice,
 // replaces it (the old one is revoked with reason "replaced"). Returns {certificate} or {error, status}.
@@ -64,7 +81,7 @@ export async function issue(db, repo, user, {shareName = false} = {}) {
     const level = latest?.result?.level;
     if (!latest || !LEVELS.includes(level)) return {error: TEXT.noResult, status: 409};
     const name = shareName ? String(user.name || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || null : null;
-    const current = (await listFor(q, user.id)).find(c => c.status === 'valid');
+    const current = (await listFor(q, user.id)).find(c => c.status === 'valid' && !isCourseCertificate(c)); // course level certificates are separate (issueLevel)
     if (current && current.assessmentId === latest.id && current.shareName === !!name && current.displayName === name) return {certificate: current, existing: true};
     const next = {id: randomUUID(), number: newNumber(), userId: user.id, level, skillLevels: skillLevelsOf(latest.result), assessmentId: latest.id, shareName: !!name, displayName: name, issuedAt: new Date().toISOString()};
     const made = await insert(q, next);
