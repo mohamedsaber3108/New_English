@@ -37,6 +37,7 @@ import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from
 import {currentPrices, parsePriceChange} from './prices.js';
 import {createStage3} from './stage3/service.js';
 import {registerControlRoutes} from './stage3/admin-routes.js';
+import {rewardOnPayment as rewardReferrer} from './referrals.js';
 const INBOX_LOCK = 4821338; // advisory lock key for inbox rule evaluation (MIGRATION_LOCK is 4821337)
 
 export const PERMISSIONS = {
@@ -945,6 +946,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         try { await repo.orders.update(q, o.reference, patch); }
         catch (e) { if (isUniqueViolation(e)) throw httpError(409, 'This payment reference was already used for another order.'); throw e; }
         await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'manual_payment'});
+        await rewardReferrer(q, u.id, o); // STATUS 4.8 (REFERRALS=on): a free week for the friend who referred this buyer; never blocks the payment
         await audit(q, {event: 'order_manually_activated', actor: actorOf(req), target: {type: 'order', id: o.reference}, meta: {userId: u.id, amount: o.amount, paymentReference, expiresAt: d.getTime(), reason}});
         return {...o, ...patch};
       });
