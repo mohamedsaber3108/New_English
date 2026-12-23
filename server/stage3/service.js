@@ -12,6 +12,7 @@ import {cleanAudience, compileAudience} from './audience.js';
 import {SOUND_IDS, SOUND_LABELS, cleanSounds} from './soundlib.js';
 import {achievements, levelFromXp, leagueTable, settleLeague, leagueZones, LEAGUES, dailyRing} from './gamify.js';
 import {learnerDay, streakFrom, streakInfo, setStreakFreezes} from '../learning.js';
+import {streakFreezeEnabled, readFrozen, mergeDays} from '../streakfreeze.js';
 
 export const SCHEDULE_KEY = 'control_center_schedule', RULES_KEY = 'automation_rules', SITUATIONS_KEY = 'custom_situations', LEASE_KEY = 'automation_lease';
 const bad = (status, msg) => Object.assign(Error(msg), {status});
@@ -489,7 +490,7 @@ export function createStage3(repo) {
       FROM learning_activities WHERE user_id = $1`, [userId, learnerDay(), new Date(Date.now() - 7 * 86400000).toISOString()])).rows[0];
     const reviews = num((await q.query('SELECT COALESCE(sum(reps), 0) AS n FROM review_cards WHERE user_id = $1', [userId])).rows[0]?.n);
     const days = (await q.query("SELECT DISTINCT day FROM learning_activities WHERE user_id = $1 AND kind NOT IN ('legacy', 'bonus') ORDER BY day DESC LIMIT 400", [userId])).rows.map(x => x.day);
-    const si = streakInfo(days);
+    const si = streakInfo(streakFreezeEnabled() ? mergeDays(days, await readFrozen(q, userId)) : days);
     const stats = {xp: num(r.xp), streak: si.streak, freezesLeft: si.freezesLeft, frozenDays: si.frozen.length, sessions: num(r.sessions), situationsDone: num(r.situations), situationStars3: num(r.stars3), pronunciationAttempts: num(r.pron), pronunciationBest: num(r.pron_best), reviewsDone: reviews, challengesDone: num(r.challenges), todayXp: num(r.today_xp), weekXp: num(r.week_xp)};
     const g = ctl.engines.gamification;
     return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g)};

@@ -6,6 +6,7 @@ import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './schedule
 import {review as fsrsReview, schedulerName, ratingFromQuality, validParams} from './fsrs.js';
 import {fitParams, fitStatus, MIN_FIT_REVIEWS, MAX_FIT_HISTORY, FIT_EVERY_REVIEWS, FIT_REFRESH_DAYS, FIT_MIN_INTERVAL_MS} from './fsrs-fit.js';
 import {award as awardPoints, awardActivity, pointsLedgerEnabled} from './points.js';
+import {streakFreezeEnabled, readFrozen, mergeDays} from './streakfreeze.js';
 
 // ---------------------------------------------------------------- rules (pure)
 export const KINDS = ['simulation', 'coach', 'story', 'writing', 'pronunciation'];
@@ -123,7 +124,7 @@ export function createLearning(repo) {
     const cards = await L.cards(q, user.id);
     const latest = await L.latestAssessment(q, user.id);
     const out = {
-      xp, streak: streakFrom(days), lastActive: last ? new Date(last).toDateString() : '',
+      xp, streak: streakFrom(streakFreezeEnabled() ? mergeDays(days, await readFrozen(q, user.id)) : days), lastActive: last ? new Date(last).toDateString() : '',
       evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),
     };
