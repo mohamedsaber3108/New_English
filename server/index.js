@@ -36,6 +36,7 @@ import {sentencesRouter} from './sentences.js';
 import {weeklyRouter} from './weekly.js';
 import {unitTestsRouter} from './unit-tests.js';
 import {goalsRouter} from './goals.js';
+import {referralsRouter} from './referrals.js';
 import {isFree} from '../client/src/freePlan.js';
 installProcessHandlers();
 // Configuration check: log every finding; refuse to start on fatal ones (e.g. non-HTTPS origin in production).
@@ -72,6 +73,7 @@ app.use('/api',operationsRouter(customer,{root}));
 app.use('/api',weeklyRouter(customer,{log}));
 app.use('/api',unitTestsRouter(customer,{log}));
 app.use('/api',goalsRouter(customer,{log}));
+app.use('/api',referralsRouter(customer,{log}));
 // Stage 3 engines (voice, situations, gamification, challenges, messages), tuned live from the admin Control Center.
 const stage3=createStage3(customer.repo);stage3.setScheduleLog(log);
 // Upgrade 14: scoring and scene turns run text matching on every call, so they get their own tighter limit per IP.

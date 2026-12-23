@@ -22,6 +22,7 @@ import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 import {exportRows as pointsExport} from './points.js';
 import {currentPrices, PLANS, TERMS} from './prices.js';
 import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
+import {rewardOnPayment as rewardReferrer} from './referrals.js';
 import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, PRINT_SCRIPT, verifyUrl as certificateVerifyUrl} from './certificates.js';
 
 const learning = createLearning(repo);
@@ -133,6 +134,7 @@ async function applyVerified(q, reference, state, transactionId) {
     d.setUTCMonth(d.getUTCMonth() + (o.term === 'yearly' ? 12 : 1));
     await repo.orders.update(q, o.reference, {status: 'paid', paidAt: new Date(now).toISOString(), expiresAt: d.getTime(), transactionId});
     await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'payment'});
+    await rewardReferrer(q, u.id, o); // STATUS 4.8 (REFERRALS=on): a free week for the friend who referred this buyer; never blocks the payment
     return 'applied';
   }
   if (state === 'failed') {
