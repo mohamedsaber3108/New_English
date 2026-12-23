@@ -12,6 +12,7 @@
 //   POST   /admin/control/broadcast            {title, body, tone, audience, reason}            engines.write + step-up
 //   GET    /admin/control/insights             engine usage over 14 days
 import {catalogView} from './control.js';
+import {listAll as listLessons, saveLesson, setStatus as setLessonStatus, removeLesson as deleteLesson, unitList as courseUnits} from '../coursecms.js';
 import {lessonStats} from './dropoff.js';
 import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
@@ -41,6 +42,11 @@ export const CONTROL_ROUTES = {
   'GET /admin/control/funnel': 'dashboard.read',
   'GET /admin/control/funnel/:id': 'dashboard.read',
   'GET /admin/control/lessons': 'dashboard.read',
+  'GET /admin/control/course-lessons': 'dashboard.read',
+  'PUT /admin/control/course-lessons/:id': 'content.write',
+  'POST /admin/control/course-lessons/:id/publish': 'content.write',
+  'POST /admin/control/course-lessons/:id/unpublish': 'content.write',
+  'DELETE /admin/control/course-lessons/:id': 'content.write',
   'GET /admin/control/challenges/calendar': 'dashboard.read',
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
@@ -159,6 +165,33 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   });
   router.get('/admin/control/funnel/:id', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await stage3.funnel(await db(), String(req.params.id).slice(0, 40), {days: req.query.days})); } catch (e) { fail(res, e); }
+  });
+  // STATUS 4.9: lessons added or edited here are stored in the database (server/coursecms.js). New ones are drafts.
+  router.get('/admin/control/course-lessons', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.setHeader('Cache-Control', 'no-store'); res.json({units: courseUnits(), lessons: await listLessons(await db())}); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/control/course-lessons/:id', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), l = req.body?.lesson;
+      if (!l || l.id !== req.params.id) return res.status(400).json({error: 'The lesson id must match the address.'});
+      const saved = await saveLesson(await db(), l, {by: actorOf(req)?.id || null}, (q, x, action) => audit(q, {event: 'course_lesson_saved', actor: actorOf(req), target: {type: 'lesson', id: x.id}, meta: {reason, action, words: x.words.length, status: x.status}}));
+      res.json({lesson: saved});
+    } catch (e) { fail(res, e); }
+  });
+  for (const [path, status, event] of [['publish', 'published', 'course_lesson_published'], ['unpublish', 'draft', 'course_lesson_unpublished']]) {
+    router.post(`/admin/control/course-lessons/:id/${path}`, requireAdmin('content.write'), async (req, res) => {
+      try {
+        const reason = reasonOf(req), id = String(req.params.id).slice(0, 40);
+        res.json({lesson: await setLessonStatus(await db(), id, status, {by: actorOf(req)?.id || null}, (q, x) => audit(q, {event, actor: actorOf(req), target: {type: 'lesson', id: x.id}, meta: {reason}}))});
+      } catch (e) { fail(res, e); }
+    });
+  }
+  router.delete('/admin/control/course-lessons/:id', requireAdmin('content.write'), async (req, res) => {
+    try {
+      const reason = reasonOf(req), id = String(req.params.id).slice(0, 40);
+      await deleteLesson(await db(), id, (q, x) => audit(q, {event: 'course_lesson_deleted', actor: actorOf(req), target: {type: 'lesson', id: x.id}, meta: {reason}}));
+      res.json({ok: true});
+    } catch (e) { fail(res, e); }
   });
   // K5: per-lesson finished / reached / drop-off counts (no learner is named).
   router.get('/admin/control/lessons', requireAdmin('dashboard.read'), async (_req, res) => {
