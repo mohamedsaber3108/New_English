@@ -2,7 +2,7 @@
 // situation content (built-in visibility and custom branching scenes), learner broadcasts, engine insights and a
 // versioned change history with one-click rollback. English UI. Every change sends a written reason (audited).
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {Activity, AudioLines, Award, Bot, CalendarDays, Copy, Download, Upload, Eye, EyeOff, FlaskConical, History, Info, Megaphone, MessagesSquare, Play, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Target, Trash2, Workflow, Zap} from 'lucide-react';
+import {Activity, AudioLines, Award, Bot, CalendarDays, Copy, Download, GraduationCap, Upload, Eye, EyeOff, FlaskConical, History, Info, Megaphone, MessagesSquare, Play, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Target, Trash2, Workflow, Zap} from 'lucide-react';
 import {adminApi, useAction, Notice, Badge, fmtDate} from './Admin.jsx';
 import {ErrorState, LoadingState} from './AdminStates.jsx';
 import './adminControl.css';
@@ -14,7 +14,7 @@ import {t} from './i18n/index.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
-const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['history', 'History', History]];
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['lessons', 'Lessons', GraduationCap], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['history', 'History', History]];
 
 export function ControlScreen({perms, onAuthLost}) {
   const [section, setSection] = useState('engines');
@@ -27,6 +27,7 @@ export function ControlScreen({perms, onAuthLost}) {
       {section === 'engines' ? <Engines can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'automation' ? <Automation can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'situations' ? <SituationsAdmin can={canContent} canEngines={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'lessons' ? <LessonEditor can={canContent} onAuthLost={onAuthLost}/>
         : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><LessonStats onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
@@ -232,6 +233,49 @@ function LessonStats({onAuthLost}) {
       <table className="cc-table"><thead><tr><th scope="col">{t('control.lessons.3')}</th><th scope="col">{t('control.lessons.4')}</th><th scope="col">{t('control.lessons.5')}</th><th scope="col">{t('control.lessons.6')}</th><th scope="col">{t('control.lessons.7')}</th></tr></thead>
         <tbody>{d.lessons.map(l => <tr key={l.id}><td>{l.level} · {l.index} · {l.title}</td><td>{l.reached}</td><td>{l.finished}</td><td>{l.dropOffPct == null ? '—' : l.dropOff + ' (' + l.dropOffPct + '%)'}</td><td>{l.last7}</td></tr>)}</tbody></table>
       {d.truncated && <Notice kind="error">{t('control.lessons.9')}</Notice>}</> : <p>{t('control.lessons.8')}</p>}
+  </div>;
+}
+// ---------------------------------------------------------------- lesson editor (STATUS 4.9)
+const BLANK_LESSON = {id: 'custom-', unit: 'foundation', title: '', goal: '', words: '', form: '', examples: '', speak: '', kind: 'situation', pid: ''};
+const toForm = l => ({id: l.id, unit: l.unit, title: l.title, goal: l.goal, words: l.words.map(w => `${w.en} | ${w.ar} | ${w.ex}`).join('\n'), form: l.pattern.form, examples: l.pattern.examples.join('\n'), speak: l.speak, kind: l.practice.kind, pid: l.practice.id});
+function LessonEditor({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control/course-lessons', onAuthLost), act = useAction(onAuthLost), [f, setF] = useState(BLANK_LESSON), [formErr, setFormErr] = useState('');
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const set = patch => setF({...f, ...patch});
+  const save = async () => {
+    const lines = f.words.split('\n').map(x => x.trim()).filter(Boolean), words = [];
+    for (const [i, line] of lines.entries()) { const p = line.split('|').map(x => x.trim()); if (p.length < 3 || !p[0] || !p[1] || !p[2]) { setFormErr(t('control.lessoneditor.24', {v0: i + 1})); return; } words.push({en: p[0], ar: p[1], ex: p.slice(2).join(' | ')}); }
+    setFormErr('');
+    const examples = f.examples.split('\n').map(x => x.trim()).filter(Boolean);
+    const practice = {kind: f.kind, id: f.pid.trim()};
+    const lesson = {id: f.id.trim(), unit: f.unit, title: f.title, goal: f.goal, words, pattern: {form: f.form, examples}, speak: f.speak, practice};
+    if (await act.run(() => adminApi('control/course-lessons/' + encodeURIComponent(lesson.id), {method: 'PUT', body: {lesson}, reasonHint: t('control.lessoneditor.25', {v0: lesson.id})}), t('control.lessoneditor.19'))) load();
+  };
+  const publish = async l => { if (await act.run(() => adminApi('control/course-lessons/' + encodeURIComponent(l.id) + '/publish', {method: 'POST', body: {}, reasonHint: t('control.lessoneditor.26', {v0: l.id})}), t('control.lessoneditor.20'))) load(); };
+  const unpublish = async l => { if (await act.run(() => adminApi('control/course-lessons/' + encodeURIComponent(l.id) + '/unpublish', {method: 'POST', body: {}, reasonHint: t('control.lessoneditor.27', {v0: l.id})}), t('control.lessoneditor.21'))) load(); };
+  const del = async l => { if (await act.run(() => adminApi('control/course-lessons/' + encodeURIComponent(l.id), {method: 'DELETE', body: {}, reasonHint: t('control.lessoneditor.28', {v0: l.id})}), t('control.lessoneditor.22'))) load(); };
+  const field = (key, label, props = {}) => <label className="cc-field"><span>{label}</span><input value={f[key]} onChange={e => set({[key]: e.target.value})} disabled={!can} {...props}/></label>;
+  return <div className="x-card"><Msg act={act}/><h3>{t('control.lessoneditor.1')}</h3><p className="cc-muted">{t('control.lessoneditor.2')}</p>
+    <div className="cc-split">
+      <div><h4>{t('control.lessoneditor.3', {v0: d.lessons.length})}</h4>
+        {d.lessons.length ? <ul className="cc-list">{d.lessons.map(l => <li key={l.id}><div><b>{l.title}</b><small>{l.id} · {l.unit} · {l.status === 'published' ? t('control.lessoneditor.6') : t('control.lessoneditor.5')}{' · '}{fmtDate(l.updatedAt)}</small></div>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => { setF(toForm(l)); setFormErr(''); }}>{t('control.lessoneditor.7')}</button><button type="button" className="ad-btn ghost" disabled={act.busy} onClick={() => (l.status === 'published' ? unpublish(l) : publish(l))}>{l.status === 'published' ? t('control.lessoneditor.9') : t('control.lessoneditor.8')}</button>{l.status !== 'published' && <button type="button" className="ad-icon" aria-label={t('control.lessoneditor.23', {v0: l.title})} onClick={() => del(l)}><Trash2 size={14}/></button>}</div>}</li>)}</ul> : <p className="cc-muted">{t('control.lessoneditor.4')}</p>}
+      </div>
+      <div className="cc-editor"><div className="cc-bar"><h4>{t('control.lessoneditor.10')}</h4>{can && <div className="cc-actions"><button type="button" className="ad-btn ghost" onClick={() => { setF(BLANK_LESSON); setFormErr(''); }}><Plus size={14}/>{' '}{t('control.lessoneditor.17')}</button><button type="button" className="ad-btn" disabled={act.busy} onClick={save}><Save size={14}/>{' '}{t('control.lessoneditor.18')}</button></div>}</div>
+        <div className="cc-grid2">
+          {field('id', t('control.lessoneditor.11'), {maxLength: 40})}
+          <label className="cc-field"><span>{t('control.lessoneditor.12')}</span><select value={f.unit} onChange={e => set({unit: e.target.value})} disabled={!can}>{d.units.map(u => <option key={u.id} value={u.id}>{u.level} · {u.title}</option>)}</select></label>
+          {field('title', t('control.lessoneditor.13'), {maxLength: 80})}
+          {field('goal', t('control.lessoneditor.14'), {maxLength: 160})}
+        </div>
+        <label className="cc-field"><span>{t('control.lessoneditor.15')}</span><textarea className="cc-code" rows={7} value={f.words} onChange={e => set({words: e.target.value})} disabled={!can}/></label>
+        {field('form', t('control.lessoneditor.16'), {maxLength: 120})}
+        <label className="cc-field"><span>{t('control.lessoneditor.29')}</span><textarea className="cc-code" rows={3} value={f.examples} onChange={e => set({examples: e.target.value})} disabled={!can}/></label>
+        {field('speak', t('control.lessoneditor.30'), {maxLength: 140})}
+        <div className="cc-grid2"><label className="cc-field"><span>{t('control.lessoneditor.31')}</span><select value={f.kind} onChange={e => set({kind: e.target.value})} disabled={!can}>{['situation', 'reader', 'scenario'].map(k => <option key={k}>{k}</option>)}</select></label>{field('pid', t('control.lessoneditor.32'), {maxLength: 40})}</div>
+        {formErr && <Notice kind="error">{formErr}</Notice>}
+      </div>
+    </div>
   </div>;
 }
 // ---------------------------------------------------------------- scene funnel (upgrade 10)
