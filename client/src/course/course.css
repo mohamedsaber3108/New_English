@@ -109,3 +109,37 @@
 .cx-next-wrap{max-width:1510px;margin:auto;padding:30px clamp(24px,4vw,62px) 0}
 .cx-next-wrap .cx-next{margin-bottom:0}
 .s3-lock{align-self:flex-start;width:auto;margin-bottom:4px}
+
+/* Daily goal, invite a friend, unit tests (Extras.jsx) */
+.cx-extras{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:0 0 20px}
+.cx-extras:empty{display:none}
+.cx-goal,.cx-invite{display:grid;gap:12px;align-content:start}
+.cx-goal-head{display:flex;align-items:center;gap:12px}
+.cx-goal-head h3{margin:0;font-size:1.05rem}.cx-goal-head p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+.cx-goal-head .cx-free{margin-inline-start:auto}
+.cx-goal-icon{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(81,202,159,.16);color:var(--mint)}
+.cx-goal-icon.cx-gold{background:rgba(232,195,95,.16);color:var(--gold)}
+.cx-goal .cx-bar{margin:0}
+.cx-goal-pick{flex-wrap:wrap;gap:8px}
+.cx-chip{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font:inherit;font-size:.88rem;cursor:pointer;transition:border-color .2s,background .2s}
+.cx-chip:hover:not(:disabled){border-color:var(--mint)}
+.cx-chip.on{border-color:var(--mint);background:rgba(81,202,159,.2);font-weight:700}
+.cx-btn-ghost{background:transparent!important;border:1px solid var(--border)!important;color:var(--text)!important}
+.cx-muted{color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.cx-msg{margin:0;font-size:.9rem;color:var(--text);background:var(--surface2);border-radius:10px;padding:8px 12px}
+.cx-code{font:800 1.25rem/1 'DM Sans',monospace;letter-spacing:.14em;padding:10px 14px;border-radius:12px;background:var(--surface2);border:1px dashed var(--mint)}
+.cx-redeem input{flex:1;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font:inherit;text-transform:uppercase}
+.cx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.cx-utest{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:14px;border:1px dashed var(--border);color:var(--muted)}
+.cx-utest b{display:block;color:var(--text)}.cx-utest small{display:block}
+.cx-utest .cx-btn{margin-inline-start:auto}
+.cx-utest.passed{border-style:solid;border-color:var(--mint);color:var(--mint)}
+.cx-ut{max-width:680px;max-height:88vh;overflow:auto}
+.cx-ut-list{display:grid;gap:16px;padding-inline-start:20px;margin:8px 0 16px}
+.cx-ut-list p{margin:0 0 8px;font-weight:700}
+.cx-option.picked{border-color:var(--mint);background:rgba(81,202,159,.18)}
+.cx-ut-result{display:grid;gap:12px;justify-items:start}
+.cx-ut-score{font-size:2.4rem;line-height:1}
+.cx-ut-result.ok .cx-ut-score{color:var(--mint)}
+.cx-cert{display:flex;align-items:center;gap:6px;color:var(--gold)}
+.cx-ut-review{margin:0;padding-inline-start:18px;color:var(--muted)}

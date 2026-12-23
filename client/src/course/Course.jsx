@@ -7,6 +7,7 @@ import {useLang} from '../i18n/react.js';
 import {COURSE, ALL_LESSONS, lessonById} from './courseData.js';
 import {lessonQuiz, lessonRef, doneLessons, lessonLocked, unitProgress, courseTotals, nextLesson} from './course.js';
 import {FREE_PLAN, isFree} from '../freePlan.js';
+import {GoalCard, InviteCard, UnitTestPanel, UnitTestRow, useCustomLessons, useUnitTests} from './Extras.jsx';
 import './course.css';
 
 const PRACTICE_PAGE = {situation: 'situations', reader: 'reader', scenario: 'world'};
@@ -39,6 +40,7 @@ function FreeBadge() { return <span className="cx-free">{t('course.lock.free')}<
 export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
   useLang();
   const done = doneLessons(profile), next = nextLesson(profile, freePlan), total = courseTotals();
+  const custom = useCustomLessons(), [tests, reloadTests] = useUnitTests(), [testing, setTesting] = useState(null);
   return <div className="page cx-page">
     <header className="cx-hero">
       <div>
@@ -50,8 +52,10 @@ export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
       <div className="cx-ring" style={{'--p': Math.round(done.size / total.lessons * 100)}}><b>{done.size}</b><small>/ {total.lessons}</small><span>{t('course.page.done')}</span></div>
     </header>
     {freePlan && <div className="cx-freebar"><Sparkles size={18}/><p>{t('course.page.free_note', {v0: FREE_PLAN.lessons.length})}</p><button type="button" onClick={onUpgrade}>{t('course.page.unlock')} <ArrowRight size={15}/></button></div>}
+    <div className="cx-extras"><GoalCard/><InviteCard/></div>
     <div className="cx-units">{COURSE.map((u, ui) => {
-      const pr = unitProgress(u, done);
+      const extra = (custom || []).filter(l => l.unit === u.id), lessons = [...u.lessons, ...extra];
+      const pr = unitProgress({...u, lessons}, done);
       return <section key={u.id} className={'cx-unit cx-' + u.color} style={{'--i': ui}} aria-labelledby={'cx-u-' + u.id}>
         <div className="cx-unit-head">
           <span className="cx-level">{u.level}</span>
@@ -59,7 +63,7 @@ export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
           <span className="cx-count">{pr.done} / {pr.total}</span>
         </div>
         <div className="cx-bar"><i style={{width: pr.done / pr.total * 100 + '%'}}/></div>
-        <ol className="cx-lessons">{u.lessons.map((l, i) => {
+        <ol className="cx-lessons">{lessons.map((l, i) => {
           const locked = lessonLocked(l.id, freePlan), isDone = done.has(l.id);
           return <li key={l.id}><button type="button" className={'cx-lesson' + (isDone ? ' done' : '') + (locked ? ' locked' : '')} onClick={() => locked ? onUpgrade() : openLesson(l.id)}>
             <span className="cx-num">{isDone ? <Check size={16}/> : locked ? <Lock size={14}/> : i + 1}</span>
@@ -67,8 +71,10 @@ export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
             {freePlan && !locked && <FreeBadge/>}{locked && <LockBadge/>}
           </button></li>;
         })}</ol>
+        <UnitTestRow unit={u} state={tests?.[u.id]} onOpen={setTesting}/>
       </section>;
     })}</div>
+    {testing && <UnitTestPanel unit={testing} onClose={() => setTesting(null)} onDone={reloadTests}/>}
   </div>;
 }
 
@@ -79,13 +85,15 @@ function Steps({step}) {
 
 export function LessonPage({id, profile, freePlan, award, say, listen, go, onUpgrade}) {
   useLang();
-  const lesson = lessonById(id);
+  const custom = useCustomLessons();
+  const lesson = lessonById(id) || (custom || []).find(l => l.id === id) || null;
   const quiz = useMemo(() => lesson ? lessonQuiz(lesson) : [], [lesson]);
   const [step, setStep] = useState(0), [q, setQ] = useState(0), [picked, setPicked] = useState(null), [right, setRight] = useState(0);
   const [heard, setHeard] = useState(''), [mic, setMic] = useState(false), [finished, setFinished] = useState(false);
+  if (!lesson && custom === null && String(id).startsWith('custom-')) return <div className="page"><p>{t('course.utest.loading')}</p></div>;
   if (!lesson) return <div className="page"><p>{t('course.lesson.missing')}</p><button type="button" className="cx-btn" onClick={() => go('course')}>{t('course.lesson.back')}</button></div>;
   if (lessonLocked(lesson.id, freePlan)) return <div className="page cx-locked-page"><Lock size={30}/><h1>{lesson.title}</h1><p>{t('course.lesson.locked')}</p><button type="button" className="cx-btn" onClick={onUpgrade}>{t('course.page.unlock')} <ArrowRight size={17}/></button> <button type="button" className="cx-link" onClick={() => go('course')}>{t('course.lesson.back')}</button></div>;
-  const idx = ALL_LESSONS.findIndex(l => l.id === lesson.id), following = ALL_LESSONS[idx + 1];
+  const idx = ALL_LESSONS.findIndex(l => l.id === lesson.id), following = idx >= 0 ? ALL_LESSONS[idx + 1] : null;
   const item = quiz[q];
   const choose = opt => { if (picked !== null) return; setPicked(opt); if (opt === item.answer) setRight(r => r + 1); };
   const nextQ = () => { setPicked(null); if (q < quiz.length - 1) setQ(q + 1); else setStep(3); };
@@ -166,12 +174,12 @@ export function FreePlanCard({onUpgrade}) {
 export function NextLessonCard({profile, freePlan, openLesson, go}) {
   useLang();
   const next = nextLesson(profile, freePlan), done = doneLessons(profile).size, total = courseTotals().lessons;
-  return <section className="cx-next" aria-labelledby="cx-next-title">
+  return <><section className="cx-next" aria-labelledby="cx-next-title">
     <span className="cx-next-icon"><GraduationCap size={26}/></span>
     <div><span className="eyebrow">{t('course.next.eyebrow', {v0: done, v1: total})}</span>
       <h2 id="cx-next-title">{next ? next.title : t('course.next.all_done')}</h2>
       <p>{next ? next.goal : t('course.next.all_done_text')}</p></div>
     {next ? <button type="button" className="cx-btn" onClick={() => openLesson(next.id)}>{done ? t('course.page.continue') : t('course.page.start')} <ArrowRight size={17}/></button>
       : <button type="button" className="cx-btn ghost" onClick={() => go('course')}>{t('course.next.open')}</button>}
-  </section>;
+  </section><GoalCard/></>;
 }
