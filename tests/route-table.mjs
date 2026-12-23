@@ -34,6 +34,7 @@ export const ROUTE_TABLE = {
   'DELETE /admin/control/schedule/:id': 'engines.write',
   'GET /admin/control/funnel': 'dashboard.read',
   'GET /admin/control/funnel/:id': 'dashboard.read',
+  'GET /admin/control/lessons': 'dashboard.read',
   'GET /admin/control/challenges/calendar': 'dashboard.read',
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
