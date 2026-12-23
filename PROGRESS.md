@@ -1,6 +1,6 @@
 # USAM Language: progress
 
-Updated: 2026-12-22. Live: `c09b5c2` (release 3.1.1, PR 149; deployed and checked on 2026-12-22, 13:07 UTC). Main: `c09b5c2`. Previous live: `088cc5d`.
+Updated: 2026-12-23. Live: `8be7e8e` (release 3.2.0, PR 154; deployed 2026-12-23 15:24 Cairo, `FREE_TIER=on`; checked: ready 200, home 200, freeTier true, 0 errors). Previous live: `c09b5c2`. The list of every request and its state is `docs/STATUS.md`.
 Status keys: ✅ done (merged, builds, tests pass) · 🟡 in progress or partial · ❌ not started · ⛔ blocked (needs the owner)
 
 **Overall: about 88% (see the count at the end).**
@@ -169,15 +169,15 @@ Weighted (✅ 1, 🟡 0.5): 88% of rows. Some ✅ rows are built but wait for a 
 
 ## Deploy commands (latest milestone)
 
-Live now: `c09b5c27e210ecdf7ddf9bb0d091da9b55d98097` (release 3.1.1, tag `english-release-3.1.1`; PR 149: English pages and learner screens, offline
-lessons off). Deployed on 2026-12-22 and checked on the server: `revision` `c09b5c2`, `ready 200`, `home 200`, `funnel 401`,
-`"paymentConfigured":false`, `"offlinePacks":false`, 0 errors. The earlier rollback of 2026-12-21 was not a response to a known problem.
+Live now: `8be7e8efcb550ba0c9c80790cb72f853fcafbf3b` (release 3.2.0, tag `english-release-3.2.0`; PR 154: learner journey, course, free plan, new logo).
+Deployed on 2026-12-23 at 15:24 Cairo with `FREE_TIER=on` and checked on the server: `ready 200`, `home 200`, `"freeTier":true`, 0 errors.
+Next: release 3.3.0 (PR 161, tag `english-release-3.3.0` once `main` is `460dfc1`); Claude gives the owner its deploy commands.
 
-Every release has its own dated deploy sheet written by Claude (backup, deploy, check, undo). An undo always names the full commit of the
-version that was live before, never a file. While `c09b5c2` is live, the undo to the previous release is:
+Every release has its own dated deploy file written by Claude (backup, deploy, check, undo). An undo always names the full commit of the
+version that was live before, never a file. While `8be7e8e` is live, the undo to the previous release is:
 
 ```bash
-sudo -u usam-language DEPLOY_REF=088cc5d1f18190db5af8a233bb11b984c7f9a033 /opt/usam-language/repo/scripts/deploy.sh
+sudo -u usam-language DEPLOY_REF=c09b5c27e210ecdf7ddf9bb0d091da9b55d98097 /opt/usam-language/repo/scripts/deploy.sh
 ```
 
 Node 20 on the server is correct (`engines` asks for 20.3 or higher). `deploy.sh` pulls, installs, builds, restarts and waits for `/api/ready`;
