@@ -9,6 +9,7 @@
 // The 8 error pattern ids of the learner model, in the same order as PATTERNS in server/learnermodel.js (FEA-6, a
 // separate branch). Kept here so this module does not depend on that branch; tests/feedback.test.mjs compares the two
 // when both are present.
+import {ltPatterns} from './languagetool.js';
 export const PATTERNS = ['verb-tense', 'subject-verb-agreement', 'articles', 'prepositions', 'word-order', 'spelling', 'punctuation', 'vocabulary'];
 
 export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -102,4 +103,13 @@ export function feedbackPolicy(level, patterns = [], {table = TABLE, levels = LE
   // the rest are not lost: they go to the summary at the end (DELAY), most important first
   const later = candidates.filter(e => !raised.has(e.pattern)).map(e => ({...e, action: row[e.pattern].timing === 'later' ? e.action : 'DELAY'}));
   return {level, levelFallback, explain: lp.explain, tone: lp.tone, maxPerTurn: lp.maxPerTurn, raise, later, ignored, unknown};
+}
+
+// K3: feedback for a piece of writing. LanguageTool (LANGUAGETOOL_URL) finds the errors; they are mapped to the 8
+// patterns and the level policy above decides what to raise now and what to leave for the summary. When LanguageTool
+// is off, busy or down, the built-in checks give the patterns instead (source: 'builtin'). Never throws for a
+// checker problem. An unknown level still throws, as in feedbackPolicy.
+export async function writingFeedback(text, level, opts = {}) {
+  const found = await ltPatterns(text, opts);
+  return {source: found.source, reason: found.reason, matches: found.matches, other: found.other, policy: feedbackPolicy(level, found.patterns, opts.policy)};
 }
