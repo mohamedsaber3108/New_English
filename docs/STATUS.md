@@ -60,8 +60,8 @@ Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built
 | 4.3 | Tap a word to see its meaning (reader, lessons, situations) | Claude | `client/src/dict/**`, Reader, Situations |
 | 4.4 | 7-day free trial of the full course (with the free plan) | Claude | `server/customer.js`, `freePlan.js` |
 | 4.5 | Sound-by-sound pronunciation scoring (C1, PR 143 proposal) | Claude, after the owner says yes to a ~30 MB browser model | `client/src/stage3/**` |
-| 4.6 | Unit test at the end of each unit + certificate per level | Kiro | `server/unit-tests.js`, `server/certificates.js` |
-| 4.7 | Streak freeze and daily goal in minutes | Kiro | `server/stage3/gamify.js` |
-| 4.8 | Referral code (a friend subscribes, you get a free week) | Kiro | `server/referrals.js`, migration 029 |
-| 4.9 | Lesson editor in the Control Center (add and edit lessons without code) | Kiro | `server/lessons.js`, `client/src/admin/**` |
+| 4.6 | Unit test at the end of each unit + certificate per level | 🟡 Kiro: [PR 163](https://github.com/mohamedsaber3108/New_English/pull/163) (`UNIT_TESTS=on`; server and API only, the screens are Claude's) | `server/unit-tests.js`, `server/certificates.js` |
+| 4.7 | Streak freeze and daily goal in minutes | 🟡 Kiro: [PR 164](https://github.com/mohamedsaber3108/New_English/pull/164) (`STREAK_FREEZE=on`; server and API only) | `server/goals.js`, `server/streakfreeze.js` |
+| 4.8 | Referral code (a friend subscribes, you get a free week) | 🟡 Kiro: [PR 165](https://github.com/mohamedsaber3108/New_English/pull/165) (`REFERRALS=on`; server and API only) | `server/referrals.js`, migration 029 |
+| 4.9 | Lesson editor in the Control Center (add and edit lessons without code) | 🟡 Kiro: [PR 166](https://github.com/mohamedsaber3108/New_English/pull/166) (admin tab Lessons; learner screen is Claude's) | `server/coursecms.js`, `client/src/AdminControl.jsx` |
 | 4.10 | k6 load test on a staging copy (D27) | Kiro, needs a staging copy | `deploy/load/**` |
