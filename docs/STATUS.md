@@ -10,10 +10,10 @@ Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built
 
 | # | Item | State |
 |---|---|---|
-| 1.1 | Release 3.3.0 on `main` (`460dfc1`): PRs 150-160 | 🚀 PR 161, Claude merges when GitHub checks are green |
+| 1.1 | Release 3.3.0 on `main` (`460dfc1`): PRs 150-160 | ✅ merged (PR 161). Not live yet: Claude gives the owner the deploy commands |
 | 1.2 | Deploy on the server | ✅ 3.2.0 (`8be7e8e`) live since 2026-12-23 15:24 Cairo (ready 200, errors 0). 3.3.0 (Kiro K1-K5, all off by default) follows after PR 161 |
 | 1.3 | Free plan on (`FREE_TIER=on`) | ✅ on (`"freeTier":true`) |
-| 1.4 | Tag `english-release-3.3.0` on `460dfc1` | 🟡 waits for PR 161 to be merged (`main` is still `8be7e8e`). Tag `english-release-3.2.0` on `8be7e8e` is pushed ✅ |
+| 1.4 | Tag `english-release-3.3.0` on `460dfc1` | ✅ pushed (`de926c3`, annotated, points to `460dfc1`). Tag `english-release-3.2.0` on `8be7e8e` is pushed too |
 
 ## 2. The owner's requests in this thread
 
