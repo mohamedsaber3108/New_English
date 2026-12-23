@@ -67,7 +67,7 @@ ok(missingFiles.length === 0, `every file a row names exists (${missingFiles.joi
 const MEDIA = /\.(png|jpe?g|gif|svg|webp|avif|ico|mp3|wav|ogg|m4a|aac|flac|mp4|webm|woff2?|ttf|otf|json|csv|tsv|txt|xml|yaml|yml)$/i;
 const CONTENT_NAME = /(^|[/._-])(content|data|words?|vocab\w*|sentences?|lexicon|corpus|dictionary|lessons?|exercises?|audio)[^/]*\.(js|mjs|json|csv)$/i;
 const KNOWN_CONTENT_CODE = ['client/src/data.js', 'server/engine.js', 'client/src/main.jsx', 'client/src/landingContent.js', 'server/landing.js', 'client/src/Marketing.jsx'];
-const NOT_CONTENT = new Set([]); // shortcut: a file whose name looks like content but holds none; add it here with a reason
+const NOT_CONTENT = new Set(['server/sentences.js']); // server/sentences.js is code only: the Tatoeba sentences live in the database and each one carries its CC BY 2.0 FR attribution. Shortcut: a file whose name looks like content but holds none; add it here with a reason
 const walk = async dir => { const out = []; let list = []; try { list = await readdir(join(ROOT, dir), {withFileTypes: true}); } catch { return out; }
   for (const e of list) { const p = dir + '/' + e.name; if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'migrations' && e.name !== 'migrations-down') out.push(...await walk(p)); } else out.push(p); } return out; };
 const files = [...await walk('client/public'), ...await walk('client/src'), ...await walk('server')];
