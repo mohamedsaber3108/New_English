@@ -1,19 +1,19 @@
-# Where we are: every request and its state (2026-12-23)
+# Where we are: every request and its state (2026-12-24)
 
-One list for the owner, Claude and Kiro. Checked by Claude against GitHub on 2026-12-23. Kiro must keep this list true:
+One list for the owner, Claude and Kiro. Checked by Claude against GitHub on 2026-12-24. Kiro must keep this list true:
 every reply from Kiro names the rows it changed.
 
-Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built, off until the owner turns it on ·
+Keys: ✅ done and live · 🚀 done, goes live with release 3.4.0 · 🔌 built, off until the owner turns it on ·
 ⛔ waiting on the owner (money, a key or a yes) · 🔨 not built yet (who builds it)
 
 ## 1. Deploy
 
 | # | Item | State |
 |---|---|---|
-| 1.1 | Release 3.3.0 on `main` (`460dfc1`): PRs 150-160 | ✅ merged (PR 161). Not live yet: Claude gives the owner the deploy commands |
-| 1.2 | Deploy on the server | ✅ 3.2.0 (`8be7e8e`) live since 2026-12-23 15:24 Cairo (ready 200, errors 0). 3.3.0 (Kiro K1-K5, all off by default) follows after PR 161 |
+| 1.1 | Release 3.4.0 on `main` (`1ee7f6b`): PRs 162-166 + course screens | ✅ merged, tagged. Ready to deploy |
+| 1.2 | Deploy on the server | ⛔ owner runs deploy command (live is `8be7e8e` = 3.2.0) |
 | 1.3 | Free plan on (`FREE_TIER=on`) | ✅ on (`"freeTier":true`) |
-| 1.4 | Tag `english-release-3.3.0` on `460dfc1` | ✅ pushed (`de926c3`, annotated, points to `460dfc1`). Tag `english-release-3.2.0` on `8be7e8e` is pushed too |
+| 1.4 | Tag `english-release-3.4.0` on `1ee7f6b` | ✅ pushed (annotated) |
 
 ## 2. The owner's requests in this thread
 
@@ -60,8 +60,8 @@ Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built
 | 4.3 | Tap a word to see its meaning (reader, lessons, situations) | Claude | `client/src/dict/**`, Reader, Situations |
 | 4.4 | 7-day free trial of the full course (with the free plan) | Claude | `server/customer.js`, `freePlan.js` |
 | 4.5 | Sound-by-sound pronunciation scoring (C1, PR 143 proposal) | Claude, after the owner says yes to a ~30 MB browser model | `client/src/stage3/**` |
-| 4.6 | Unit test at the end of each unit + certificate per level | 🟡 Kiro: [PR 163](https://github.com/mohamedsaber3108/New_English/pull/163) (`UNIT_TESTS=on`; server and API only, the screens are Claude's) | `server/unit-tests.js`, `server/certificates.js` |
-| 4.7 | Streak freeze and daily goal in minutes | 🟡 Kiro: [PR 164](https://github.com/mohamedsaber3108/New_English/pull/164) (`STREAK_FREEZE=on`; server and API only) | `server/goals.js`, `server/streakfreeze.js` |
-| 4.8 | Referral code (a friend subscribes, you get a free week) | 🟡 Kiro: [PR 165](https://github.com/mohamedsaber3108/New_English/pull/165) (`REFERRALS=on`; server and API only) | `server/referrals.js`, migration 029 |
-| 4.9 | Lesson editor in the Control Center (add and edit lessons without code) | 🟡 Kiro: [PR 166](https://github.com/mohamedsaber3108/New_English/pull/166) (admin tab Lessons; learner screen is Claude's) | `server/coursecms.js`, `client/src/AdminControl.jsx` |
+| 4.6 | Unit test at the end of each unit + certificate per level | ✅ [PR 163](https://github.com/mohamedsaber3108/New_English/pull/163) merged (`UNIT_TESTS=on`; server + API + course screen) | `server/unit-tests.js`, `server/certificates.js` |
+| 4.7 | Streak freeze and daily goal in minutes | ✅ [PR 164](https://github.com/mohamedsaber3108/New_English/pull/164) merged (`STREAK_FREEZE=on`; server + API + course screen) | `server/goals.js`, `server/streakfreeze.js` |
+| 4.8 | Referral code (a friend subscribes, you get a free week) | ✅ [PR 165](https://github.com/mohamedsaber3108/New_English/pull/165) merged (`REFERRALS=on`; server + API + course screen) | `server/referrals.js`, migration 029 |
+| 4.9 | Lesson editor in the Control Center (add and edit lessons without code) | ✅ [PR 166](https://github.com/mohamedsaber3108/New_English/pull/166) merged (admin tab + course screen) | `server/coursecms.js`, `client/src/AdminControl.jsx` |
 | 4.10 | k6 load test on a staging copy (D27) | Kiro, needs a staging copy | `deploy/load/**` |
