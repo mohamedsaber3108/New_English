@@ -1,5 +1,6 @@
 // FEA-13: pronunciation lab v1 (see client/src/pronunciationLab.js). Listen (normal or slow), record, waveform, play
 // back, and optional browser speech recognition after a notice and a press. It shows NO score number.
+import {englishUtterance} from './voice/naturalVoice.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {LESSON, TEXT, SLOW_RATE, NORMAL_RATE, MAX_RECORD_MS, compareWords} from './pronunciationLab.js';
 import './lab.css';
@@ -39,8 +40,7 @@ export default function PronunciationLab() {
   const speak = rate => {
     if (!canSpeak) return;
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(target.text);
-    u.lang = 'en-US'; u.rate = rate;
+    const u = englishUtterance(target.text, {rate});
     window.speechSynthesis.speak(u);
   };
   const record = async () => {

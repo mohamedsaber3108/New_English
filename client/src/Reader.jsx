@@ -1,6 +1,7 @@
 // Graded reader (feature 6) with listening and a clickable transcript (feature 18). Every control is a button, so the
 // whole reader works by keyboard; Escape inside the reader closes the word card. Reading aloud uses the browser's own
 // voice (no server, no cost); where the browser has none, the text still works and a note says so.
+import {englishUtterance} from './voice/naturalVoice.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {READER_TEXTS, READER_LEVELS, tokens, scoreAnswers} from './readerTexts.js';
 import './reader.css';
@@ -28,8 +29,7 @@ function ReaderText({text, award, onBack}) {
   const [word, setWord] = useState(null), [saved, setSaved] = useState([]), [playing, setPlaying] = useState(-1), [mode, setMode] = useState(null), [answers, setAnswers] = useState({}), [done, setDone] = useState(null);
   const speak = (s, rate, onend) => {
     if (!canSpeak()) { onend?.(); return; }
-    const u = new window.SpeechSynthesisUtterance(s);
-    u.lang = 'en-US'; u.rate = rate; u.onend = () => onend?.(); u.onerror = () => onend?.();
+    const u = englishUtterance(s, {rate}); u.onend = () => onend?.(); u.onerror = () => onend?.();
     utter.current = u; window.speechSynthesis.speak(u);
   };
   const stopAll = () => { run.current++; stopSpeech(); setPlaying(-1); setMode(null); };

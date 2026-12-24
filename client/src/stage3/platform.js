@@ -1,5 +1,6 @@
 // Stage 3 platform client: calls /api/platform/* on the real server. In the static preview build (no server) the same
 // pure engines run in the browser, so every engine still works for a demo.
+import {bestVoice} from '../voice/naturalVoice.js';
 import {publicControl} from '../../../server/stage3/control.js';
 import {scorePronunciation} from '../../../server/stage3/pronounce.js';
 import {startSituation, roleplayTurn, summarise, situationCard} from '../../../server/stage3/roleplay.js';
@@ -68,8 +69,7 @@ export const platform = {
 export const speechSupport = () => ({tts: 'speechSynthesis' in globalThis, stt: !!(globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition), mic: !!navigator.mediaDevices?.getUserMedia});
 
 export function pickVoice(accent = 'en-US') {
-  const voices = globalThis.speechSynthesis?.getVoices?.() || [];
-  return voices.find(v => v.lang === accent && /natural|neural|google|premium|enhanced/i.test(v.name)) || voices.find(v => v.lang === accent) || voices.find(v => v.lang?.startsWith(accent.slice(0, 2))) || null;
+  return bestVoice(accent);
 }
 export function speak(text, {rate = 1, accent = 'en-US', onBoundary, onEnd} = {}) {
   if (!('speechSynthesis' in globalThis)) return false;

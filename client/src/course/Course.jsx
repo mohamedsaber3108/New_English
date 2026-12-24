@@ -8,11 +8,13 @@ import {COURSE, ALL_LESSONS, lessonById} from './courseData.js';
 import {lessonQuiz, lessonRef, doneLessons, lessonLocked, unitProgress, courseTotals, nextLesson} from './course.js';
 import {FREE_PLAN, isFree} from '../freePlan.js';
 import {GoalCard, InviteCard, UnitTestPanel, UnitTestRow, useCustomLessons, useUnitTests} from './Extras.jsx';
+import {TrialButton} from './Trial.jsx';
+import {Tappable} from '../dict/Tappable.jsx';
 import './course.css';
 
 const PRACTICE_PAGE = {situation: 'situations', reader: 'reader', scenario: 'world'};
 
-export function UpgradePanel({onClose, freePlan}) {
+export function UpgradePanel({onClose, freePlan, trial, onTrial}) {
   useLang();
   const total = courseTotals();
   return <div className="cx-modal" role="dialog" aria-modal="true" aria-labelledby="cx-up-title" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -28,7 +30,8 @@ export function UpgradePanel({onClose, freePlan}) {
         <li><Check size={16}/> {t('course.upgrade.voice')}</li>
         <li><Check size={16}/> {t('course.upgrade.social')}</li>
       </ul>
-      <a className="cx-btn" href="#account">{t('course.upgrade.cta')} <ArrowRight size={17}/></a>
+      {freePlan && trial && <TrialButton days={trial.days} onStarted={u => { onTrial?.(u); onClose(); }}/>}
+      <a className={'cx-btn' + (freePlan && trial ? ' ghost' : '')} href="#account">{t('course.upgrade.cta')} <ArrowRight size={17}/></a>
       {freePlan && <small>{t('course.upgrade.keep')}</small>}
     </div>
   </div>;
@@ -114,7 +117,7 @@ export function LessonPage({id, profile, freePlan, award, say, listen, go, onUpg
       <button type="button" className="cx-btn" onClick={() => setStep(1)}>{t('course.lesson.next')} <ArrowRight size={17}/></button></section>}
     {step === 1 && <section className="cx-card" aria-labelledby="cx-pattern"><h2 id="cx-pattern">{t('course.lesson.pattern_title')}</h2>
       <p className="cx-pattern" lang="en">{lesson.pattern.form}</p>
-      <ul className="cx-examples">{lesson.pattern.examples.map(e => <li key={e}><button type="button" onClick={() => say(e, .9)} aria-label={t('course.lesson.listen_to', {v0: e})}><Volume2 size={16}/></button><span lang="en">{e}</span></li>)}</ul>
+      <ul className="cx-examples">{lesson.pattern.examples.map(e => <li key={e}><button type="button" onClick={() => say(e, .9)} aria-label={t('course.lesson.listen_to', {v0: e})}><Volume2 size={16}/></button><Tappable text={e} say={say}/></li>)}</ul>
       <button type="button" className="cx-btn" onClick={() => setStep(2)}>{t('course.lesson.to_quiz')} <ArrowRight size={17}/></button></section>}
     {step === 2 && item && <section className="cx-card" aria-labelledby="cx-quiz"><h2 id="cx-quiz">{t('course.lesson.quiz_title', {v0: q + 1, v1: quiz.length})}</h2>
       <p className="cx-question">{item.kind === 'meaning' ? t('course.lesson.q_meaning', {v0: item.prompt}) : t('course.lesson.q_gap')}</p>
@@ -123,7 +126,7 @@ export function LessonPage({id, profile, freePlan, award, say, listen, go, onUpg
       <p role="status" className="cx-feedback">{picked === null ? '' : picked === item.answer ? t('course.lesson.right') : t('course.lesson.wrong', {v0: item.answer})}</p>
       {picked !== null && <button type="button" className="cx-btn" onClick={nextQ}>{q < quiz.length - 1 ? t('course.lesson.next') : t('course.lesson.to_speak')} <ArrowRight size={17}/></button>}</section>}
     {step === 3 && !finished && <section className="cx-card" aria-labelledby="cx-speak"><h2 id="cx-speak">{t('course.lesson.speak_title')}</h2>
-      <p className="cx-pattern" lang="en">{lesson.speak}</p>
+      <p className="cx-pattern" lang="en"><Tappable text={lesson.speak} say={say}/></p>
       <div className="cx-row"><button type="button" className="cx-btn ghost" onClick={() => say(lesson.speak, .85)}><Volume2 size={17}/> {t('course.lesson.listen')}</button>
         <button type="button" className={'cx-btn' + (mic ? ' live' : '')} onClick={speak}><Mic size={17}/> {mic ? t('course.lesson.listening') : t('course.lesson.speak')}</button></div>
       {heard && <p className="cx-heard"><span>{t('course.lesson.heard')}</span> <q lang="en">{heard}</q> <b>{t('course.lesson.match', {v0: match})}</b></p>}

@@ -152,6 +152,18 @@ const enforcementEnabled = () => accessMode() !== 'open';
 // FREE_TIER=on: a signed-in learner without a subscription gets the free plan (client/src/freePlan.js): the first lessons,
 // a few situations, reader texts and one guided scene, and their progress is saved. Everything else still needs a plan.
 const freeTierOn = () => process.env.FREE_TIER === 'on';
+// TRIAL=on: a signed-in learner who has never had an English plan can open the whole course once, for TRIAL_DAYS
+// (default 7) days. The trial is an ordinary 'essential' entitlement with source 'trial', so every access rule,
+// expiry and later payment works unchanged. One trial per account: any earlier entitlement (paid, granted or
+// trial, even expired) means no new trial.
+export const trialOn = () => process.env.TRIAL === 'on';
+export const trialDays = () => { const d = Number(process.env.TRIAL_DAYS || 7); return Number.isInteger(d) && d >= 1 && d <= 30 ? d : 7; };
+export function trialActive(user, now = Date.now()) { const e = user?.entitlements?.English; return !!e && e.source === 'trial' && e.expiresAt > now; }
+export function trialState(user, now = Date.now()) {
+  const e = user?.entitlements?.English;
+  if (!trialOn() && !(e && e.source === 'trial')) return {available: false, active: false, used: !!e, days: trialDays(), endsAt: null};
+  return {available: trialOn() && !e, active: trialActive(user, now), used: !!e && e.source === 'trial', days: trialDays(), endsAt: e && e.source === 'trial' ? new Date(e.expiresAt).toISOString() : null};
+}
 export const analyticsRetentionDays = () => { const d = Number(process.env.ANALYTICS_RETENTION_DAYS || 180); return Number.isFinite(d) && d >= 1 ? Math.floor(d) : 180; };
 export async function purgeOldAnalytics(now = Date.now()) {
   return repo.analytics.purgeBefore(await getDb(), new Date(now - analyticsRetentionDays() * 86400000).toISOString());
@@ -172,7 +184,7 @@ export function customerRouter() {
     try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
     res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
       priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
-      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), billing: 'one-time paid periods; no automatic renewal'});
+      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), trial: trialOn() ? {days: trialDays()} : null, tour: process.env.TOUR === 'on', tapTranslate: process.env.TAP_TRANSLATE === 'on', billing: 'one-time paid periods; no automatic renewal'});
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
@@ -219,6 +231,20 @@ export function customerRouter() {
       res.json({user: publicUser(req.customer), profile: {...(req.customer.profile || {}), ...progress}});
     } catch { res.status(503).json({error: 'الخدمة غير متاحة حاليًا.'}); }
   });
+
+  // ---------------- 7-day trial (TRIAL=on) ----------------
+  router.get('/customer/trial', requireUser, (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(trialState(req.customer)); });
+  router.post('/customer/trial/start', requireUser, (req, res) => send(res, async () => {
+    if (!trialOn()) return res.status(404).json({error: 'Not found.'});
+    const q = await getDb();
+    const fresh = await repo.users.byId(q, req.customer.id);
+    if (fresh?.entitlements?.English) return res.status(409).json({error: 'The free trial is only for accounts that never had a plan.', ...trialState(fresh)});
+    const now = Date.now(), expiresAt = now + trialDays() * 86400000;
+    await repo.entitlements.set(q, req.customer.id, 'English', {plan: 'essential', expiresAt, source: 'trial', grantedAt: new Date(now).toISOString()});
+    log('info', 'trial started', {user: req.customer.id, days: trialDays()});
+    const after = await repo.users.byId(q, req.customer.id);
+    res.status(201).json({...trialState(after), user: publicUser(after)});
+  }));
 
   // ---------------- Learning records ----------------
   // Writing learning records is part of the paid learning experience: same entitlement rule as the practice APIs.

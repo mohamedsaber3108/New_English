@@ -1,4 +1,5 @@
 // Stage 3 Situations: a gallery of branching role-plays and the live scene player (chat, voice, goals, hints, stars).
+import {Tappable} from '../dict/Tappable.jsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft,ArrowRight,Award,BookMarked,BriefcaseBusiness,Building2,Check,Clock3,Coffee,Compass,House,Lightbulb,LockKeyhole,MapPin,MapPinned,MessageCircle,MessagesSquare,Mic,Plane,PlugZap,RotateCcw,Send,ShieldCheck,Sparkles,Square,Star,Target,Users,UsersRound,Volume2,VolumeX,Zap} from 'lucide-react';
 const Icons = {ArrowLeft,ArrowRight,Award,BookMarked,BriefcaseBusiness,Building2,Check,Clock3,Coffee,Compass,House,Lightbulb,LockKeyhole,MapPin,MapPinned,MessageCircle,MessagesSquare,Mic,Plane,PlugZap,RotateCcw,Send,ShieldCheck,Sparkles,Square,Star,Target,Users,UsersRound,Volume2,VolumeX,Zap};
@@ -119,7 +120,7 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
         <div className="chat-log" ref={log} role="log" aria-label={t('situations.sceneplayer.11')} aria-live="polite" tabIndex={0}>
           {msgs.map((m, i) => <div key={i} className={'bubble ' + m.who + (m.matched ? ' matched' : '')}>
             {m.who === 'partner' && <button className="say-again" onClick={() => speak(m.text, {rate: voice.ttsRate || .95, accent: voice.accent || 'en-US'})} aria-label={t('situations.sceneplayer.12')}><Icons.Volume2 size={14}/></button>}
-            <span><span className="s3-sr">{m.who === 'partner' ? t('situations.sceneplayer.13', {v0: s.partner?.name || 'Partner'}) : t('situations.sceneplayer.14')}</span>{m.text}</span>
+            <span><span className="s3-sr">{m.who === 'partner' ? t('situations.sceneplayer.13', {v0: s.partner?.name || 'Partner'}) : t('situations.sceneplayer.14')}</span>{m.who === 'partner' ? <Tappable text={m.text} say={(w, r) => speak(w, {rate: r, accent: voice.accent || 'en-US'})}/> : m.text}</span>
             {m.matched && <small className="intent"><Icons.Check size={12}/> {m.matched.label}</small>}
           </div>)}
           {busy && msgs.length > 0 && !summary && <div className="bubble partner"><span className="s3-typing" aria-hidden="true"><i/><i/><i/></span></div>}

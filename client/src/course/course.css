@@ -50,7 +50,7 @@
 .cx-pattern{font-size:clamp(1.25rem,2.2vw,1.7rem);font-weight:800;color:var(--text);margin:0;padding:16px 18px;border-radius:14px;background:var(--surface2);border-left:4px solid var(--mint)}
 .cx-examples{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .cx-examples li{display:flex;gap:10px;align-items:center;font-size:var(--usam-text-md)}
-.cx-examples button{border:1px solid var(--border);background:var(--surface2);color:var(--mint);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer}
+.cx-examples>li>button{border:1px solid var(--border);background:var(--surface2);color:var(--mint);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer}
 .cx-question{font-size:var(--usam-text-xl);font-weight:800;margin:0;color:var(--text)}
 .cx-gap{font-size:1.25rem;margin:0;color:var(--text)}
 .cx-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -143,3 +143,8 @@
 .cx-ut-result.ok .cx-ut-score{color:var(--mint)}
 .cx-cert{display:flex;align-items:center;gap:6px;color:var(--gold)}
 .cx-ut-review{margin:0;padding-inline-start:18px;color:var(--muted)}
+
+/* 7-day trial */
+.cx-trial{display:grid;gap:6px;margin:4px 0 10px}
+.cx-trial small{opacity:.75;font-size:12.5px}
+.cx-side-trial{border-color:rgba(126,217,192,.45)}
