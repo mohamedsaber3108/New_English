@@ -175,15 +175,27 @@ export function customerRouter() {
       checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), billing: 'one-time paid periods; no automatic renewal'});
   });
 
-  router.post('/customer/register', throttle, async (req, res) => {
+  const FREE_TRIAL_DAYS = () => Number(process.env.FREE_TRIAL_DAYS || 7);
+
+// Register: give free trial if enabled
+router.post('/customer/register', throttle, async (req, res) => {
     const v = validInput(req.body || {});
     if (!v.valid) return res.status(400).json({error: 'اكتب اسمًا وبريدًا وهاتفًا صحيحين وكلمة مرور ١٢ حرفًا على الأقل.'});
+    const trialDays = FREE_TRIAL_DAYS();
+    const trialEntitlement = trialDays > 0 ? {
+      English: {
+        plan: 'trial',
+        expiresAt: Date.now() + trialDays * 86400000,
+        startedAt: Date.now()
+      }
+    } : {};
+    
     try {
       const db = await getDb();
       if (await repo.users.byEmail(db, v.email)) return res.status(409).json({error: 'البريد مسجل بالفعل. جرّب تسجيل الدخول.'});
-      const user = {id: randomUUID(), name: v.name, email: v.email, phone: v.phone, password: await passwordHash(v.password), createdAt: new Date().toISOString(), emailVerified: false, preferences: {product: true, learning: true, marketing: false}, entitlements: {}, profile: null};
+      const user = {id: randomUUID(), name: v.name, email: v.email, phone: v.phone, password: await passwordHash(v.password), createdAt: new Date().toISOString(), emailVerified: false, preferences: {product: true, learning: true, marketing: false}, entitlements: trialEntitlement, profile: null};
       await db.tx(async q => { await repo.users.create(q, user); await createSession(req, res, q, user.id); });
-      res.status(201).json({user: publicUser(user)});
+      res.status(201).json({user: publicUser(user), trialDays});
     } catch (e) {
       if (isUniqueViolation(e)) { res.removeHeader('Set-Cookie'); return res.status(409).json({error: 'البريد مسجل بالفعل.'}); } // concurrent sign-up race
       if (e?.busy) res.setHeader('Retry-After', '2');
