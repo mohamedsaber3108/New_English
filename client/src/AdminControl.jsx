@@ -14,7 +14,7 @@ import {t} from './i18n/index.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
-const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['lessons', 'Lessons', GraduationCap], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['history', 'History', History]];
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['lessons', 'Lessons', GraduationCap], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['golive', 'Go-live', Play], ['history', 'History', History]];
 
 export function ControlScreen({perms, onAuthLost}) {
   const [section, setSection] = useState('engines');
@@ -33,6 +33,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>
         : section === 'experiments' ? <Experiments can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'achievements' ? <AchievementsAdmin can={canEngines} onAuthLost={onAuthLost}/>
+        : section === 'golive' ? <GoLive can={canEngines} onAuthLost={onAuthLost}/>
         : <HistoryView can={canEngines} onAuthLost={onAuthLost}/>}
     </div>
   </div>;
@@ -389,6 +390,22 @@ function AchievementsAdmin({can, onAuthLost}) {
         <td>{can && <button type="button" className="ad-btn ghost" aria-label={`Reset ${a.id}`} disabled={r.title === a.title && Number(r.target) === a.target} onClick={() => set(a.id, {title: a.title, target: a.target})}><RotateCcw size={13}/></button>}</td></tr>; })}</tbody></table>
     {can && <div className="ad-row"><button type="button" className="ad-btn" disabled={act.busy || !changed || bad} onClick={save}><Save size={14}/>{' '}{t('control.achievementsadmin.15')}</button>{bad && <span className="cc-muted" role="alert">{t('control.achievementsadmin.16')}</span>}</div>}
   </div>;
+}
+
+// ---------------------------------------------------------------- go-live (K6)
+const yesNo = v => <Badge tone={v ? 'good' : 'warn'}>{v ? 'Yes' : 'No'}</Badge>;
+function GoLive({can, onAuthLost}) {
+  const {d, err, load} = useLoad('control/golive', onAuthLost), act = useAction(onAuthLost);
+  if (err) return <ErrorState message={err} onRetry={load}/>;
+  if (!d) return <LoadingState/>;
+  const test = x => act.run(async () => { const r = await adminApi(`control/golive/${x.id}/test`, {method: 'POST', body: {}, reasonHint: t('control.golive.1')}); if (!r.ok) throw new Error(`${x.name}: ${r.detail}`); return r; }, r => `${x.name}: ${r.detail}`);
+  return <>
+    <Msg act={act}/>
+    <div className="x-card"><h3>{t('control.golive.2')}</h3><p className="cc-muted">{t('control.golive.3')}</p>
+      <div className="cc-scroll"><table className="cc-table"><thead><tr><th>{t('control.golive.4')}</th><th>{t('control.golive.5')}</th><th>{t('control.golive.6')}</th><th>{t('control.golive.7')}</th><th>{t('control.golive.8')}</th></tr></thead>
+        <tbody>{d.items.map(x => <tr key={x.id}><td><b>{x.name}</b><br/><small>{x.what}</small></td><td>{x.keys === null ? t('control.golive.9') : yesNo(x.keys)}</td><td>{yesNo(x.on)}</td>
+          <td>{x.test && x.built ? <button type="button" className="ad-btn ghost" disabled={!can || act.busy} onClick={() => test(x)}>{t('control.golive.10')}</button> : '—'}</td><td><small>{x.lastStep}</small></td></tr>)}</tbody></table></div></div>
+  </>;
 }
 
 function Insights({onAuthLost}) {

@@ -8,3 +8,5 @@ a:hover .usam-mark,.usam-logo:hover .usam-mark{transform:rotate(-6deg) scale(1.0
 .usam-word{font-family:'DM Sans','IBM Plex Sans',sans-serif;font-weight:800;font-size:1.32rem;letter-spacing:.02em}
 .usam-logo--full .usam-word{font-size:1.5rem}
 @media (prefers-reduced-motion:reduce){.usam-mark{transition:none}}
+/* The first-steps card is light in both themes, so the word takes the card's own dark text. */
+:root:root .onboard-card .usam-logo.usam-logo{color:inherit}

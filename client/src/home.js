@@ -2,7 +2,8 @@
 //   sessionsToday  - activities finished today in the learner's own local time (the browser day), from the saved
 //                    session list. Streaks use the Cairo day; the screen says "your local time" so the two are not mixed.
 //   continueTarget - the one Continue card: where the most recent finished activity lives
-//   skillLevels    - every skill estimate (0-100), the same values the Progress page shows
+//   skillStates    - every skill with what is known about it: not measured, a first estimate, or a number (0-100)
+//   focusSkill     - the measured skill to work on, or null when nothing is measured yet
 // Practice minutes are not measured anywhere; the home shows the learner's own daily plan, labelled as a plan.
 
 const ROUTE = {coach: 'coach', pronunciation: 'pronunciation', writing: 'writing', story: 'story'};
@@ -38,6 +39,23 @@ export function continueTarget(sessions, scenarios = []) {
 // Skill bars only after the placement: before it, the profile holds starting defaults, not estimates of this learner.
 export const showSkillEstimates = p => !!p?.assessmentDone;
 
-export function skillLevels(skills) {
-  return Object.entries(skills || {}).filter(([, v]) => Number.isFinite(v)).map(([name, v]) => ({name, value: Math.max(0, Math.min(100, Math.round(v)))}));
+// From 4 pieces of evidence a skill shows its number; with fewer it says "First estimate"; with none it is not measured.
+export const ENOUGH_EVIDENCE = 4;
+export const SKILL_NAMES = ['Speaking', 'Listening', 'Reading', 'Writing', 'Grammar', 'Vocabulary', 'Pronunciation', 'Fluency'];
+const MEASURED_BY = {Speaking: 'situations', Listening: 'course', Reading: 'reader', Writing: 'writing', Grammar: 'placement', Vocabulary: 'placement', Pronunciation: 'pronunciation', Fluency: 'situations'};
+const PLACEMENT_ITEMS = {Grammar: 2, Vocabulary: 2, Reading: 1, Listening: 1}; // the six questions of the first check
+const LOCAL = {Speaking: ['Speaking', 'Conversation', 'Functional English'], Reading: ['Reading'], Writing: ['Writing'], Pronunciation: ['Pronunciation']};
+
+// The server sends skillEvidence with the progress; a guest's own counts are used without it.
+export function skillStates(p) {
+  return SKILL_NAMES.map(name => {
+    const server = p?.skillEvidence?.[name];
+    const evidence = server ? Number(server.evidence) || 0 : (p?.assessmentDone ? PLACEMENT_ITEMS[name] || 0 : 0) + (LOCAL[name] || []).reduce((n, k) => n + (Number(p?.evidence?.[k]) || 0), 0);
+    const raw = server ? server.value : p?.skills?.[name], known = evidence > 0 && Number.isFinite(raw);
+    return {name, state: !known ? 'none' : evidence < ENOUGH_EVIDENCE ? 'first' : 'measured', value: known ? Math.max(0, Math.min(100, Math.round(raw))) : null, measure: MEASURED_BY[name]};
+  });
+}
+export function focusSkill(p) {
+  const known = skillStates(p).filter(s => s.state !== 'none').sort((a, b) => a.value - b.value);
+  return known[0]?.name || null;
 }

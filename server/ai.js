@@ -7,6 +7,7 @@
 // One retry on 429/5xx/timeout with a short backoff. Token usage is counted for cost monitoring (metrics).
 import {inc, log} from './observability.js';
 import {estimateCostMicro} from './aiusage.js';
+import {maskMessages} from './mask.js';
 
 // E-8: after each successful provider call the numbers (never the text) go to this sink, set once by server/index.js.
 let usageSink = null;
@@ -30,7 +31,9 @@ export async function chat({messages, temperature = 0.7, feature = 'chat', userI
   if (!aiConfigured()) throw new AiError('AI provider not configured', 'not_configured');
   if (liveOff && await liveOff()) { inc('ai_requests_total', {feature, outcome: 'switched_off'}); throw new AiError('Live AI is switched off by an administrator', 'switched_off'); }
   const timeout = Number(process.env.AI_TIMEOUT_MS || 20000), maxTokens = callMax ? Math.max(1, Math.min(2000, Math.floor(Number(callMax) || 300))) : Number(process.env.AI_MAX_TOKENS || 300);
-  const body = JSON.stringify({model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature, max_tokens: maxTokens, messages});
+  // Step 0.6: emails, phones, ID and card numbers are masked in every call; if that fails, nothing is sent.
+  let safe; try { safe = maskMessages(messages); } catch { inc('ai_requests_total', {feature, outcome: 'mask_failed'}); throw new AiError('The text could not be made safe to send', 'mask_failed'); }
+  const body = JSON.stringify({model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature, max_tokens: maxTokens, messages: safe});
   let last;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await new Promise(r => setTimeout(r, 400));

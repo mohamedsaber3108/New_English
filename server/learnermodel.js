@@ -136,6 +136,18 @@ export async function learnerModel(q, repo, userId, {now = Date.now()} = {}) {
   return buildModel({activities, assessments, cards, now});
 }
 
+// Step 0.5: the 8 skills of the Progress page, each with the evidence behind it. A skill with no evidence has no value:
+// the fixed starting values of the short placement are never shown as a result. Grammar and Vocabulary come from the
+// placement answers; nothing measures Fluency yet.
+const PAGE_SKILL = {Speaking: 'spoken-interaction', Listening: 'listening', Reading: 'reading', Writing: 'writing', Pronunciation: 'spoken-production'};
+export function skillEvidence(model, assessments = []) {
+  const detail = (assessments.find(a => Array.isArray(a.result?.detail))?.result.detail || []);
+  const of = name => { const d = detail.filter(x => x.skill === name); return {evidence: d.length, value: d.length ? Math.round(100 * d.filter(x => x.correct).length / d.length) : null}; };
+  const out = {};
+  for (const [name, id] of Object.entries(PAGE_SKILL)) { const s = model.skills[id]; out[name] = {evidence: s.evidence, value: s.evidence > 0 ? s.estimate : null}; }
+  return {...out, Grammar: of('Grammar'), Vocabulary: of('Vocabulary'), Fluency: {evidence: 0, value: null}};
+}
+
 // For admins and logs: numbers only. No learner id, no examples, no refs, no text.
 export function adminSummary(model) {
   return {

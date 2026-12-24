@@ -1,5 +1,6 @@
 // Stage 3 platform client: calls /api/platform/* on the real server. In the static preview build (no server) the same
 // pure engines run in the browser, so every engine still works for a demo.
+import {hasConsent, askConsent} from '../voice/consentGate.jsx';
 import {bestVoice} from '../voice/naturalVoice.js';
 import {publicControl} from '../../../server/stage3/control.js';
 import {scorePronunciation} from '../../../server/stage3/pronounce.js';
@@ -86,6 +87,7 @@ export function speak(text, {rate = 1, accent = 'en-US', onBoundary, onEnd} = {}
 export function recognise({accent = 'en-US', onInterim, onFinal, onEnd, continuous = false}) {
   const R = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   if (!R) return null;
+  if (!hasConsent('speech')) { askConsent('speech').then(() => onEnd?.()); return () => {}; } // the learner taps the microphone again after agreeing
   const r = new R(); r.lang = accent; r.interimResults = true; r.continuous = continuous; r.maxAlternatives = 1;
   let finalText = '', conf = null;
   r.onresult = e => {

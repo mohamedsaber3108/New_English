@@ -18,11 +18,11 @@ export const scenarios=[
  {id:'client',title:'Freelancer & client',place:'Project kickoff call',level:'B1',icon:'Laptop2',desc:'Clarify the brief, timeline, and next steps.',goal:'Ask two clarifying questions and agree on a next step.',words:['brief','deadline','scope','deliverable'],opening:'Thanks for joining. We need a new landing page. Where should we start?',hint:'Try: “What is the main goal, and when do you need the first draft?”',event:'The client changes the deadline. Negotiate a realistic scope.',roles:'Freelancer ↔ Client'}
 ];
 export const units=[
- {id:'foundation',title:'First words, real moments',level:'ABC → A1',desc:'Build greetings, sounds, and everyday sentences.',count:'8 missions',color:'mint'},
- {id:'everyday',title:'Find your voice',level:'A1 → A2',desc:'Speak through daily routines, places, and plans.',count:'12 missions',color:'blue'},
- {id:'independent',title:'The world opens up',level:'A2 → B1',desc:'Navigate travel, work, and longer conversations.',count:'14 missions',color:'gold'},
- {id:'confident',title:'Make your point',level:'B1 → B2',desc:'Explain ideas, negotiate, and speak with nuance.',count:'16 missions',color:'lilac'},
- {id:'mastery',title:'Precision & presence',level:'B2 → C2',desc:'Develop style, persuasion, and advanced fluency.',count:'18 missions',color:'coral'}
+ {id:'foundation',title:'First words, real moments',level:'ABC → A1',desc:'Build greetings, sounds, and everyday sentences.',levels:['A1'],color:'mint'},
+ {id:'everyday',title:'Find your voice',level:'A1 → A2',desc:'Speak through daily routines, places, and plans.',levels:['A2'],color:'blue'},
+ {id:'independent',title:'The world opens up',level:'A2 → B1',desc:'Navigate travel, work, and longer conversations.',levels:['B1'],color:'gold'},
+ {id:'confident',title:'Make your point',level:'B1 → B2',desc:'Explain ideas, negotiate, and speak with nuance.',levels:['B2'],color:'lilac'},
+ {id:'mastery',title:'Precision & presence',level:'B2 → C2',desc:'Develop style, persuasion, and advanced fluency.',levels:['C1','C2'],color:'coral'}
 ];
 export const engineGroups={
  'Learner & learning':['Learner model','Assessment','Adaptive learning','Curriculum','Learning plan','Recommendation','Progress','Analytics','Memory & review','Gamification'],

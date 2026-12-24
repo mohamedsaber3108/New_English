@@ -13,19 +13,38 @@ export const DEFAULT_ROLEPLAY_CONFIG = {maxTurns: 12, matchThreshold: 0.34, hint
 const POLITE = ['please', 'thank', 'thanks', 'sorry', 'excuse', 'could you', 'would you', 'may i', 'appreciate', 'kind'];
 const QUESTION = /\?\s*$|^(what|when|where|who|which|why|how|is|are|do|does|did|can|could|will|would|may|should)\b/i;
 
+// When nothing matches: said in turn, so the partner reacts instead of repeating the whole line. A node's own `reask` wins.
+const REASK = ['Sorry, I did not catch that. What do you mean?', 'Hmm, I am not sure that answers my question. Could you try again?', 'Let me ask in another way: what would you like to say about this?'];
+
 const has = (hay, needle) => (' ' + hay + ' ').includes(' ' + needle + ' ');
 
-// 0..1: how well a reply fits one intent.
+const STOP = new Set('a an the is are am to of in on at it i you we he she they my your do does and or so for can have be that this'.split(' '));
+const NEG = /\b(not|no|never|don't|dont|doesn't|didn't|won't|can't|cannot)\b/;
+const negatedAt = (words, i) => NEG.test(words.slice(Math.max(0, i - 3), i).join(' '));
+
+// 0..1: how well a reply fits one intent. A quoted phrase counts in full, unless "not" or "don't" stands just before it.
+// Otherwise the important words must be there; only words of 5 letters or more may differ slightly (speech recognition),
+// so "nice" is never taken for "rice" or "juice".
 export function intentScore(replyWords, intent) {
   const text = replyWords.join(' ');
   let best = 0;
   for (const raw of intent.match || []) {
     const p = normalise(raw);
     if (!p.length) continue;
-    if (p.length > 1 && has(text, p.join(' '))) { best = Math.max(best, 1); continue; }
-    let hit = 0;
-    for (const w of p) { let s = 0; for (const r of replyWords) s = Math.max(s, wordSimilarity(w, r)); hit += s >= 0.8 ? 1 : s >= 0.66 ? 0.5 : 0; }
-    best = Math.max(best, hit / p.length);
+    const phrase = p.join(' ');
+    if (has(text, phrase)) {
+      if (NEG.test(phrase) || !negatedAt(replyWords, replyWords.findIndex((_, j) => replyWords.slice(j, j + p.length).join(' ') === phrase))) return 1;
+      best = Math.max(best, 0.2); continue;
+    }
+    const core = p.filter(w => !STOP.has(w));
+    if (!core.length) continue;
+    let hit = 0, at = -1;
+    for (const w of core) {
+      const exact = replyWords.indexOf(w), i = exact >= 0 || w.length < 5 ? exact : replyWords.findIndex(r => r.length >= 5 && (r[0] === w[0] || w.length > 6) && wordSimilarity(w, r) >= 0.8);
+      if (i >= 0) { hit += exact >= 0 ? 1 : 0.8; at = i; }
+    }
+    const score = hit / core.length;
+    best = Math.max(best, core.length === 1 ? (score >= 0.8 && !negatedAt(replyWords, at) ? score : 0) : score >= 0.6 ? score * 0.9 : 0);
   }
   return best;
 }
@@ -109,12 +128,12 @@ export function roleplayTurn(s, state, reply, config = {}) {
     if (c.adaptiveHints !== false && (st.struggles || 0) >= 3 && !next.end && next.hint) hint = next.hint;
   } else {
     st.misses++; st.struggles = Math.min(99, (st.struggles || 0) + 1);
-    partnerSay = words.length < 2 ? 'Sorry, could you say that in a full sentence?' : (node.reask || "Sorry, I'm not sure I understood. " + node.say);
+    partnerSay = words.length < 2 ? 'Sorry, could you say that in a full sentence?' : (node.reask || REASK[(st.misses - 1) % REASK.length]);
     if (st.misses >= c.hintsAfterMisses) hint = node.hint || null;
   }
   if (words.length && words.length < 3) feedback.push('Try a longer answer: a full sentence sounds more natural.');
   if (politeHit && st.polite === 1) { st.xp += c.politenessBonus; feedback.push('Nice and polite.'); }
-  if (st.status === 'ongoing' && st.turn >= c.maxTurns) st.status = st.goals.length >= Math.ceil(s.goals.length / 2) ? 'success' : 'failed';
+  if (st.status === 'ongoing' && st.turn >= c.maxTurns) st.status = st.goals.length >= Math.min(s.goals.length, Math.max(2, s.goals.length - 1)) ? 'success' : 'failed';
   if (st.status === 'success') st.xp += c.xpFinish;
   st.transcript.push({who: 'partner', text: partnerSay, mood: s.nodes[st.node].mood || s.partner.mood || 'friendly'});
   return {...st, reply: partnerSay, matched, hint, feedback, suggestions: st.status === 'ongoing' ? (s.nodes[st.node].intents || []).slice(0, 3).map(i => i.label || i.id) : []};

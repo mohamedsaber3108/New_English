@@ -19,3 +19,4 @@
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+@media(max-width:640px){.c-page{grid-template-columns:minmax(0,1fr);padding-inline:18px}}

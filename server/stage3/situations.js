@@ -41,7 +41,7 @@ export const BUILTIN_SITUATIONS = [
         I('two', 'Two bags', ['two', 'two bags', 'two suitcases'], 'extra', {goal: 'bags'}),
         I('none', 'Only hand luggage', ['no bags', 'hand luggage', 'carry on', 'only this', 'none'], 'seat', {goal: 'bags'})]},
       extra: {say: 'Your ticket includes one bag. The second bag costs thirty dollars. Is that okay?', hint: 'Say yes or ask a question: "Is there another option?"', intents: [
-        I('ok', 'Accept the fee', ['yes', 'okay', 'fine', 'pay', 'sure'], 'seat'), I('no', 'Decline', ['no', 'too expensive', 'only one', 'leave'], 'seat', {reply: 'No problem, just one bag then.'})]},
+        I('ok', 'Accept the fee', ['yes', 'okay', 'fine', 'pay', 'sure'], 'seat'), I('no', 'Decline', ['no', 'too expensive', 'only one', 'leave', 'another option', 'other option'], 'seat', {reply: 'No problem, just one bag then.'})]},
       seat: {say: 'Would you prefer a window or an aisle seat?', hint: 'Try: "A window seat, please."', intents: [
         I('window', 'Window', ['window'], 'delay', {goal: 'seat'}), I('aisle', 'Aisle', ['aisle', 'corridor'], 'delay', {goal: 'seat'}), I('any', 'Either', ['any', 'either', 'doesn\'t matter', 'no preference'], 'delay', {goal: 'seat'})]},
       delay: {say: 'I need to tell you something: the flight is delayed by forty-five minutes.', mood: 'apologetic', hint: 'Ask about it: "What time does it leave now?"', intents: [
@@ -138,7 +138,7 @@ export const BUILTIN_SITUATIONS = [
       weak: {say: 'Good. What would you say is one of your weaknesses?', mood: 'curious', hint: 'Be honest and show progress: "I used to..., so now I..."', intents: [
         I('w', 'Name a weakness and a fix', ['weakness', 'improve', 'working on', 'used to', 'learning', 'sometimes', 'perfectionist', 'public speaking', 'delegate'], 'why', {goal: 'weak'}),
         I('none', 'Say you have none', ['no weakness', 'don\'t have', 'none'], 'weak2')]},
-      weak2: {say: 'Everyone has something to work on. Can you think of one area you want to improve?', hint: 'Try: "I am working on my time management."', intents: [I('w', 'Name one', ['improve', 'working on', 'time', 'management', 'speaking', 'skill', 'better'], 'why', {goal: 'weak'})]},
+      weak2: {say: 'Everyone has something to work on. Can you think of one area you want to improve?', hint: 'Try: "I am working on my time management."', intents: [I('w', 'Name one', ['improve', 'working on', 'time', 'management', 'speaking', 'skill', 'get better', 'be better'], 'why', {goal: 'weak'})]},
       why: {say: 'Why do you want to work with us?', hint: 'Connect your goals: "I admire your... and I want to..."', intents: [I('why', 'Explain your motivation', ['because', 'admire', 'culture', 'grow', 'products', 'mission', 'learn', 'reputation', 'interested'], 'ask', {goal: 'why'})]},
       ask: {say: 'Great. Do you have any questions for me?', hint: 'Ask: "What does a typical day look like in this role?"', intents: [
         I('q', 'Ask a question', ['what', 'how', 'team', 'typical day', 'next step', 'growth', 'training', 'challenges'], 'bye', {goal: 'ask', reply: 'Good question. The team is small and you would work closely with design.'}),
@@ -153,11 +153,11 @@ export const BUILTIN_SITUATIONS = [
     start: 'hello', nodes: {
       hello: {say: 'Olive Tree Bistro, Tom speaking. How can I help?', hint: 'Try: "Hi, I would like to book a table, please."', intents: [I('b', 'Book a table', ['book', 'reservation', 'reserve', 'table'], 'people', {goal: 'book'})]},
       people: {say: 'Sure. For how many people?', hint: 'Try: "For four people."', intents: [I('p', 'Number of people', ['people', 'two', 'three', 'four', 'five', 'six', 'us', 'person', '2', '3', '4', '5', '6'], 'time', {goal: 'people'})]},
-      time: {say: 'And what time would you like?', hint: 'Try: "At eight o\'clock tonight."', intents: [I('t', 'Say a time', ['eight', 'seven', 'nine', 'o\'clock', 'pm', 'tonight', 'tomorrow', 'evening', 'at'], 'full', {goal: 'time'})]},
+      time: {say: 'And what time would you like?', hint: 'Try: "At eight o\'clock tonight."', intents: [I('t', 'Say a time', ['eight', 'seven', 'nine', 'o\'clock', 'pm', 'tonight', 'evening', 'half past', 'at 6', 'at 7', 'at 8', 'at 9', 'at 10'], 'full', {goal: 'time'})]},
       full: {say: "I'm afraid we are fully booked then. Is half past nine okay?", mood: 'apologetic', hint: 'Accept or ask: "Do you have anything earlier?"', intents: [
         I('ok', 'Accept', ['okay', 'yes', 'fine', 'half past nine', 'sure', 'that works'], 'name', {goal: 'time'}),
         I('earlier', 'Ask earlier', ['earlier', 'before', 'six', 'other time'], 'name', {goal: 'time', reply: 'We have a table at six thirty, then.'})]},
-      name: {say: 'Perfect. Can I have a name for the reservation?', hint: 'Try: "It is under the name Ahmed."', intents: [I('n', 'Give your name', ['name', 'under', 'it\'s', 'my name is', 'i am', 'for'], 'bye', {goal: 'name'})]},
+      name: {say: 'Perfect. Can I have a name for the reservation?', hint: 'Try: "It is under the name Ahmed."', intents: [I('n', 'Give your name', ['name', 'under the name', 'it\'s', 'my name is', 'i am'], 'bye', {goal: 'name'})]},
       bye: {say: 'Great, you are all booked. See you then!', end: 'success', mood: 'happy'},
     }},
 
@@ -185,7 +185,7 @@ export const BUILTIN_SITUATIONS = [
       type: {say: 'Of course. Would you like a current account for everyday spending, or a savings account?', hint: 'Choose and explain: "A current account, because..."', intents: [
         I('cur', 'Current account', ['current', 'everyday', 'spending', 'checking', 'salary'], 'docs', {goal: 'type'}),
         I('sav', 'Savings account', ['savings', 'save', 'interest'], 'docs', {goal: 'type'}),
-        I('diff', 'Ask the difference', ['difference', 'which', 'better', 'explain'], 'type', {reply: 'A current account comes with a card; a savings account pays more interest.'})]},
+        I('diff', 'Ask the difference', ['difference', 'which', 'is better', 'explain'], 'type', {reply: 'A current account comes with a card; a savings account pays more interest.'})]},
       docs: {say: 'I will need your ID and a proof of address. Do you have them with you?', hint: 'Try: "I have my passport, but not a proof of address."', intents: [
         I('yes', 'Yes', ['yes', 'here', 'passport', 'id', 'both'], 'fees', {goal: 'docs'}),
         I('no', 'Missing one', ['no', 'not', 'don\'t have', 'forgot', 'missing'], 'fees', {goal: 'docs', reply: 'That is fine; you can upload it online within a week.'})]},

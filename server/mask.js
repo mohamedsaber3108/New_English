@@ -10,7 +10,7 @@
 // throws, or the result still looks like it holds an email or a long number by a check broader than the masker. Callers
 // must then drop the text (no mask, no send). maskMessages() throws MaskError for the same cases.
 //
-// Not wired into server/ai.js yet: that waits for the provider adapter (row 42). See docs/PII_MASKER.md.
+// server/ai.js chat() runs maskMessages() on every AI call (step 0.6). See docs/PII_MASKER.md.
 
 export const MAX_LENGTH = 20000; // longer input is dropped, not masked
 export const TOKENS = {email: '[EMAIL]', phone: '[PHONE]', nationalId: '[NATIONAL_ID]', card: '[CARD]', number: '[NUMBER]'};

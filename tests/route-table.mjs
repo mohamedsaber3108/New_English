@@ -44,6 +44,8 @@ export const ROUTE_TABLE = {
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
   'GET /admin/control/insights': 'dashboard.read',
+  'GET /admin/control/golive': 'dashboard.read',
+  'POST /admin/control/golive/:id/test': 'engines.write',
   'GET /admin/control/experiments': 'dashboard.read',
   'POST /admin/control/experiments': 'engines.write',
   'POST /admin/control/experiments/:id/start': 'engines.write',

@@ -6,6 +6,19 @@ every reply from Kiro names the rows it changed.
 Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built, off until the owner turns it on ·
 ⛔ waiting on the owner (money, a key or a yes) · 🔨 not built yet (who builds it)
 
+## 0. Upgrade package of 2026-12-24 (done by Claude in place of Kiro)
+
+Live features and switches: Control Center, Go-live. Owner's commands: `docs/OWNER_LAST_STEPS.md`.
+
+| Step | What | State |
+|---|---|---|
+| 0.1 | Go-live panel | ✅ merged |
+| 0.2 | `scripts/enable.sh` and `scripts/disable.sh` | ✅ merged |
+| 0.3 | Ten visible faults fixed; every learner page fits 360 px | ✅ merged |
+| 0.4 | Scene partner: off-topic replies accepted 1.4% (was 18%), random games won 0 of 2,400 | ✅ merged |
+| 0.5 | No invented skill numbers | ✅ merged |
+| 0.6 | Masking on every AI call, consent for AI and microphone, age question (off), data map, incident plan | ✅ merged. ⛔ lawyer: `docs/DATA_MAP.md` |
+
 ## 1. Deploy
 
 | # | Item | State |

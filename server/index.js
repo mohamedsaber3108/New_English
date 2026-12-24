@@ -21,6 +21,7 @@ import {placementStep,cleanAnswers,placementV2Enabled,TIME_CHOICES,RETAKE_DAYS,R
 import {getAssessment,gradeAssessment,assessText,nextActivity,simulationTurn,reportSession,packs} from './engine.js';
 import {log,requestMiddleware,errorHandler,installProcessHandlers,metricsHandler} from './observability.js';
 import {checkConfig} from './config.js';
+import {aiBlocked,BLOCKED} from './consents.js';
 import {chat,aiConfigured,setUsageSink,setLiveOffCheck} from './ai.js';
 import {dailyCap,capNotice,createAiSwitch} from './aiusage.js';
 import {createAdapter,openaiProvider,selectChat} from './aiadapter.js';
@@ -230,6 +231,7 @@ app.post('/api/simulation',paid('essential',req=>isFree('scenarios',scenarioOf(r
   const turns=turnsOf(req,20),text=String(req.body?.text||'').slice(0,1000);
   if(!aiConfigured())return res.json({...guided(s,turns,text),mode:'guided'});
   if(await aiSwitch.isOff())return res.json({...guided(s,turns,text),mode:'guided',notice:AI_PAUSED.en,noticeAr:AI_PAUSED.ar});
+  const stop=await aiBlocked(await customer.db(),await learnerOf(req),req.body);if(stop)return res.json({...guided(s,turns,text),mode:'guided',needConsent:stop==='consent'});
   const q=await aiQuota(req);
   if(!q.allowed){const c=capNotice(q.left);return res.json({...guided(s,turns,text),mode:'guided',notice:c.notice,noticeAr:c.noticeAr,resetsAt:c.resetsAt})}
   try{
@@ -246,6 +248,7 @@ app.post('/api/coach',paid('plus'),async(req,res)=>{
   // Every coach error carries errorAr next to the English error, so the coach screen can show both.
   if(!aiConfigured())return res.status(503).json({error:'Live AI is not configured on this deployment.',errorAr:'الذكاء الاصطناعي المباشر غير مهيأ على هذا الخادم. التدريب الموجّه ما زال متاحًا.'});
   if(await aiSwitch.isOff())return res.status(503).json({error:AI_PAUSED.en,errorAr:AI_PAUSED.ar,paused:true});
+  const stop=await aiBlocked(await customer.db(),await learnerOf(req),req.body);if(stop)return res.status(403).json({error:BLOCKED[stop].error,errorAr:BLOCKED[stop].errorAr,needConsent:stop==='consent'});
   const messages=Array.isArray(req.body?.messages)?req.body.messages.slice(-16).map(m=>({role:m?.role==='assistant'?'assistant':'user',content:String(m?.content||'').slice(0,1500)})).filter(m=>m.content.trim()):[];
   if(!messages.length)return res.status(400).json({error:'Write something to the coach.',errorAr:'اكتب شيئًا للمدرب أولًا.'});
   const q=await aiQuota(req);if(!q.allowed){const c=capNotice(q.left);res.setHeader('Retry-After',String(Math.ceil(q.left/1000)));return res.status(429).json({error:c.error,errorAr:c.errorAr,resetsAt:c.resetsAt,resetsInMinutes:c.resetsInMinutes})}

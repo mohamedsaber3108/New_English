@@ -60,6 +60,7 @@
 .cc-rule-edit h4{margin:6px 0 0;color:#e2b953;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
 .cc-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .cc-cond{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cc-scroll{overflow-x:auto}
 .cc-table{width:100%;border-collapse:collapse;font-size:14px}
 .cc-table th,.cc-table td{text-align:left;padding:9px 10px;border-bottom:1px solid #2e5b4c}
 .cc-table th{color:#93b5a7;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
