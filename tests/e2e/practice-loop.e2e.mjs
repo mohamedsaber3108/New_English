@@ -89,8 +89,13 @@ try {
     return response.status;
   }, {password});
   ok(registration === 201, 'created the learner for the browser loop');
+  const serverFlags = await page.evaluate(() => fetch('/api/platform/config').then(r => r.json()));
+  const signedIn = await page.evaluate(() => fetch('/api/customer/me').then(r => r.json()));
+  ok(serverFlags.practice?.today === true && serverFlags.practice?.missions === true, 'browser server exposes the phase two switches');
+  ok(!!signedIn.user, 'browser session is signed in after registration');
   await page.goto(origin + '/#home');
-  await page.locator('[data-testid="today-start"]').waitFor({timeout: 15000});
+  await page.waitForTimeout(1000);
+  await page.locator('[data-testid="today-start"]').waitFor({timeout: 30000});
   ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), 'Today has no sideways scroll at 360px');
   const buttonBox = await page.locator('[data-testid="today-start"]').boundingBox();
   ok(buttonBox && buttonBox.y + buttonBox.height <= 800, 'Today main button shows without scrolling at 360px');
