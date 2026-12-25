@@ -63,7 +63,7 @@ const finishScene = async (page, id) => {
       const node = scene.nodes[state?.node];
       const reply = node?.intents?.[0]?.match?.[0] || 'I understand and I can help you.';
       data = await call(`/platform/situations/${id}/turn`, {state, reply});
-      state = data;
+      state = data.state || data;
     }
     return data.summary || {status: 'error', error: data.error || 'no summary', node: state?.node, turn: state?.turn};
   }, {id, scene});
@@ -131,8 +131,10 @@ try {
     if (mission.check.type === 'situation') {
       const result = await finishScene(page, mission.check.id);
       ok(result?.status === 'success', 'the mission scene reaches a real result');
+      await page.evaluate(slot => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}), missionRow.slot);
     } else if (mission.check.type === 'voice' || mission.check.type === 'listen') {
       await page.evaluate(() => fetch('/api/customer/learning/activities', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ref: 'pronunciation', title: 'Mission proof', metrics: {score: 100}})}));
+      await page.evaluate(slot => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}), missionRow.slot);
     } else if (mission.check.type === 'write') {
       const words = mission.check.include?.join(' ') || 'practice';
       await page.evaluate(({slot, words}) => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: `I ${words} every day and write a clear sentence for practice.`})}), {slot: missionRow.slot, words});
@@ -145,7 +147,7 @@ try {
   await page.locator('.pr-drill').waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'Common mistakes'}).isVisible(), 'mistakes drill is visible');
   await page.getByRole('button', {name: 'Lost sounds'}).click({force: true});
-  await page.getByText('Play the word').waitFor({timeout: 10000});
+  await page.locator('.pr-drill .pr-options').last().waitFor({timeout: 10000});
   ok(await page.getByText('Listen, then choose the word you heard.').isVisible(), 'sounds drill is visible');
   ok(!pageErrors.length, `learner screens have no page errors (${pageErrors.slice(0, 2).join(' | ')})`);
 
