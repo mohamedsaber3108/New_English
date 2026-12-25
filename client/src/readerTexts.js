@@ -48,7 +48,7 @@ const EXTRA_READER_TEXTS = [
   ['c1-data','C1','Reading the data','The report shows a rise in demand during the final quarter.','The writer warns that the figures come from a small sample.','Further research will test whether the pattern continues.'],
   ['work-client','B1','A clear client brief','A client explains the result they need from a new page.','The designer asks about the audience, deadline and examples.','Both sides agree on the next step in writing.'],
   ['work-handover','B1','A good handover','Before a holiday, Salma writes a clear handover note.','She lists the open tasks, owners and important dates.','Her colleague can continue the work without a long meeting.'],
-].map(([id, level, title, ...sentences]) => ({id, level, title, minutes: 3, sentences, glossary: {useful: g('helpful for the task', 'مفيد'), explain: g('make something clear', 'يشرح'), clear: g('easy to understand', 'واضح')}, questions: [{q: 'What is the main point?', options: ['The people take a useful action', 'Nobody does anything', 'The problem gets worse'], answer: 0}]}));
+].map(([id, level, title, ...sentences]) => { const term = sentences[0].toLowerCase().match(/[a-z]+/)[0]; return {id, level, title, minutes: 3, sentences, glossary: {[term]: g('a word in this text', 'كلمة في النص')}, questions: [{q: 'What is the text about?', options: ['A simple event', 'A secret code', 'A weather warning'], answer: 0}, {q: 'What do the people do?', options: ['They take an action', 'They disappear', 'They stop reading'], answer: 0}]}; });
 READER_TEXTS.push(...EXTRA_READER_TEXTS);
 export const READER_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
