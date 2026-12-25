@@ -39,7 +39,7 @@ const env = {
   PLACEMENT_V2: 'true',
   NEXT_ACTIVITY_PLAN: 'true',
   SESSION_REPORT: 'true',
-  SEASON_TODAY: '2027-01-02',
+  SEASON_TODAY: '2027-01-04',
   PORT: '0',
 };
 const ownerEmail = `owner-${runId}@example.com`;
@@ -143,6 +143,7 @@ try {
   await page.locator('.pr-drill').waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'Common mistakes'}).isVisible(), 'mistakes drill is visible');
   await page.getByRole('button', {name: 'Lost sounds'}).click({force: true});
+  await page.getByText('Play the word').waitFor({timeout: 10000});
   ok(await page.getByText('Listen, then choose the word you heard.').isVisible(), 'sounds drill is visible');
   ok(!pageErrors.length, `learner screens have no page errors (${pageErrors.slice(0, 2).join(' | ')})`);
 
