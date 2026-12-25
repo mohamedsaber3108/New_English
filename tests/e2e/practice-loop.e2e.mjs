@@ -30,7 +30,6 @@ const env = {
   AUTH_IP_LIMIT: '1000',
   AUTH_EMAIL_LIMIT: '1000',
   AUDIT_HMAC_KEY: 'e2e-audit-' + runId + '-key',
-  ADMIN_MFA_KEY: 'e2e-mfa-' + runId + '-key',
   SCENE_PLUS: 'on',
   SEASONS: 'on',
   MISSIONS: 'on',
