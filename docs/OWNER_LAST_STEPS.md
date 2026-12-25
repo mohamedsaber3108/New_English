@@ -97,10 +97,47 @@ Every command first copies `/etc/usam-language.env` to a dated backup, then rest
 ## Live AI coach (`ai`)
 
 - **For learners:** The coach answers live; without it, guided practice stays open.
-- **You give:** AI provider key
+- **You give:** AI provider key; Model name from the provider's price page (optional); Most to spend on AI in one month, in US dollars (optional); Provider price for input: millionths of a dollar per 1,000 tokens (USD 0.10 per 1M = 100) (optional); Provider price for output, the same way (USD 0.50 per 1M = 500) (optional)
 - **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh ai`
 - **Check:** the command ends with `OK: ai is on`
 - **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh ai`
+
+## Plan catalog (`catalog`)
+
+- **For learners:** What Free, Pro and Max include comes from the Plans screen, and Pro opens the coach with its own allowance.
+- **You give:** your yes
+- **Note:** Look at the preview in Prices & plans first.
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh catalog`
+- **Check:** the command ends with `OK: catalog is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh catalog`
+
+## Dollar prices and other currencies (`currencies`)
+
+- **For learners:** A learner outside Egypt sees the price in dollars and in the local currency.
+- **You give:** Where the daily exchange rates come from
+- **Note:** Then open Prices & plans and press "Use the 2026 prices".
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh currencies`
+- **Check:** the command ends with `OK: currencies is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh currencies`
+
+## Coach messages per month (`allowance`)
+
+- **For learners:** Learners see how many coach messages are left; a failed answer does not use one.
+- **You give:** your yes
+- **First:** turn on `catalog`
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh allowance`
+- **Check:** the command ends with `OK: allowance is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh allowance`
+
+## Extra coach messages (`topup`)
+
+- **For learners:** A learner who used this month's messages can buy 3,000 more.
+- **You give:** your yes
+- **First:** turn on `allowance`
+- **Note:** The top-up needs a price in Prices & plans.
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh topup`
+- **Check:** the command ends with `OK: topup is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh topup`
 
 ## Grammar check (`languagetool`)
 

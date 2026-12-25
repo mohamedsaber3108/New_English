@@ -15,11 +15,11 @@ export const SHARED_ROUTES = [
 // perm: the permission (or any of a list) that opens the section; routes: what its screen calls.
 export const ADMIN_MODULES = [
   {id: 'overview', perm: 'dashboard.read', routes: ['GET /admin/overview', 'GET /admin/engines', 'GET /admin/backup-status', 'GET /admin/kpis']},
-  {id: 'users', perm: 'users.read', routes: ['GET /admin/users', 'GET /admin/users/:id', 'GET /admin/users/:id/timeline', 'GET /admin/users/:id/as-learner', 'POST /admin/users/bulk/status', 'POST /admin/users/bulk/message', 'PATCH /admin/users/:id/status', 'POST /admin/users/:id/revoke-sessions', 'POST /admin/users/:id/placement-level', 'POST /admin/users/:id/points', 'POST /admin/certificates/:number/revoke', 'POST /admin/certificates/:number/reissue', 'POST /admin/users/:id/verify-email', 'POST /admin/users/:id/entitlements', 'DELETE /admin/users/:id/entitlements/English']},
+  {id: 'users', perm: 'users.read', routes: ['GET /admin/users', 'GET /admin/users/:id', 'GET /admin/users/:id/timeline', 'GET /admin/users/:id/as-learner', 'POST /admin/users/bulk/status', 'POST /admin/users/bulk/message', 'PATCH /admin/users/:id/status', 'POST /admin/users/:id/revoke-sessions', 'POST /admin/users/:id/placement-level', 'POST /admin/users/:id/points', 'POST /admin/certificates/:number/revoke', 'POST /admin/certificates/:number/reissue', 'POST /admin/users/:id/verify-email', 'POST /admin/users/:id/entitlements', 'POST /admin/users/:id/coach-messages', 'DELETE /admin/users/:id/entitlements/English']},
   {id: 'learning', perm: 'users.read', routes: ['GET /admin/learning-quality']},
   {id: 'winback', perm: 'users.read', routes: ['GET /admin/winback', 'PUT /admin/winback/draft', 'POST /admin/winback/draft/approve']},
   {id: 'orders', perm: 'orders.read', routes: ['GET /admin/orders', 'POST /admin/orders/:reference/activate', 'POST /admin/orders/:reference/refund']},
-  {id: 'prices', perm: 'orders.read', routes: ['GET /admin/prices', 'POST /admin/prices']},
+  {id: 'prices', perm: 'orders.read', routes: ['GET /admin/prices', 'POST /admin/prices', 'POST /admin/prices/2026', 'POST /admin/plans', 'POST /admin/plans/:version/restore', 'POST /admin/currencies/:code', 'POST /admin/taxes/:country']},
   {id: 'support', perm: 'support.read', routes: ['GET /admin/support', 'PATCH /admin/support/:reference']},
   {id: 'leads', perm: 'leads.read', routes: ['GET /admin/leads', 'PATCH /admin/leads/:reference']},
   {id: 'audit', perm: 'audit.read', routes: ['GET /admin/audit', 'GET /admin/audit/verify']},

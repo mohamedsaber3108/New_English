@@ -399,8 +399,10 @@ function GoLive({can, onAuthLost}) {
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
   const test = x => act.run(async () => { const r = await adminApi(`control/golive/${x.id}/test`, {method: 'POST', body: {}, reasonHint: t('control.golive.1')}); if (!r.ok) throw new Error(`${x.name}: ${r.detail}`); return r; }, r => `${x.name}: ${r.detail}`);
+  const ai = d.ai, spent = (ai?.spentUsd || 0).toFixed(2);
   return <>
     <Msg act={act}/>
+    {ai && <div className="x-card"><h3>{t('control.golive.11')}</h3><p>{ai.limitUsd ? t('control.golive.12', {v0: ai.model, v1: spent, v2: String(ai.limitUsd)}) : t('control.golive.13', {v0: ai.model, v1: spent})}</p>{ai.reached && <p role="status"><b>{ai.reason === 'limit' ? t('control.golive.14') : t('control.golive.15')}</b></p>}</div>}
     <div className="x-card"><h3>{t('control.golive.2')}</h3><p className="cc-muted">{t('control.golive.3')}</p>
       <div className="cc-scroll"><table className="cc-table"><thead><tr><th>{t('control.golive.4')}</th><th>{t('control.golive.5')}</th><th>{t('control.golive.6')}</th><th>{t('control.golive.7')}</th><th>{t('control.golive.8')}</th></tr></thead>
         <tbody>{d.items.map(x => <tr key={x.id}><td><b>{x.name}</b><br/><small>{x.what}</small></td><td>{x.keys === null ? t('control.golive.9') : yesNo(x.keys)}</td><td>{yesNo(x.on)}</td>

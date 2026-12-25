@@ -5,9 +5,11 @@
 // only after the visitor chose "السماح بالقياس"); without it the answer is 403 and nothing is stored. Each row is marked
 // live, test or demo; metrics count live only.
 
+import {planIds, PLAN_ID} from './catalog.js';
 import {environmentName, isProduction} from '../client/src/environment.js';
 
 const INT = v => Number.isInteger(v) && v >= 0 && v <= 100000 ? v : undefined;
+const PLAN = v => typeof v === 'string' && PLAN_ID.test(v) && planIds().includes(v) ? v : undefined; // the plan catalog
 const ONE_OF = list => v => list.includes(v) ? v : undefined;
 
 // The call-to-action buttons that may be counted. No screen sends cta yet; a new button is added here first.
@@ -22,10 +24,10 @@ export const PAGES = ['landing', 'languages', 'method', 'pricing', 'groups', 'co
 
 export const EVENT_CATALOG = {
   page_view: {description: 'A page or screen was opened.', meta: {}},
-  cta: {description: 'A call-to-action button was pressed.', meta: {id: ONE_OF(CTA_IDS)}},
+  cta: {description: 'A call-to-action button was pressed.', meta: {id: v => CTA_IDS.includes(v) || (typeof v === 'string' && v.startsWith('plan-') && PLAN(v.slice(5))) ? v : undefined}},
   lesson_start: {description: 'A learning activity was started.', meta: {activity: ONE_OF(ACTIVITY_IDS)}},
   lesson_complete: {description: 'A learning activity was finished.', meta: {activity: ONE_OF(ACTIVITY_IDS), xp: INT}},
-  checkout_start: {description: 'Checkout was opened for a plan.', meta: {plan: ONE_OF(['essential', 'plus']), term: ONE_OF(['monthly', 'yearly'])}},
+  checkout_start: {description: 'Checkout was opened for a plan.', meta: {plan: PLAN, term: ONE_OF(['monthly', 'yearly'])}},
   support_open: {description: 'The help centre or a support form was opened.', meta: {category: ONE_OF(['account', 'payment', 'learning', 'technical', 'other'])}},
   consent: {description: "The visitor's privacy choice (stored without a user id).", meta: {choice: ONE_OF(['necessary', 'analytics'])}},
 };

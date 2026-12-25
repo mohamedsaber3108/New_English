@@ -5,12 +5,15 @@ import express from 'express';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from './events.js';
 import {LANDING_KEY, publicView} from './landing.js';
+import {exponent} from './fx.js';
 import {log} from './observability.js';
 import {wrapAsync} from './asyncRoutes.js';
 
 const token = () => randomBytes(32).toString('hex');
 const html = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const nowIso = () => new Date().toISOString();
+// Net, tax and total in minor units. An order from before step 1.4 has no tax on it: the receipt then shows the total only.
+const receiptMoney = o => { const total = o.amountMinor ?? o.amount * 100, e = exponent(o.currency || 'EGP'); return {amountMinor: total, minorUnits: e, ...(o.taxMinor != null ? {taxMinor: o.taxMinor, taxPercent: o.taxPercent, netMinor: total - o.taxMinor} : {}), ...(o.productKind && o.productKind !== 'plan' ? {productKind: o.productKind} : {})}; };
 
 async function sendEmail({to, subject, body}) {
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return {sent: false};
@@ -139,7 +142,7 @@ export function operationsRouter(customer) {
     const o = await repo.orders.byRef(await customer.db(), String(req.params.reference));
     if (!o || o.userId !== req.customer.id) return res.status(404).json({error: 'الطلب غير موجود.'}); // no cross-account access (IDOR)
     if (o.status !== 'paid' && o.status !== 'refunded') return res.status(409).json({error: 'الإيصال يظهر بعد تأكيد الدفع.'});
-    res.json({receipt: {reference: o.reference, status: o.status, language: o.language, plan: o.plan, term: o.term, amount: o.amount, currency: 'EGP', paidAt: o.paidAt, expiresAt: o.expiresAt, customer: {name: req.customer.name, email: req.customer.email}}});
+    res.json({receipt: {reference: o.reference, status: o.status, language: o.language, plan: o.plan, term: o.term, amount: o.amount, currency: o.currency || 'EGP', ...receiptMoney(o), paidAt: o.paidAt, expiresAt: o.expiresAt, customer: {name: req.customer.name, email: req.customer.email}}});
   });
 
   // ADM-23: the published landing text (server/landing.js). Public, no personal data. {content: null} means "use the built-in text".

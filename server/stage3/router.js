@@ -9,6 +9,7 @@
 //   GET  /platform/leaderboard             weekly league (first names and initials only)
 //   GET  /platform/me                      the learner's level, daily ring, achievements (signed in)
 //   GET  /platform/messages                in-app messages; POST /platform/messages/:id/read
+import {can} from '../catalog.js';
 import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {scorePronunciation} from './pronounce.js';
@@ -54,7 +55,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
       const situations = ctl.engines.situations.enabled ? await stage3.allSituations(await getDb(), ctl) : [];
       const user = await optionalUser(req);
       // free plan: the daily scene is one the learner can open
-      const pool = customer.freeTierOn?.() && customer.enforcementEnabled?.() && !customer.active(user) ? situations.filter(x => isFree('situations', x.id)) : situations;
+      const pool = customer.freeTierOn?.() && customer.enforcementEnabled?.() && !can(user, 'situations.library') ? situations.filter(x => isFree('situations', x.id)) : situations;
       const challenge = challengeFor(day, ctl.engines.challenges, pool.length ? pool : situations);
       let done = false;
       if (user) done = (await (await getDb()).query('SELECT 1 FROM learning_activities WHERE user_id = $1 AND ref = $2 LIMIT 1', [user.id, `challenge-${day}`])).rows.length > 0;
@@ -101,7 +102,7 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     const s = await stage3.situationById(await getDb(), ctl, String(req.params.id || '').slice(0, 40));
     if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
     // FREE_TIER=on: without a subscription only the free-plan situations open (client/src/freePlan.js).
-    if (customer.freeTierOn?.() && customer.enforcementEnabled?.() && !isFree('situations', s.id) && !customer.active(await optionalUser(req))) { res.status(402).json({error: 'This situation is part of the full course.', errorEn: 'This situation is part of the full course.', locked: true}); return null; }
+    if (customer.freeTierOn?.() && customer.enforcementEnabled?.() && !isFree('situations', s.id) && !can(await optionalUser(req), 'situations.library')) { res.status(402).json({error: 'This situation is part of the full course.', errorEn: 'This situation is part of the full course.', locked: true}); return null; }
     return {s, cfg: ctl.engines.situations};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {

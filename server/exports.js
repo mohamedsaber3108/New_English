@@ -16,9 +16,9 @@ export const DATASETS = {
       LEFT JOIN entitlements e ON e.user_id = u.id AND e.language = 'English' ORDER BY u.created_at DESC, u.id DESC LIMIT $1`},
   orders: {perm: 'orders.read', label: 'الطلبات', columns: [
     ['reference', r => r.reference], ['created_at', r => iso(r.created_at)], ['user_id', r => r.user_id || ''], ['language', r => r.language], ['plan', r => r.plan],
-    ['term', r => r.term], ['amount', r => r.amount], ['currency', r => r.currency || 'EGP'], ['status', r => r.status], ['paid_at', r => iso(r.paid_at)],
+    ['term', r => r.term], ['amount', r => r.amount], ['currency', r => r.currency || 'EGP'], ['amount_minor', r => r.amount_minor], ['status', r => r.status], ['paid_at', r => iso(r.paid_at)],
     ['expires_at', r => r.expires_at ? iso(Number(r.expires_at)) : ''], ['refunded_at', r => iso(r.refunded_at)]],
-    sql: `SELECT reference, created_at, user_id, language, plan, term, amount, currency, status, paid_at, expires_at, refunded_at FROM orders ORDER BY created_at DESC, reference DESC LIMIT $1`},
+    sql: `SELECT reference, created_at, user_id, language, plan, term, amount, currency, amount_minor, status, paid_at, expires_at, refunded_at FROM orders ORDER BY created_at DESC, reference DESC LIMIT $1`},
 };
 export const isDataset = id => typeof id === 'string' && Object.hasOwn(DATASETS, id);
 

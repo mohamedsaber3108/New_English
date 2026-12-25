@@ -77,6 +77,13 @@ export function createRateLimiter({redisUrl = process.env.REDIS_URL, prefix = (p
     }
   }
 
+  // Gives one hit back (a call that failed must not count). The window itself stays.
+  async function refund(key) {
+    const c = redisUrl ? await connect() : null;
+    if (c) { try { if (Number(await c.get(prefix + key)) > 0) await c.decr(prefix + key); return; } catch { degraded = true; } }
+    const v = mem.get(key); if (v?.n > 0) v.n--;
+  }
+
   // Read the current count for a key without incrementing it. `allowed` = another hit would still fit.
   async function peek(key, limit, windowMs) {
     const c = redisUrl ? await connect() : null;
@@ -111,5 +118,5 @@ export function createRateLimiter({redisUrl = process.env.REDIS_URL, prefix = (p
     try { client.removeAllListeners(); client.on('error', () => {}); } catch {}
     try { await Promise.race([client.disconnect(), new Promise(r => setTimeout(r, 500))]); } catch {}
   }
-  return {consume, peek, middleware, status, close};
+  return {consume, refund, peek, middleware, status, close};
 }

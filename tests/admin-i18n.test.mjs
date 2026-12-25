@@ -8,7 +8,7 @@ import {adminEn} from '../client/src/i18n/areas/admin.en.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const FILES = ['Admin.jsx', 'AdminControl.jsx', 'AdminAsLearner.jsx', 'AdminExport.jsx', 'AdminInbox.jsx', 'AdminLanding.jsx', 'AdminPalette.jsx', 'AdminStates.jsx', 'AdminWinback.jsx', 'SceneEditor.jsx'];
+const FILES = ['Admin.jsx', 'AdminControl.jsx', 'AdminAsLearner.jsx', 'AdminExport.jsx', 'AdminInbox.jsx', 'AdminLanding.jsx', 'AdminPlans.jsx', 'AdminPalette.jsx', 'AdminStates.jsx', 'AdminWinback.jsx', 'SceneEditor.jsx'];
 const read = f => readFile(new URL('../client/src/' + f, import.meta.url), 'utf8');
 const sources = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await read(f)])));
 const all = Object.values(sources).join('\n');

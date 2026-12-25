@@ -22,6 +22,7 @@ import {TESTABLE} from './experiments.js';
 import {ACHIEVEMENT_CATALOG} from './gamify.js';
 import {cleanAudience, describeAudience} from './audience.js';
 import {createHash} from 'node:crypto';
+import {createSpendStop} from '../aispend.js';
 import {golive, goliveView, selfTest} from '../golive.js';
 
 export const CONTROL_ROUTES = {
@@ -296,7 +297,9 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
     try { res.json(await stage3.experiments.results(await db(), String(req.params.id).slice(0, 64))); } catch (e) { fail(res, e); }
   });
   // K6: the Go-live panel. Yes/no answers only; the switches themselves are changed on the server (scripts/enable.sh).
-  router.get('/admin/control/golive', requireAdmin('dashboard.read'), (_req, res) => { res.set('Cache-Control', 'no-store').json({items: goliveView()}); });
+  router.get('/admin/control/golive', requireAdmin('dashboard.read'), async (_req, res) => {
+    try { res.set('Cache-Control', 'no-store').json({items: goliveView(), ai: {...await createSpendStop({db}).state(), model: process.env.OPENAI_MODEL || 'gpt-4o-mini'}}); } catch (e) { fail(res, e); }
+  });
   router.post('/admin/control/golive/:id/test', requireAdmin('engines.write'), stepUp, async (req, res) => {
     try {
       const reason = reasonOf(req), d = await db(), item = golive(req.params.id);

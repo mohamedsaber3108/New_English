@@ -20,11 +20,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rnd = () => randomBytes(32).toString('hex');
 
 console.log('-- rules');
-ok(RULE_IDS.join() === 'backup,config,ai_off,approvals,orders_waiting,tickets_waiting', `the rules: ${RULE_IDS.join(', ')}`);
+ok(RULE_IDS.join() === 'backup,config,ai_off,approvals,orders_waiting,tickets_waiting,fx_jump,egp_review', `the rules: ${RULE_IDS.join(', ')}`);
 ok(ALERT_RULES.every(r => r.title && r.what && r.when && r.impact && ['high', 'medium', 'low'].includes(r.severity) && ADMIN_MODULES.some(m => m.id === r.link)), 'every rule has what, when, impact, a severity and a link to a console section');
 ok(ALERT_RULES.every(r => [].concat(r.perm).every(p => [].concat(ADMIN_MODULES.find(m => m.id === r.link).perm).includes(p))), 'a rule is shown to the roles that may open its linked section');
 ok(ALERT_RULES.every(r => !/[@{}$]|\d{5,}/.test(r.title)), 'titles are fixed text: no placeholder, email or long number');
-const ACT = {backup: 'admins.write', config: 'admins.write', ai_off: 'ai.write', approvals: 'orders.write,admins.write', orders_waiting: 'orders.write', tickets_waiting: 'support.write'};
+const ACT = {backup: 'admins.write', config: 'admins.write', ai_off: 'ai.write', approvals: 'orders.write,admins.write', orders_waiting: 'orders.write', tickets_waiting: 'support.write', fx_jump: 'prices.write', egp_review: 'prices.write'};
 ok(ALERT_RULES.every(r => [].concat(r.actPerm).join() === ACT[r.id]), 'acting needs the write permission of each rule (admins.write, ai.write, orders.write, support.write; approvals as its screen)');
 const adminSrc = await readFile(new URL('../server/admin.js', import.meta.url), 'utf8');
 ok(/pg_advisory_xact_lock\(\$1\)', \[INBOX_LOCK\]/.test(adminSrc) && /\.tx\(async q => \{\s*await q\.query\("SET LOCAL lock_timeout = '5s'"\);\s*await q\.query\('SELECT pg_advisory_xact_lock/.test(adminSrc), 'rule evaluation runs in one transaction behind an advisory lock, with a lock timeout');

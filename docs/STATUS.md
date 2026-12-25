@@ -18,6 +18,10 @@ Live features and switches: Control Center, Go-live. Owner's commands: `docs/OWN
 | 0.4 | Scene partner: off-topic replies accepted 1.4% (was 18%), random games won 0 of 2,400 | ✅ merged |
 | 0.5 | No invented skill numbers | ✅ merged |
 | 0.6 | Masking on every AI call, consent for AI and microphone, age question (off), data map, incident plan | ✅ merged. ⛔ lawyer: `docs/DATA_MAP.md` |
+| 1.1, 1.2 | Plan catalog, one access check, full control in Prices & plans, versions and restore | 🔌 `catalog` |
+| 1.3, 1.4 | Dollar prices, 13 currencies, taxes, exact orders and receipts | 🔌 `currencies`, then "Use the 2026 prices" |
+| 1.5 | Monthly stop on the AI bill; the self-test names the model | 🔌 `ai` |
+| 1.6 | Coach messages per month, rollover, gifts, top-up | 🔌 `allowance`, `topup` |
 
 ## 1. Deploy
 

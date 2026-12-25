@@ -154,6 +154,8 @@ export const accountEn = {
   "acct.account.59": "Need help?",
   "acct.account.60": "Request a subscription or ask our team a question, and we will review your request.",
   "acct.account.61": "Contact us",
+  "acct.account.62": "Net price",
+  "acct.account.63": "Tax ({v0}%)",
   "acct.information.1": "Help",
   "acct.information.2": "Let us",
   "acct.information.3": "help you.",

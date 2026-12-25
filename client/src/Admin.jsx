@@ -17,6 +17,9 @@ import {WinbackScreen, WinbackIcon} from './AdminWinback.jsx';
 import {LandingScreen, LandingIcon} from './AdminLanding.jsx';
 import {CommandPalette} from './AdminPalette.jsx';
 import {ControlScreen, ControlIcon} from './AdminControl.jsx';
+import {PlansEditor, CurrenciesPanel} from './AdminPlans.jsx';
+import './adminControl.css';
+import {moneyText} from './money.js';
 import {AsLearnerView} from './AdminAsLearner.jsx';
 import './adminUsers.css';
 import {t} from './i18n/index.js';
@@ -55,6 +58,11 @@ const KIND = {subscription: 'Subscription', meeting: 'Meeting', language: 'Langu
 // id, label and permission come from adminTabs.js (importable by tests); only the icon is chosen here.
 const TAB_ICONS = {overview: LayoutDashboard, users: Users, learning: GraduationCap, winback: WinbackIcon, orders: ShoppingCart, prices: Banknote, support: LifeBuoy, leads: Inbox, audit: FileClock, ai: Activity, inbox: InboxIcon, admins: UserCog, settings: ClipboardList, exports: ExportIcon, landing: LandingIcon, approvals: BadgeCheck, control: ControlIcon};
 const TABS = ADMIN_TABS.map(tv => ({...tv, icon: TAB_ICONS[tv.id]}));
+// Plan names for the lists: the plan catalog's when it is on (loaded once the console opens), else the first two.
+let PLAN_NAMES = {essential: 'Essential', plus: 'Plus'};
+const planName = o => o.productKind === 'topup' ? t('admin.coachmessages.1') : PLAN_NAMES[o.plan] || o.plan;
+const loadPlanNames = () => fetch('/api/customer/catalog').then(r => r.json()).then(d => { if (d.plans) PLAN_NAMES = Object.fromEntries(d.plans.filter(p => p.id !== 'free').map(p => [p.id, p.name.en])); }).catch(() => {});
+const money = o => o.currency && o.currency !== 'EGP' ? moneyText(o.amountMinor, o.currency) : `${o.amount} EGP`;
 const PENDING_TEXT = t('admin.pending_text.1');
 const allowed = (tv, perms) => [].concat(tv.perm).some(p => perms.includes(p));
 
@@ -230,6 +238,7 @@ const KPI_AR = {
   activeLearners: {label: t('admin.kpi_ar.3'), def: t('admin.kpi_ar.4') + KPI_SURVIVING + ' ' + KPI_SMALL},
   paidOrders: {label: t('admin.kpi_ar.5'), def: t('admin.kpi_ar.6') + KPI_SURVIVING + ' This is not a financial record.'},
   revenueEGP: {label: t('admin.kpi_ar.7'), def: t('admin.kpi_ar.8') + KPI_SURVIVING + ' This is not a financial record.'},
+  revenueUSD: {label: t('admin.kpi_ar.9'), def: t('admin.kpi_ar.10') + KPI_SURVIVING + ' This is not a financial record.'},
 };
 function KpiPanel({onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState('');
@@ -313,16 +322,16 @@ function UsersScreen({perms, onAuthLost}) {
         {key: 'pick', label: 'Select', render: r => <input type="checkbox" aria-label={t('admin.usersscreen.11', {v0: r.name})} checked={picked.includes(r.id)} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onChange={() => togglePick(r.id)}/>},
         {key: 'name', label: 'Name'}, {key: 'email', label: 'Email', ltr: true},
         {key: 'status', label: 'Status', render: r => r.status === 'suspended' ? <Badge tone="bad">{t('admin.usersscreen.12')}</Badge> : <Badge tone="good">{t('admin.usersscreen.13')}</Badge>},
-        {key: 'subscription', label: 'Subscription', render: r => r.subscription?.active ? <Badge tone="good">{r.subscription.plan === 'plus' ? 'Plus' : 'Essential'}{' '}{t('admin.usersscreen.14')}{' '}{fmtDay(r.subscription.expiresAt)}</Badge> : <Badge>{t('admin.usersscreen.15')}</Badge>},
+        {key: 'subscription', label: 'Subscription', render: r => r.subscription?.active ? <Badge tone="good">{planName(r.subscription)}{' '}{t('admin.usersscreen.14')}{' '}{fmtDay(r.subscription.expiresAt)}</Badge> : <Badge>{t('admin.usersscreen.15')}</Badge>},
         {key: 'createdAt', label: t('admin.usersscreen.51'), render: r => fmtDay(r.createdAt)}]}/><Pager data={list.data} onPage={list.setPage}/></>}
     </div>
     <aside className="x-card ad-detail" aria-live="polite">
       {!sel ? <p>{t('admin.usersscreen.16')}</p> : !detail ? <p>{t('admin.usersscreen.17')}</p> : <>
         <h2>{u.name}</h2>
         <p lang="en" dir="ltr" className="ad-ltr">{u.email} · {u.phone}</p>
-        <div className="ad-kv"><span>{t('admin.usersscreen.2')}</span>{u.status === 'suspended' ? <Badge tone="bad">{t('admin.usersscreen.12')}</Badge> : <Badge tone="good">{t('admin.usersscreen.13')}</Badge>}<span>{t('admin.usersscreen.4')}</span>{u.emailVerified ? <Badge tone="good">{t('admin.usersscreen.18')}</Badge> : <Badge tone="warn">{t('admin.usersscreen.19')}</Badge>}<span>{t('admin.usersscreen.3')}</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{u.subscription.plan === 'plus' ? 'Plus' : 'Essential'} · {u.subscription.active ? 'Active' : 'Expired'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? t('admin.usersscreen.20') : 'Payment'}</>}</Badge> : <Badge>{t('admin.usersscreen.15')}</Badge>}<span>{t('admin.usersscreen.21')}</span><b>{detail.activeSessions}</b><span>{t('admin.usersscreen.22')}</span><b>{detail.learning.level || '—'}</b><span>{t('admin.usersscreen.23')}</span><b><bdi>{detail.learning.xp}{' '}{t('admin.usersscreen.24')}</bdi></b><span>{t('admin.usersscreen.25')}</span><b>{detail.learning.sessions}</b><span>{t('admin.usersscreen.26')}</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>{t('admin.usersscreen.27')}</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0}{' '}{t('admin.usersscreen.28')}</b></div>
+        <div className="ad-kv"><span>{t('admin.usersscreen.2')}</span>{u.status === 'suspended' ? <Badge tone="bad">{t('admin.usersscreen.12')}</Badge> : <Badge tone="good">{t('admin.usersscreen.13')}</Badge>}<span>{t('admin.usersscreen.4')}</span>{u.emailVerified ? <Badge tone="good">{t('admin.usersscreen.18')}</Badge> : <Badge tone="warn">{t('admin.usersscreen.19')}</Badge>}<span>{t('admin.usersscreen.3')}</span>{u.subscription ? <Badge tone={u.subscription.active ? 'good' : 'warn'}>{planName(u.subscription)} · {u.subscription.active ? 'Active' : 'Expired'} · {fmtDay(u.subscription.expiresAt)}{u.subscription.source && <> · {u.subscription.source === 'manual' ? t('admin.usersscreen.20') : 'Payment'}</>}</Badge> : <Badge>{t('admin.usersscreen.15')}</Badge>}<span>{t('admin.usersscreen.21')}</span><b>{detail.activeSessions}</b><span>{t('admin.usersscreen.22')}</span><b>{detail.learning.level || '—'}</b><span>{t('admin.usersscreen.23')}</span><b><bdi>{detail.learning.xp}{' '}{t('admin.usersscreen.24')}</bdi></b><span>{t('admin.usersscreen.25')}</span><b>{detail.learning.sessions}</b><span>{t('admin.usersscreen.26')}</span><b>{detail.learning.lastActive ? fmtDay(detail.learning.lastActive) : '—'}</b><span>{t('admin.usersscreen.27')}</span><b>{detail.learning.reviews} ({detail.learning.reviewsDue ?? 0}{' '}{t('admin.usersscreen.28')}</b></div>
         <h3>{t('admin.usersscreen.29')}</h3>{detail.recentActivity?.length ? detail.recentActivity.map((a, i) => <div className="ad-line" key={i}><span>{a.title}</span><span>{fmtDate(a.date)}</span><Badge tone={a.xp > 0 ? 'good' : 'neutral'}><bdi>+{a.xp}{' '}{t('admin.usersscreen.24')}</bdi></Badge></div>) : <p>{t('admin.usersscreen.30')}</p>}
-        {detail.orders && <><h3>{t('admin.usersscreen.31')}</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{o.plan === 'plus' ? 'Plus' : 'Essential'} · {o.term === 'yearly' ? 'Yearly' : 'Monthly'}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>{t('admin.usersscreen.32')}</p>}</>}
+        {detail.orders && <><h3>{t('admin.usersscreen.31')}</h3>{detail.orders.length ? detail.orders.map(o => <div className="ad-line" key={o.reference}><span lang="en" dir="ltr">{o.reference}</span><span>{planName(o)}{o.term ? ' · ' + (o.term === 'yearly' ? 'Yearly' : 'Monthly') : ''}</span><Badge>{ORDER_STATUS[o.status] || o.status}</Badge></div>) : <p>{t('admin.usersscreen.32')}</p>}</>}
         <h3>{t('admin.usersscreen.33')}</h3>{asLearner === u.id ? <AsLearnerView id={u.id} onClose={() => setAsLearner(null)} onAuthLost={onAuthLost}/> : <><p>{t('admin.usersscreen.34')}</p><button type="button" className="ad-btn ghost" onClick={() => setAsLearner(u.id)}>{t('admin.usersscreen.35')}</button></>}
         <h3>{t('admin.usersscreen.36')}</h3>{!timeline ? <button type="button" className="ad-btn ghost" onClick={() => loadTimeline(u.id)}>{t('admin.usersscreen.37')}</button> : timeline === 'loading' ? <p>{t('admin.usersscreen.17')}</p> : timeline.error ? <Notice kind="error">{timeline.error}</Notice> : <><ol className="ad-timeline" tabIndex={0} role="region" aria-label={t('admin.usersscreen.38')}>{timeline.items.map((x, i) => <li key={i}><span>{fmtDate(x.at)}</span><Badge tone={x.type === 'order' ? 'warn' : x.type === 'reward' ? 'good' : 'neutral'}>{x.type}</Badge><span>{x.title}</span><small>{x.detail}</small></li>)}</ol>{timeline.ordersHidden && <p><small>{t('admin.usersscreen.39')}</small></p>}</>}
         <h3>{t('admin.usersscreen.40')}</h3>{detail.tickets.length ? detail.tickets.map(tv => <div className="ad-line" key={tv.reference}><span lang="en" dir="ltr">{tv.reference}</span><span>{tv.subject}</span><Badge>{TICKET_STATUS[tv.status] || tv.status}</Badge></div>) : <p>{t('admin.usersscreen.41')}</p>}
@@ -336,7 +345,8 @@ function UsersScreen({perms, onAuthLost}) {
             {!u.emailVerified && <ReasonAction label={t('admin.usersscreen.45')} busy={act.busy} onSubmit={b => act.run(() => adminApi(`users/${u.id}/verify-email`, {method: 'POST', body: b}), t('admin.usersscreen.55')).then(after)}/>}
           </>}
           {perms.includes('orders.write') && <>
-            <ReasonAction label={t('admin.usersscreen.46')} busy={act.busy} fields={[{name: 'plan', label: 'Plan', options: {essential: 'Essential', plus: 'Plus'}, default: 'essential'}, {name: 'days', label: t('admin.usersscreen.56'), type: 'number', default: '30', minValue: 1, maxValue: 400, required: true}]} onSubmit={b => act.run(() => adminApi(`users/${u.id}/entitlements`, {method: 'POST', body: {...b, days: Number(b.days)}}), t('admin.usersscreen.57')).then(after)}/>
+            <ReasonAction label={t('admin.usersscreen.46')} busy={act.busy} fields={[{name: 'plan', label: 'Plan', options: PLAN_NAMES, default: 'essential'}, {name: 'days', label: t('admin.usersscreen.56'), type: 'number', default: '30', minValue: 1, maxValue: 400, required: true}]} onSubmit={b => act.run(() => adminApi(`users/${u.id}/entitlements`, {method: 'POST', body: {...b, days: Number(b.days)}}), t('admin.usersscreen.57')).then(after)}/>
+            <ReasonAction label={t('admin.coachmessages.3')} busy={act.busy} fields={[{name: 'amount', label: t('admin.coachmessages.2'), type: 'number', default: '100', minValue: 1, maxValue: 10000, required: true}]} onSubmit={b => act.run(() => adminApi(`users/${u.id}/coach-messages`, {method: 'POST', body: {...b, amount: Number(b.amount)}, reasonHint: t('admin.coachmessages.4')}), t('admin.coachmessages.5')).then(after)}/>
             {u.subscription && <ReasonAction label={t('admin.usersscreen.47')} tone="danger" confirmText="The learner will lose access immediately. Continue?" busy={act.busy} onSubmit={b => act.run(() => adminApi(`users/${u.id}/entitlements/English`, {method: 'DELETE', body: b}), t('admin.usersscreen.58')).then(after)}/>}
           </>}
         </div>}
@@ -357,13 +367,13 @@ function OrdersScreen({perms, onAuthLost}) {
     <div className="ad-stack">
       <Toolbar q={list.q} setQ={list.setQ} onRefresh={list.reload}>
         <Select label={t('admin.ordersscreen.1')} value={status} onChange={setStatus} options={ORDER_STATUS}/>
-        <Select label={t('admin.ordersscreen.2')} value={plan} onChange={setPlan} options={{essential: 'Essential', plus: 'Plus'}}/>
+        <Select label={t('admin.ordersscreen.2')} value={plan} onChange={setPlan} options={PLAN_NAMES}/>
       </Toolbar>
       <ListState list={list}/>
       {list.data && <><Table rowKey={r => r.reference} selected={sel} onRow={r => { setSel(r.reference); act.setMsg({kind: '', text: ''}); }} rows={list.data.items} columns={[
         {key: 'reference', label: 'Reference', ltr: true}, {key: 'customer', label: 'Customer', render: r => r.customer?.email || <span>{t('admin.ordersscreen.3')}</span>, ltr: true},
-        {key: 'plan', label: 'Plan', render: r => `${r.plan === 'plus' ? 'Plus' : 'Essential'} · ${r.term === 'yearly' ? 'Yearly' : 'Monthly'}`},
-        {key: 'amount', label: 'Amount', render: r => `${r.amount} EGP`}, {key: 'status', label: 'Status', render: r => <Badge tone={r.status === 'paid' ? 'good' : r.status === 'refunded' || r.status === 'failed' ? 'bad' : 'warn'}>{ORDER_STATUS[r.status] || r.status}</Badge>},
+        {key: 'plan', label: 'Plan', render: r => `${planName(r)}${r.term ? ' · ' + (r.term === 'yearly' ? 'Yearly' : 'Monthly') : ''}`},
+        {key: 'amount', label: 'Amount', render: r => money(r)}, {key: 'status', label: 'Status', render: r => <Badge tone={r.status === 'paid' ? 'good' : r.status === 'refunded' || r.status === 'failed' ? 'bad' : 'warn'}>{ORDER_STATUS[r.status] || r.status}</Badge>},
         {key: 'createdAt', label: 'Date', render: r => fmtDay(r.createdAt)}]}/><Pager data={list.data} onPage={list.setPage}/></>}
     </div>
     <aside className="x-card ad-detail" aria-live="polite">
@@ -484,44 +494,51 @@ const RISK_LABEL = {good: 'Safe', warn: t('admin.risk_label.1'), bad: t('admin.r
 // ---------------------------------------------------------------- price book (ADM-14)
 // GET /api/admin/prices: prices in force and the history. A change is a new price with an effective date
 // (prices.write, owner only by default; password re-entry and a reason). Orders keep the price they were made with.
-const PLAN_AR = {essential: 'Essential', plus: 'Plus'}, TERM_AR = {monthly: 'Monthly', yearly: 'Yearly'};
-const egp = minor => (minor / 100).toLocaleString('en-US') + ' EGP';
+const TERM_AR = {monthly: 'Monthly', yearly: 'Yearly', once: t('admin.pricesscreen.23')};
+const egp = (minor, currency = 'EGP') => currency === 'EGP' ? (minor / 100).toLocaleString('en-US') + ' EGP' : moneyText(minor, currency);
 function PricesScreen({perms, onAuthLost}) {
   const [d, setD] = useState(null), [err, setErr] = useState('');
-  const [form, setForm] = useState({plan: 'essential', term: 'monthly', pounds: '', effectiveFrom: ''});
+  const [form, setForm] = useState({plan: 'essential', term: 'monthly', currency: 'EGP', pounds: '', effectiveFrom: ''});
   const act = useAction(onAuthLost);
   const load = useCallback(async () => { setErr(''); setD(null); try { setD(await adminApi('prices')); } catch (e) { if (e.status === 401) onAuthLost(); else setErr(e.message); } }, [onAuthLost]);
   useEffect(() => { load(); }, [load]);
   const canWrite = perms.includes('prices.write');
   const save = async e => {
     e.preventDefault();
-    const body = {plan: form.plan, term: form.term, currency: 'EGP', amountMinor: Math.round(Number(form.pounds) * 100), ...(form.effectiveFrom && {effectiveFrom: new Date(form.effectiveFrom).toISOString()})};
+    const body = {plan: form.plan, term: form.term, currency: form.currency, amountMinor: Math.round(Number(form.pounds) * 100), ...(form.effectiveFrom && {effectiveFrom: new Date(form.effectiveFrom).toISOString()})};
     const r = await act.run(() => adminApi('prices', {method: 'POST', body, reasonHint: t('admin.pricesscreen.1')}), t('admin.pricesscreen.2'));
     if (r) { setForm(f => ({...f, pounds: '', effectiveFrom: ''})); load(); }
   };
   if (err) return <ErrorState message={err} onRetry={load}/>;
   if (!d) return <LoadingState/>;
+  const PLAN_AR = Object.fromEntries([...d.catalog.current.doc.plans.map(p => [p.id, p.name.en]), ...d.products.map(p => [p.id, p.name.en])]), once = d.products.some(p => p.id === form.plan);
+  const use2026 = async () => { if (await act.run(() => adminApi('prices/2026', {method: 'POST', body: {}, reasonHint: t('admin.pricesscreen.26')}), t('admin.pricesscreen.27'))) load(); };
+  const panel = {d, act, call: adminApi, reload: load, canWrite, Notice};
   return <div className="ad-stack">
     <div className="x-card"><h2><Banknote size={20} aria-hidden="true"/>{' '}{t('admin.pricesscreen.3')}</h2>
       <p>{t('admin.pricesscreen.4')}</p>
-      <Table rowKey={r => r.id} rows={d.current} columns={[
+      <Table rowKey={r => r.id} rows={d.all} columns={[
         {key: 'plan', label: 'Plan', render: r => PLAN_AR[r.plan] || r.plan}, {key: 'term', label: 'Term', render: r => TERM_AR[r.term] || r.term},
-        {key: 'amount', label: 'Price', ltr: true, render: r => egp(r.amountMinor)}, {key: 'from', label: t('admin.pricesscreen.19'), render: r => fmtDate(r.effectiveFrom)}]}/>
+        {key: 'amount', label: 'Price', ltr: true, render: r => egp(r.amountMinor, r.currency)}, {key: 'from', label: t('admin.pricesscreen.19'), render: r => fmtDate(r.effectiveFrom)}]}/>
     </div>
     {canWrite ? <form className="x-card ad-form" onSubmit={save}><h2>{t('admin.pricesscreen.5')}</h2>
       <div className="ad-row">
-        <label className="ad-filter"><span>{t('admin.pricesscreen.6')}</span><select value={form.plan} onChange={e => setForm({...form, plan: e.target.value})}><option value="essential">{t('admin.pricesscreen.7')}</option><option value="plus">{t('admin.pricesscreen.8')}</option></select></label>
-        <label className="ad-filter"><span>{t('admin.pricesscreen.9')}</span><select value={form.term} onChange={e => setForm({...form, term: e.target.value})}><option value="monthly">{t('admin.pricesscreen.10')}</option><option value="yearly">{t('admin.pricesscreen.11')}</option></select></label>
-        <label className="ad-filter"><span>{t('admin.pricesscreen.12')}</span><input type="number" min="1" step="1" required value={form.pounds} onChange={e => setForm({...form, pounds: e.target.value})}/></label>
+        <label className="ad-filter"><span>{t('admin.pricesscreen.6')}</span><select value={form.plan} onChange={e => setForm({...form, plan: e.target.value, term: d.products.some(p => p.id === e.target.value) ? 'once' : form.term === 'once' ? 'monthly' : form.term})}>{Object.entries(PLAN_AR).filter(([id]) => id !== 'free').map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label className="ad-filter"><span>{t('admin.pricesscreen.9')}</span><select value={form.term} onChange={e => setForm({...form, term: e.target.value})}>{once ? <option value="once">{TERM_AR.once}</option> : <><option value="monthly">{t('admin.pricesscreen.10')}</option><option value="yearly">{t('admin.pricesscreen.11')}</option></>}</select></label>
+        {d.multiCurrency && <label className="ad-filter"><span>{t('admin.pricesscreen.21')}</span><select value={form.currency} onChange={e => setForm({...form, currency: e.target.value})}><option>EGP</option><option>USD</option></select></label>}
+        <label className="ad-filter"><span>{form.currency === 'USD' ? t('admin.pricesscreen.22') : t('admin.pricesscreen.12')}</span><input type="number" min={form.currency === 'USD' ? '0.5' : '1'} step={form.currency === 'USD' ? '0.01' : '1'} required value={form.pounds} onChange={e => setForm({...form, pounds: e.target.value})}/></label>
         <label className="ad-filter"><span>{t('admin.pricesscreen.13')}</span><input type="datetime-local" value={form.effectiveFrom} onChange={e => setForm({...form, effectiveFrom: e.target.value})}/></label>
       </div>
       <button type="submit" className="ad-btn primary" disabled={act.busy || !form.pounds}>{t('admin.pricesscreen.14')}</button>
       {/* Always-mounted live region, so the save result is announced (a region added with its text is often missed). */}
       <div className="ad-live" aria-live="polite" aria-atomic="true" data-testid="prices-live"><Notice kind={act.msg.kind} live={false}>{act.msg.text}</Notice></div>
     </form> : <p><small>{t('admin.pricesscreen.15')}{' '}<bdi lang="en" dir="ltr">{t('admin.pricesscreen.16')}</bdi>{' '}{t('admin.pricesscreen.17')}</small></p>}
+    {canWrite && <div className="x-card"><h2>{t('admin.pricesscreen.24')}</h2><p>{t('admin.pricesscreen.25')}</p><button type="button" className="ad-btn" disabled={act.busy} onClick={use2026}>{t('admin.pricesscreen.24')}</button></div>}
+    <PlansEditor key={d.catalog.current.version} {...panel}/>
+    <CurrenciesPanel key={d.currencies.map(c => c.updatedAt).join()} {...panel}/>
     <div className="x-card"><h2>{t('admin.pricesscreen.18')}</h2>
       <Table rowKey={r => r.id} rows={d.history} columns={[
-        {key: 'plan', label: 'Plan', render: r => `${PLAN_AR[r.plan] || r.plan} · ${TERM_AR[r.term] || r.term}`}, {key: 'amount', label: 'Price', ltr: true, render: r => egp(r.amountMinor)},
+        {key: 'plan', label: 'Plan', render: r => `${PLAN_AR[r.plan] || r.plan} · ${TERM_AR[r.term] || r.term}`}, {key: 'amount', label: 'Price', ltr: true, render: r => egp(r.amountMinor, r.currency)},
         {key: 'from', label: t('admin.pricesscreen.20'), render: r => fmtDate(r.effectiveFrom)}, {key: 'reason', label: 'Reason', render: r => <bdi>{r.reason}</bdi>}]}/>
     </div>
   </div>;
@@ -838,7 +855,7 @@ export default function AdminConsole() {
   const [session, setSession] = useState(undefined), [expired, setExpired] = useState(false), [tab, setTab] = useState('overview'), [pw, setPw] = useState(false);
   const mounted = useRef(true);
   const [suReq, setSuReq] = useState(null), [idleWarn, setIdleWarn] = useState(false);
-  useEffect(() => { adminApi('auth/me').then(setSession).catch(() => setSession(null)); return () => { mounted.current = false; }; }, []);
+  useEffect(() => { loadPlanNames(); adminApi('auth/me').then(setSession).catch(() => setSession(null)); return () => { mounted.current = false; }; }, []);
   const onAuthLost = useCallback(() => { clearSwCaches(); setSession(null); setExpired(true); setIdleWarn(false); }, []);
   useEffect(() => {
     stepUpOpener = req => new Promise((resolve, reject) => setSuReq({req, resolve, reject}));
