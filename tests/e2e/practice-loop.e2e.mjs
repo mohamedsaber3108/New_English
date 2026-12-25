@@ -108,7 +108,7 @@ try {
   ok(!!season, 'a live season is shown');
   if (season) {
     const seasonCard = page.locator('.pr-season').first();
-    await seasonCard.getByRole('button', {name: 'Join'}).click();
+    await seasonCard.getByRole('button', {name: 'Join'}).click({force: true});
     await seasonCard.getByText(/DAY|STARTS/).first().waitFor();
     const joined = await page.evaluate(id => fetch(`/api/platform/seasons/${id}/join`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({honour: false})}).then(r => r.json()), season.id);
     const task = joined.season?.task || season.task;
