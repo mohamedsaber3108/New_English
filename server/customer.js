@@ -17,6 +17,7 @@ import {fitStatus, MIN_FIT_REVIEWS} from './fsrs-fit.js';
 import {createSocial, shortName} from './social.js';
 import {createTeacher} from './teacher.js';
 import {learnerModel} from './learnermodel.js';
+import {registerConsentRoutes, askAgeOn, record as recordConsent, history as consentHistory, KINDS as CONSENT_KINDS} from './consents.js';
 import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
 import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
 import {exportRows as pointsExport} from './points.js';
@@ -184,17 +185,19 @@ export function customerRouter() {
     try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
     res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
       priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
-      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), trial: trialOn() ? {days: trialDays()} : null, tour: process.env.TOUR === 'on', tapTranslate: process.env.TAP_TRANSLATE === 'on', billing: 'one-time paid periods; no automatic renewal'});
+      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), trial: trialOn() ? {days: trialDays()} : null, tour: process.env.TOUR === 'on', askAge: askAgeOn(), tapTranslate: process.env.TAP_TRANSLATE === 'on', billing: 'one-time paid periods; no automatic renewal'});
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
     const v = validInput(req.body || {});
     if (!v.valid) return res.status(400).json({error: 'اكتب اسمًا وبريدًا وهاتفًا صحيحين وكلمة مرور ١٢ حرفًا على الأقل.'});
+    const age = askAgeOn() ? String(req.body?.ageRange || '') : null;
+    if (age !== null && !CONSENT_KINDS.age.includes(age)) return res.status(400).json({error: 'اختر فئتك العمرية.'});
     try {
       const db = await getDb();
       if (await repo.users.byEmail(db, v.email)) return res.status(409).json({error: 'البريد مسجل بالفعل. جرّب تسجيل الدخول.'});
       const user = {id: randomUUID(), name: v.name, email: v.email, phone: v.phone, password: await passwordHash(v.password), createdAt: new Date().toISOString(), emailVerified: false, preferences: {product: true, learning: true, marketing: false}, entitlements: {}, profile: null};
-      await db.tx(async q => { await repo.users.create(q, user); await createSession(req, res, q, user.id); });
+      await db.tx(async q => { await repo.users.create(q, user); if (age) await recordConsent(q, user.id, 'age', age); await createSession(req, res, q, user.id); });
       res.status(201).json({user: publicUser(user)});
     } catch (e) {
       if (isUniqueViolation(e)) { res.removeHeader('Set-Cookie'); return res.status(409).json({error: 'البريد مسجل بالفعل.'}); } // concurrent sign-up race
@@ -320,6 +323,7 @@ export function customerRouter() {
     if (!rl.allowed) return res.status(429).json({error: 'Too many requests. Try again later.'});
     res.json(await fn(await getDb(), req.customer, req));
   });
+  registerConsentRoutes(router, {requireUser, getDb, repo, limiter: authLimiter});
   router.get('/customer/classes', requireUser, (req, res) => send(res, async () => {
     res.setHeader('Cache-Control', 'no-store');
     const rl = await authLimiter.consume(`classes-read:${req.customer.id}`, 60, 60000);
@@ -418,6 +422,7 @@ export function customerRouter() {
       points: await pointsExport(db, u.id), // FEA-11: every points row and the total (kept even with POINTS_LEDGER off)
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
+      consents: await consentHistory(db, u.id),
       // the same fields the learner sees on the Orders screen (no admin ids, no gateway session or order ids)
       orders: (await repo.orders.listForUser(db, u.id)).map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})})),
       supportTickets: await repo.tickets.listForUser(db, u.id),

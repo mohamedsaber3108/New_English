@@ -1,5 +1,6 @@
 // Learner account operations: email verification, password recovery, preferences, sessions, support, receipts,
 // first-party analytics. Admin APIs live in server/admin.js.
+import {isUnder18} from './consents.js';
 import express from 'express';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {EVENT_CATALOG, METRIC_DICTIONARY, cleanMeta, cleanPath, trafficOf} from './events.js';
@@ -103,7 +104,7 @@ export function operationsRouter(customer) {
 
   router.get('/customer/preferences', customer.requireUser, (req, res) => res.json({preferences: customer.publicUser(req.customer).preferences}));
   router.put('/customer/preferences', customer.requireUser, async (req, res) => {
-    const preferences = {product: req.body?.product !== false, learning: req.body?.learning !== false, marketing: req.body?.marketing === true};
+    const preferences = {product: req.body?.product !== false, learning: req.body?.learning !== false, marketing: req.body?.marketing === true && !await isUnder18(await customer.db(), req.customer.id)};
     await (await customer.db()).tx(async q => { await repo.users.update(q, req.customer.id, {preferences}); await addAudit(q, 'preferences_updated', req.customer.id); });
     res.json({ok: true, preferences});
   });

@@ -1,6 +1,7 @@
 // Learning engine (server side): rules for recording activities, XP, streaks, skill evidence and review cards, plus
 // the service functions that apply them in the database. Progress shown to the learner is computed from stored
 // records; the browser can no longer set XP, streaks or review state directly.
+import {buildModel, skillEvidence} from './learnermodel.js';
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
 import {review as fsrsReview, schedulerName, ratingFromQuality, validParams} from './fsrs.js';
@@ -123,7 +124,9 @@ export function createLearning(repo) {
     const recent = await L.recentActivities(q, user.id, 60);
     const cards = await L.cards(q, user.id);
     const latest = await L.latestAssessment(q, user.id);
+    const assessments = latest ? await L.assessments(q, user.id) : [];
     const out = {
+      skillEvidence: skillEvidence(buildModel({activities: recent, assessments}), assessments),
       xp, streak: streakFrom(streakFreezeEnabled() ? mergeDays(days, await readFrozen(q, user.id)) : days), lastActive: last ? new Date(last).toDateString() : '',
       evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),

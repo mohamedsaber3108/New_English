@@ -1,6 +1,6 @@
 // FE-12 learner home: sessions finished today, one Continue card, every skill estimate. True numbers only.
 import {readFile} from 'node:fs/promises';
-import {continueTarget, sessionsToday, showSkillEstimates, skillLevels, validDate} from '../client/src/home.js';
+import {continueTarget, sessionsToday, showSkillEstimates, skillStates, focusSkill, validDate} from '../client/src/home.js';
 import {readClient} from './i18n-source.mjs';
 
 let failures = 0;
@@ -31,14 +31,17 @@ const c4 = continueTarget([{id: 'coach', title: 'AI conversation', date: 'garbag
 ok(c4?.route === 'coach' && c4.date === null && validDate('garbage') === null && validDate('') === null && validDate(undefined) === null && validDate(at(30, 9)) instanceof Date, 'an unreadable date becomes null (no "Invalid Date" on screen)');
 ok(showSkillEstimates({assessmentDone: true}) === true && showSkillEstimates({assessmentDone: false}) === false && showSkillEstimates(undefined) === false, 'skill bars only after the placement');
 
-const levels = skillLevels({Speaking: 46, Listening: 55, Reading: 61, Writing: 40, Grammar: 48, Vocabulary: 52, Pronunciation: 43, Fluency: 42});
-ok(levels.length === 8 && levels[0].name === 'Speaking' && levels[0].value === 46, 'every skill is listed (8, not the first 6), with its own estimate');
-ok(JSON.stringify(skillLevels({A: 120, B: -4, C: 33.6, D: 'x'})) === JSON.stringify([{name: 'A', value: 100}, {name: 'B', value: 0}, {name: 'C', value: 34}]), 'values are kept in 0-100 and non-numbers are dropped');
-ok(skillLevels(undefined).length === 0, 'no skills: empty list');
+// Step 0.5: a skill without evidence has no number, one to three pieces are a first estimate, four show the number.
+const fresh = {assessmentDone: true, skills: {Speaking: 45, Listening: 35, Reading: 90, Writing: 42, Grammar: 90, Vocabulary: 63, Pronunciation: 42, Fluency: 42}, evidence: {}};
+const st = Object.fromEntries(skillStates(fresh).map(x => [x.name, x]));
+ok(['Speaking', 'Writing', 'Pronunciation', 'Fluency'].every(k => st[k].state === 'none' && st[k].value === null) && ['Grammar', 'Vocabulary', 'Reading', 'Listening'].every(k => st[k].state === 'first'), 'after the six questions: 4 skills not measured, 4 first estimates');
+ok(skillStates({...fresh, skillEvidence: {Writing: {evidence: 4, value: 71}}}).find(x => x.name === 'Writing').state === 'measured', 'four pieces of evidence from the server show the number');
+ok(focusSkill(fresh) === 'Listening' && focusSkill({}) === null && focusSkill(undefined) === null, 'advice uses measured skills only; with none there is no advice');
+ok(skillStates(undefined).length === 8 && skillStates(undefined).every(x => x.state === 'none'), 'no profile: 8 skills, none measured');
 
 const main = await readClient('main.jsx');
 const dash = main.slice(main.indexOf('function Dashboard('), main.indexOf('function ', main.indexOf('function Dashboard(') + 20));
-ok(/skillLevels\(p\.skills\)/.test(dash) && !/\.slice\(0,6\)/.test(dash), 'the home skill snapshot uses every skill');
+ok(/<SkillList p=/.test(dash) && !/\.slice\(0,6\)/.test(dash), 'the home skill snapshot uses every skill');
 ok(/sessionsToday\(p\.sessions\)/.test(dash) && /Finished today \(your local time\)/.test(dash) && /your daily plan \(not measured time\)/.test(dash), 'the daily card shows sessions finished today (labelled local time) and labels the minutes as a plan');
 ok((dash.match(/continue-card/g) || []).length === 1 && /OPEN YOUR LAST ACTIVITY/.test(dash) && !/CONTINUE WHERE YOU LEFT OFF/.test(dash) && /cont&&/.test(dash), 'exactly one card, "OPEN YOUR LAST ACTIVITY", shown only when something resolves');
 ok(/cont\.date&&<p>Last practised \{cont\.date\.toLocaleDateString/.test(dash) && !/new Date\(cont\.date\)/.test(dash), 'the card prints a date only when it is a valid Date');

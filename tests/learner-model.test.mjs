@@ -134,11 +134,11 @@ console.log('-- reads existing rows only (embedded database)');
 const migrations = await readdir(new URL('../server/db/migrations/', import.meta.url));
 ok(!migrations.some(f => /pattern|mistake|coach/.test(f) || (/learner/.test(f) && f !== '023_fsrs_learner_fit.sql')) && migrations.filter(f => f.startsWith('013')).every(f => f === '013_review_cards_fsrs.sql'), 'the learner model adds no migration (013 is the FSRS card state of FEA-8; 023 is the separate per-learner review timing of C9)');
 
-console.log('-- not wired yet');
+console.log('-- where it is used (step 0.5): only learning.js, for the evidence behind each skill');
 const index = await readFile(new URL('../server/index.js', import.meta.url), 'utf8'), learning = await readFile(new URL('../server/learning.js', import.meta.url), 'utf8');
 const client = (await readdir(new URL('../client/src/', import.meta.url), {recursive: true})).filter(f => /\.(jsx?|mjs)$/.test(f));
 let inClient = false; for (const f of client) if (/learnermodel/.test(await readFile(new URL('../client/src/' + f.split('\\').join('/'), import.meta.url), 'utf8'))) inClient = true;
-ok(!/learnermodel/.test(index) && !/learnermodel/.test(learning) && !inClient, 'no route, AI prompt or screen uses the model yet');
+ok(!/learnermodel/.test(index) && /skillEvidence\(buildModel\(/.test(learning) && !inClient, 'no AI prompt or screen reads the model itself');
 const lmSrc = await readFile(new URL('../server/learnermodel.js', import.meta.url), 'utf8');
 ok(!/\blog\(|console\./.test(lmSrc), 'the model module logs nothing');
 ok(Object.keys(KIND_SKILLS).join() === 'simulation,coach,story,writing,pronunciation', 'every activity kind the app records maps to skills');

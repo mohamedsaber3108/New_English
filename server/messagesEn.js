@@ -9,6 +9,7 @@ export const EN = Object.freeze({
   'محاولات كثيرة. جرب بعد ١٥ دقيقة.': 'Too many attempts. Try again in 15 minutes.',
   'اكتب اسمًا وبريدًا وهاتفًا صحيحين وكلمة مرور ١٢ حرفًا على الأقل.': 'Enter a valid name, email and phone, and a password of at least 12 characters.',
   'البريد مسجل بالفعل. جرّب تسجيل الدخول.': 'This email is already registered. Try signing in.',
+  'اختر فئتك العمرية.': 'Choose your age range.',
   'البريد مسجل بالفعل.': 'This email is already registered.',
   'تعذر إنشاء الحساب الآن.': 'The account could not be created right now.',
   'البريد أو كلمة المرور غير صحيحة.': 'The email or password is not correct.',

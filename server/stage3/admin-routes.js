@@ -22,6 +22,7 @@ import {TESTABLE} from './experiments.js';
 import {ACHIEVEMENT_CATALOG} from './gamify.js';
 import {cleanAudience, describeAudience} from './audience.js';
 import {createHash} from 'node:crypto';
+import {golive, goliveView, selfTest} from '../golive.js';
 
 export const CONTROL_ROUTES = {
   'GET /admin/control': 'dashboard.read',
@@ -51,6 +52,8 @@ export const CONTROL_ROUTES = {
   'POST /admin/control/situations/import': 'content.write',
   'POST /admin/control/broadcast': 'engines.write',
   'GET /admin/control/insights': 'dashboard.read',
+  'GET /admin/control/golive': 'dashboard.read',
+  'POST /admin/control/golive/:id/test': 'engines.write',
   'GET /admin/control/experiments': 'dashboard.read',
   'POST /admin/control/experiments': 'engines.write',
   'POST /admin/control/experiments/:id/start': 'engines.write',
@@ -291,6 +294,17 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
   });
   router.get('/admin/control/experiments/:id/results', requireAdmin('dashboard.read'), async (req, res) => {
     try { res.json(await stage3.experiments.results(await db(), String(req.params.id).slice(0, 64))); } catch (e) { fail(res, e); }
+  });
+  // K6: the Go-live panel. Yes/no answers only; the switches themselves are changed on the server (scripts/enable.sh).
+  router.get('/admin/control/golive', requireAdmin('dashboard.read'), (_req, res) => { res.set('Cache-Control', 'no-store').json({items: goliveView()}); });
+  router.post('/admin/control/golive/:id/test', requireAdmin('engines.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db(), item = golive(req.params.id);
+      if (!item?.test) throw Object.assign(new Error('This item has no self-test.'), {status: 404});
+      const result = await selfTest(item, {db: d, to: req.admin?.email});
+      await d.tx(q => audit(q, {event: 'golive_self_test', actor: actorOf(req), target: target('golive:' + item.id), meta: {reason, ok: result.ok}}));
+      res.json(result);
+    } catch (e) { fail(res, e); }
   });
   router.get('/admin/control/insights', requireAdmin('dashboard.read'), async (_req, res) => {
     try { res.json(await stage3.insights(await db())); } catch (e) { fail(res, e); }

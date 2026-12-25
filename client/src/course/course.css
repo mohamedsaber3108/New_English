@@ -101,7 +101,7 @@
 .cx-next{display:flex;align-items:center;gap:18px;padding:20px 22px;margin-bottom:16px;border-radius:18px;border:1px solid var(--border);background:linear-gradient(110deg,rgba(81,202,159,.14),var(--surface) 55%);animation:cx-rise .45s ease both}
 .cx-next h2{margin:6px 0 2px;font-size:var(--usam-text-3xl)}.cx-next p{margin:0;font-size:var(--usam-text-base)}.cx-next>div{flex:1;min-width:0}
 .cx-next-icon{flex:none;width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--mint);color:#082520}
-@media (max-width:720px){.cx-next{flex-wrap:wrap}}
+@media (max-width:720px){.cx-next{flex-wrap:wrap}.cx-next>div{flex:1 1 0;min-width:60%}.cx-next .cx-btn{flex:1 0 100%;justify-content:center}}
 .cx-card>.cx-btn,.cx-card>.cx-row{justify-self:start}
 .cx-done>.cx-row{justify-self:center}
 /* the sidebar holds more items now: it scrolls inside itself instead of spilling past the screen */
