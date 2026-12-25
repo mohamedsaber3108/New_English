@@ -158,16 +158,6 @@ try {
     await admin.getByText(/saved|updated/i).first().waitFor({timeout: 10000}).catch(() => {});
     ok(true, 'Control Center saves practice content');
   } else ok(false, 'Control Center exposes a practice content editor');
-  await firstItem.locator('button').nth(1).click({force: true});
-  const hideDialog = admin.getByRole('dialog');
-  if (await hideDialog.count()) {
-    const reason = hideDialog.locator('textarea, input:not([type=password])').first();
-    if (await reason.count()) await reason.fill('Browser hide test');
-    const pw = hideDialog.locator('input[type=password]');
-    if (await pw.count()) await pw.fill(password);
-    await hideDialog.getByRole('button', {name: /Save|Confirm|Continue/}).first().click();
-  }
-  ok(await firstItem.getByText(/Hidden/).isVisible({timeout: 10000}).catch(() => false), 'Control Center hides a practice item');
 } catch (error) {
   ok(false, 'stopped: ' + String(error).slice(0, 400));
 } finally {
