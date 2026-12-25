@@ -8,6 +8,7 @@ import {validateSituation, situationCard} from './roleplay.js';
 import {scenePlusOn} from './sceneplus.js';
 import {createContentSets} from './contentset.js';
 import {CONTENT_SETS} from './contentsets.js';
+import {workWritingOn} from '../content/work-writing.js';
 import {seasonsOn, badges as seasonBadges} from './seasons.js';
 import {missionsOn} from './missions.js';
 import {errorBankOn} from '../errorbank.js';
@@ -188,7 +189,7 @@ export function createStage3(repo) {
     const pub = publicControl(ctl);
     const situations = pub.engines.situations.enabled ? (await allSituations(db, ctl)).map(situationCard) : [];
     if (scenePlusOn()) pub.engines = {...pub.engines, situations: {...pub.engines.situations, plus: true}};
-    return {...pub, situations, grammar: grammarConfigured(), practice: {seasons: seasonsOn(), missions: missionsOn(), errors: errorBankOn(), again: sayAgainOn(), firstMonth: firstMonthOn(), today: nextActivityPlanEnabled(), report: sessionReportEnabled(), placement: placementV2Enabled()}};
+    return {...pub, situations, grammar: grammarConfigured(), practice: {seasons: seasonsOn(), missions: missionsOn(), errors: errorBankOn(), again: sayAgainOn(), firstMonth: firstMonthOn(), today: nextActivityPlanEnabled(), report: sessionReportEnabled(), placement: placementV2Enabled(), workWriting: workWritingOn()}};
   }
 
   // ---------------- automation
