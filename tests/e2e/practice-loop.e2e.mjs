@@ -93,6 +93,7 @@ try {
   const signedIn = await page.evaluate(() => fetch('/api/customer/me').then(r => r.json()));
   ok(serverFlags.practice?.today === true && serverFlags.practice?.missions === true, 'browser server exposes the phase two switches');
   ok(!!signedIn.user, 'browser session is signed in after registration');
+  await page.reload();
   await page.goto(origin + '/#home');
   await page.waitForTimeout(1000);
   await page.locator('[data-testid="today-start"]').waitFor({timeout: 30000});
