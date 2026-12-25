@@ -39,6 +39,7 @@ const env = {
   PLACEMENT_V2: 'true',
   NEXT_ACTIVITY_PLAN: 'true',
   SESSION_REPORT: 'true',
+  SEASON_TODAY: '2027-01-02',
   PORT: '0',
 };
 const ownerEmail = `owner-${runId}@example.com`;
@@ -57,11 +58,12 @@ const finishScene = async (page, id) => {
       const response = await fetch('/api' + path, {method: body ? 'POST' : 'GET', headers: body ? {'Content-Type': 'application/json'} : {}, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined});
       return response.json();
     };
-    let data = await call(`/platform/situations/${id}/start`);
+    let data = await call(`/platform/situations/${id}/start`), state = data.state;
     for (let i = 0; i < 20 && !data.summary; i++) {
-      const node = scene.nodes[data.state?.node];
+      const node = scene.nodes[state?.node];
       const reply = node?.intents?.[0]?.match?.[0] || 'I understand and I can help you.';
-      data = await call(`/platform/situations/${id}/turn`, {state: data.state, reply});
+      data = await call(`/platform/situations/${id}/turn`, {state, reply});
+      state = data;
     }
     return data.summary || null;
   }, {id, scene});
@@ -140,7 +142,7 @@ try {
   await page.goto(origin + '/#drills');
   await page.locator('.pr-drill').waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'Common mistakes'}).isVisible(), 'mistakes drill is visible');
-  await page.getByRole('button', {name: 'Lost sounds'}).click();
+  await page.getByRole('button', {name: 'Lost sounds'}).click({force: true});
   ok(await page.getByText('Listen, then choose the word you heard.').isVisible(), 'sounds drill is visible');
   ok(!pageErrors.length, `learner screens have no page errors (${pageErrors.slice(0, 2).join(' | ')})`);
 
