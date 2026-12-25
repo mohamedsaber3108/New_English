@@ -27,7 +27,7 @@ export const FEATURES = {
   'report.weekly_detailed': F('bool', 'تقرير أسبوعي مفصل', 'A detailed weekly report', 'step 5.4', later),
   'certificate.level': F('bool', 'شهادة مستوى', 'A level certificate', 'server/customer.js certificates', env => on(env, 'CERTIFICATES', 'true')),
   'subscription.pause_days': F('number', 'إيقاف مؤقت حتى {n} يوم في السنة', 'Pause for up to {n} days a year', 'step 5.4', later, {min: 0, max: 180}),
-  'missions.daily': F('number', '{n} مهام يومية', '{n} daily missions', 'step 2.5', later, {min: 3, max: 10}),
+  'missions.daily': F('number', '{n} مهام يومية', '{n} daily missions', 'server/stage3/missions.js', env => on(env, 'MISSIONS'), {min: 3, max: 10}),
   'phone.practice': F('list', 'تدريب مكالمات اختبارات التوظيف', 'Phone practice for hiring tests', 'step 5.2', later),
   'early_access': F('bool', 'تجربة المميزات الجديدة قبل غيرك', 'New features before everyone else', 'server/catalog.js can()', later),
   'languages.included': F('number', 'لغة تانية ضمن باقتك أول ما تفتح', 'Second language included when it opens', 'server/languages.js', later, {min: 1, max: 10}),

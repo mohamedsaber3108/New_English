@@ -29,6 +29,11 @@ for (const [id, i] of [['free', 0], ['essential', 1], ['plus', 2]]) {
   ok(Object.keys(FEATURES).every(k => JSON.stringify(limitOf(user, k)) === JSON.stringify(f[k]) && can(user, k) === !(f[k] === false || f[k] === 0 || f[k].length === 0)), `${id}: every key answers the catalog value`);
 }
 ok(limitOf(u('plus', -1), 'coach.monthly') === 60, 'an expired learner is on the free plan');
+delete process.env.MISSIONS;
+ok(FEATURES['missions.daily'].state(process.env) === false, 'daily missions stay unavailable when MISSIONS is off');
+process.env.MISSIONS = 'on';
+ok(FEATURES['missions.daily'].state(process.env) === true && DEFAULT_CATALOG.plans.every(p => p.features['missions.daily'] === 3), 'daily missions are available only with MISSIONS on, and every plan gets three');
+delete process.env.MISSIONS;
 delete process.env.FREE_TIER;
 ok(limitOf(u('plus', -1), 'coach.monthly') === null && !can(u(null), 'voice.studio') && !can(null, 'course.full'), 'with the free plan off, no plan means nothing');
 const trial = u('essential', 5, {source: 'trial'});

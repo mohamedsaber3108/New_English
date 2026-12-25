@@ -2,3 +2,5 @@
 d066e534c2270ce3e3e8eacae98261c304f3301b:tests/route-permissions.test.mjs:generic-api-key:74
 # made-up test key in commit e88e4bb (the same placeholder admin.e2e.mjs uses), replaced by a random value in the next commit, not a real secret
 e88e4bb379f18956898c0e134fd635650eb98241:tests/e2e/pack-ui.e2e.mjs:generic-api-key:26
+# made-up test key in phase-two browser fixture commit adc9618, replaced by a generated value, not a real secret
+adc9618624316588ce45e266589af469a24ff94f:tests/e2e/practice-loop.e2e.mjs:generic-api-key:33

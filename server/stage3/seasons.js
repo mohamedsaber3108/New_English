@@ -8,6 +8,7 @@ import {isFree, FREE_PLAN} from '../../client/src/freePlan.js';
 import {checkText, sceneDone, dayStart, TEXT_TYPES} from './tasks.js';
 
 export const seasonsOn = (env = process.env) => env.SEASONS === 'on';
+export const seasonToday = () => process.env.NODE_ENV === 'test' && /^\d{4}-\d{2}-\d{2}$/.test(process.env.SEASON_TODAY || '') ? process.env.SEASON_TODAY : learnerDay();
 export const KINDS = ['scene', ...TEXT_TYPES], AUDIENCES = ['all', 'subscribers'], BOARD = 30, FREE_DAYS = 7;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const bad = (status, msg) => Object.assign(Error(msg), {status});
@@ -111,18 +112,18 @@ export function registerSeasons(router, {customer, stage3, repo, lockedFor, fail
     if (!seasonsOn()) return res.status(404).json({error: 'There is no season now.'});
     try { res.setHeader('Cache-Control', 'private, no-store'); await fn(req, res, await getDb()); } catch (e) { if (e.score !== undefined && e.status) return res.status(e.status).json({error: e.message, score: e.score}); fail(res, e); }
   };
-  const open = async (db, user) => { const sub = user?.entitlements?.English?.expiresAt > Date.now(); return (await stage3.content.resolve(db, 'seasons')).map(s => current(s, learnerDay())).filter(s => s && (s.audience !== 'subscribers' || sub)); };
+  const open = async (db, user) => { const sub = user?.entitlements?.English?.expiresAt > Date.now(); return (await stage3.content.resolve(db, 'seasons')).map(s => current(s, seasonToday())).filter(s => s && (s.audience !== 'subscribers' || sub)); };
   const one = async (db, req) => { const s = (await open(db, req.customer)).find(x => x.id === req.params.id); if (!s) throw bad(404, 'This season is not open.'); return s; };
   router.get('/platform/seasons', customer.requireUser, guard(async (req, res, db) => {
-    const out = []; for (const s of await open(db, req.customer)) out.push({...await view(db, s, req.customer.id, {today: learnerDay(), locked: lockedFor(req.customer)}), board: await board(db, s.id)});
+    const out = []; for (const s of await open(db, req.customer)) out.push({...await view(db, s, req.customer.id, {today: seasonToday(), locked: lockedFor(req.customer)}), board: await board(db, s.id)});
     res.json({seasons: out, badges: await badges(db, req.customer.id)});
   }));
   router.post('/platform/seasons/:id/join', customer.requireUser, guard(async (req, res, db) => {
     const s = await one(db, req); await join(db, s, req.customer.id, req.body?.honour);
-    res.json({season: await view(db, s, req.customer.id, {today: learnerDay(), locked: lockedFor(req.customer)})});
+    res.json({season: await view(db, s, req.customer.id, {today: seasonToday(), locked: lockedFor(req.customer)})});
   }));
   router.post('/platform/seasons/:id/days/:day', customer.requireUser, guard(async (req, res, db) => {
-    const s = await one(db, req), today = learnerDay(), locked = lockedFor(req.customer);
+    const s = await one(db, req), today = seasonToday(), locked = lockedFor(req.customer);
     const r = await completeDay(db, repo, s, req.customer, {day: req.params.day, text: req.body?.text, today, locked});
     if (r.fresh && r.task.kind !== 'scene') await customer.learning.recordActivity(db, req.customer, activityFor(r.task, `${s.id}-d${req.params.day}`, 'seasons', r.score));
     res.json({...r, task: undefined, season: await view(db, s, req.customer.id, {today, locked}), progress: await customer.learning.progress(db, req.customer)});
