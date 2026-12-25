@@ -139,7 +139,7 @@ try {
   await admin.locator('form.ad-login button[type=submit]').click();
   await admin.getByRole('heading', {name: 'Operations console'}).waitFor({timeout: 10000});
   await admin.getByRole('button', {name: 'Control Center'}).click({force: true});
-  await admin.getByRole('button', {name: 'Practice content'}).click({force: true});
+  await admin.locator('.cc-tabs button').nth(4).click({force: true});
   await admin.getByRole('heading', {name: 'Practice content'}).waitFor({timeout: 10000});
   const firstItem = admin.locator('.cc-list li').first();
   await firstItem.getByRole('button').first().click();
