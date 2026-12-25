@@ -65,7 +65,7 @@ const finishScene = async (page, id) => {
       data = await call(`/platform/situations/${id}/turn`, {state, reply});
       state = data;
     }
-    return data.summary || null;
+    return data.summary || {status: 'error', error: data.error || 'no summary', node: state?.node, turn: state?.turn};
   }, {id, scene});
 };
 
@@ -115,6 +115,7 @@ try {
     if (task?.kind === 'scene') {
       const first = await finishScene(page, task.ref);
       const second = await finishScene(page, task.ref);
+      if (first.status !== 'success' || second.status !== 'success') console.log('scene diagnostic', JSON.stringify({first, second}));
       ok(first?.status === 'success' && second?.status === 'success', 'a scene can be completed twice for the retry loop');
     }
     const saved = await page.evaluate(({id, day, kind}) => fetch(`/api/platform/seasons/${id}/days/${day}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: kind === 'scene' ? undefined : 'I practise English every day and speak with people at work.'})}).then(r => r.json()), {id: season.id, day: task?.day || 1, kind: task?.kind});
@@ -122,7 +123,8 @@ try {
   }
 
   const missionData = await page.evaluate(() => fetch('/api/platform/missions').then(r => r.json()));
-  const mission = missionData.missions?.find(x => !x.done && x.mission?.check?.type !== 'review')?.mission;
+  const missionRow = missionData.missions?.find(x => !x.done && x.mission?.check?.type !== 'review');
+  const mission = missionRow?.mission;
   ok(!!mission, 'a mission is shown');
   if (mission) {
     let score = 100;
@@ -133,7 +135,7 @@ try {
       await page.evaluate(() => fetch('/api/customer/learning/activities', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ref: 'pronunciation', title: 'Mission proof', metrics: {score: 100}})}));
     } else if (mission.check.type === 'write') {
       const words = mission.check.include?.join(' ') || 'practice';
-      await page.evaluate(({words}) => fetch('/api/platform/missions/1/complete', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: `I ${words} every day and write a clear sentence for practice.`})}), {words});
+      await page.evaluate(({slot, words}) => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: `I ${words} every day and write a clear sentence for practice.`})}), {slot: missionRow.slot, words});
     }
     const refreshed = await page.evaluate(() => fetch('/api/platform/missions').then(r => r.json()));
     ok(refreshed.missions?.some(x => x.done), `mission type ${mission.check.type} records completion`);
