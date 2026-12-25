@@ -29,7 +29,28 @@ export const READER_TEXTS = [
     glossary: {popular: g('liked by many people', 'شائع'), recent: g('not long ago', 'حديث، أخير'), whenever: g('at any time that', 'كلما'), effective: g('working well', 'فعّال'), 'on the other hand': g('used to give the opposite side', 'من ناحية أخرى'), correct: g('fix mistakes', 'يصحح'), combine: g('use two things together', 'يجمع بين'), key: g('the most important thing', 'الأهم')},
     questions: [{q: 'What is often more effective, according to the text?', options: ['One long lesson a week', 'Short daily practice', 'No practice on busy days'], answer: 1}, {q: 'What can apps not always do well?', options: ['Correct pronunciation', 'Work on a phone', 'Fit into a busy day'], answer: 0}, {q: 'Why do many learners use real conversations too?', options: ['Apps are too expensive', 'Apps cannot always correct pronunciation', 'Conversations are faster to start'], answer: 1}]},
 ];
-export const READER_LEVELS = ['A1', 'A2', 'B1'];
+const EXTRA_READER_TEXTS = [
+  ['a1-bus','A1','The bus stop','The bus stops near my home.','I wait with my neighbour.','We arrive at work on time.'],
+  ['a1-family','A1','My family','My family eats dinner together.','We talk about our day.','Then we wash the dishes.'],
+  ['a1-weekend','A1','A quiet weekend','On Saturday I clean my room.','In the afternoon I watch a film.','On Sunday I call my sister.'],
+  ['a2-coffee','A2','A coffee meeting','Mina meets a colleague at a small cafe.','They discuss a new project.','She writes three useful notes before they leave.'],
+  ['a2-flat','A2','Looking for a flat','Omar wants a flat near his office.','He asks about the rent and the bills.','The owner promises to send the details tomorrow.'],
+  ['a2-message','A2','A useful message','Nour sends a short message to her manager.','She explains the delay and suggests a new time.','Her manager replies before lunch.'],
+  ['b1-feedback','B1','Useful feedback','A team leader gives feedback after a presentation.','She names one strong point and one place to improve.','The speaker writes the advice down and tries again.'],
+  ['b1-change','B1','A change at work','The company changes its booking system.','At first, several staff members make small mistakes.','A short guide helps everyone work faster.'],
+  ['b1-neighbour','B1','A helpful neighbour','A neighbour notices water near the front door.','He tells the building manager before the problem grows.','The repair team arrives that afternoon.'],
+  ['b1-train','B1','The missed train','Leila misses her train because the platform changes.','She checks the board and asks an employee for help.','The next train leaves twenty minutes later.'],
+  ['b2-decision','B2','A careful decision','The team compares two ways to solve the problem.','One option is cheaper, but the other will save time later.','They choose the second option and explain why.'],
+  ['b2-remote','B2','A remote project','A remote team works across three time zones.','They agree on a shared schedule and record important decisions.','This makes the handover easier for everyone.'],
+  ['b2-review','B2','A fair review','A manager reviews a plan before the launch.','She asks for clearer evidence, not more decoration.','The team changes the report and sends it again.'],
+  ['b2-lesson','B2','A lesson from a mistake','A delivery arrives late after an address is entered incorrectly.','The team checks the form and changes the process.','The next order arrives without a problem.'],
+  ['c1-policy','C1','A policy discussion','The committee discusses a policy that affects small businesses.','Several members agree with the goal but question the timing.','They ask for more evidence before making a final decision.'],
+  ['c1-data','C1','Reading the data','The report shows a rise in demand during the final quarter.','The writer warns that the figures come from a small sample.','Further research will test whether the pattern continues.'],
+  ['work-client','B1','A clear client brief','A client explains the result they need from a new page.','The designer asks about the audience, deadline and examples.','Both sides agree on the next step in writing.'],
+  ['work-handover','B1','A good handover','Before a holiday, Salma writes a clear handover note.','She lists the open tasks, owners and important dates.','Her colleague can continue the work without a long meeting.'],
+].map(([id, level, title, ...sentences]) => ({id, level, title, minutes: 3, sentences, glossary: {useful: g('helpful for the task', 'مفيد'), explain: g('make something clear', 'يشرح'), clear: g('easy to understand', 'واضح')}, questions: [{q: 'What is the main point?', options: ['The people take a useful action', 'Nobody does anything', 'The problem gets worse'], answer: 0}]}));
+READER_TEXTS.push(...EXTRA_READER_TEXTS);
+export const READER_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
 // Splits a sentence into plain text and glossed words (longest phrase first, whole words only, case-insensitive).
 // Glossed words match only as whole words: no letter, digit, apostrophe or hyphen right before or after
