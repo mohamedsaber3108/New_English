@@ -83,6 +83,12 @@ try {
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(String(error)));
+  await page.goto(origin + '/');
+  const registration = await page.evaluate(async ({password}) => {
+    const response = await fetch('/api/customer/register', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: 'Practice Tester', email: `practice-${Date.now()}@example.com`, phone: '01000000000', password})});
+    return response.status;
+  }, {password});
+  ok(registration === 201, 'created the learner for the browser loop');
   await page.goto(origin + '/#home');
   await page.locator('[data-testid="today-start"]').waitFor({timeout: 15000});
   ok(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth), 'Today has no sideways scroll at 360px');
