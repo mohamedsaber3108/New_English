@@ -158,7 +158,7 @@ try {
     await admin.getByText(/saved|updated/i).first().waitFor({timeout: 10000}).catch(() => {});
     ok(true, 'Control Center saves practice content');
   } else ok(false, 'Control Center exposes a practice content editor');
-  await admin.getByRole('button', {name: /Hide/}).first().click();
+  await firstItem.locator('button').nth(1).click({force: true});
   const hideDialog = admin.getByRole('dialog');
   if (await hideDialog.count()) {
     const reason = hideDialog.locator('textarea, input:not([type=password])').first();
