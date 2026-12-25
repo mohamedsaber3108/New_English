@@ -18,18 +18,24 @@ import {challengeFor} from './challenges.js';
 import {learnerDay} from '../learning.js';
 import {checkGrammar} from '../grammar.js';
 import {scenePlusOn, memoryFor, remember, recordPlay, cleanPlays, playId, isPlayId, registerScenePlus, CLEAN_FADE} from './sceneplus.js';
+import {registerSeasons, seasonsOn} from './seasons.js';
+import {registerMissions, missionsOn, freeLocked} from './missions.js';
+import {registerFirstMonth, firstMonthOn} from './firstmonth.js';
+import {registerAgain} from './again.js';
+import {registerErrorBank, errorBankOn, learnerNote} from '../errorbank.js';
 import {isFree} from '../../client/src/freePlan.js';
 
 const off = (res, what) => res.status(503).json({error: `${what} is switched off by the team for now.`, paused: true});
 
 // The state comes back from the browser: only its expected shape is accepted, with hard size limits.
-export function cleanState(s, situation, plus = false) {
+export function cleanState(s, situation, plus = false, plays = plus) {
   if (!s || typeof s !== 'object' || JSON.stringify(s).length > 24000) return null;
   if (s.situationId !== situation.id || typeof s.node !== 'string' || !Object.hasOwn(situation.nodes, s.node)) return null;
   const arr = (v, max) => Array.isArray(v) ? v.slice(0, max) : [];
   // Step 2.1: what this visit already told the partner (only values the scene itself can set), quiet turns, help used, the play's id.
   const own = plus ? Object.values(situation.nodes).flatMap(n => n.intents || []).map(i => i.remember).filter(Boolean) : [];
-  const more = plus ? {mem: Object.fromEntries(own.filter(r => s.mem && typeof s.mem === 'object' && s.mem[r.key] === r.value).map(r => [r.key, r.value])), quiet: Math.max(0, Math.min(9, Number(s.quiet) || 0)), helped: s.helped === true, ...(isPlayId(s.play) ? {play: s.play} : {})} : {};
+  const more = plus ? {mem: Object.fromEntries(own.filter(r => s.mem && typeof s.mem === 'object' && s.mem[r.key] === r.value).map(r => [r.key, r.value])), quiet: Math.max(0, Math.min(9, Number(s.quiet) || 0)), helped: s.helped === true} : {};
+  if (plays && isPlayId(s.play)) more.play = s.play;
   return {situationId: situation.id, node: s.node, turn: Math.max(0, Math.min(99, Number(s.turn) || 0)), misses: Math.max(0, Math.min(99, Number(s.misses) || 0)), struggles: Math.max(0, Math.min(99, Number(s.struggles) || 0)),
     goals: arr(s.goals, 20).filter(g => situation.goals.some(x => x.id === g)), xp: Math.max(0, Math.min(2000, Number(s.xp) || 0)),
     vocabularyUsed: arr(s.vocabularyUsed, 30).filter(v => (situation.vocabulary || []).includes(v)), polite: Math.max(0, Math.min(99, Number(s.polite) || 0)),
@@ -101,6 +107,8 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
   });
 
   registerScenePlus(router, {customer, stage3, fail});
+  const more = {customer, stage3, repo: customer.repo, lockedFor: freeLocked(customer), fail};
+  registerSeasons(router, more); registerMissions(router, more); registerAgain(router, more); registerFirstMonth(router, more); registerErrorBank(router, more);
 
   const loadSituation = async (req, res) => {
     const ctl = await stage3.controlFor(getDb, await expUser(req));
@@ -109,26 +117,28 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
     if (!s) { res.status(404).json({error: 'That situation was not found.'}); return null; }
     // FREE_TIER=on: without a subscription only the free-plan situations open (client/src/freePlan.js).
     if (customer.freeTierOn?.() && customer.enforcementEnabled?.() && !isFree('situations', s.id) && !can(await optionalUser(req), 'situations.library')) { res.status(402).json({error: 'This situation is part of the full course.', errorEn: 'This situation is part of the full course.', locked: true}); return null; }
-    const plus = scenePlusOn(), user = plus ? await optionalUser(req) : null;
-    return {s, cfg: ctl.engines.situations, plus, user};
+    // a finished scene is recorded by the server when scenes teach (2.1) or when a season or a mission has to check it
+    const plus = scenePlusOn(), plays = plus || seasonsOn() || missionsOn() || firstMonthOn(), user = plays || errorBankOn() ? await optionalUser(req) : null;
+    return {s, cfg: ctl.engines.situations, plus, plays, user};
   };
   router.post('/platform/situations/:id/start', async (req, res) => {
     try { const x = await loadSituation(req, res); if (!x) return;
-      const db = x.user ? await getDb() : null, state = startSituation(x.s, x.user ? await memoryFor(db, x.user.id, x.s.partner.name) : {}); countAsync(x.s.id, '_start:');
-      if (x.plus) Object.assign(state, {mem: {}, quiet: 0, helped: false, play: playId()});
+      const db = x.user ? await getDb() : null, state = startSituation(x.s, x.plus && x.user ? await memoryFor(db, x.user.id, x.s.partner.name) : {}); countAsync(x.s.id, '_start:');
+      if (x.plus) Object.assign(state, {mem: {}, quiet: 0, helped: false});
+      if (x.plays) state.play = playId();
       const extra = x.plus ? {help: nodeHelp(x.s.nodes[x.s.start]), waits: !!x.s.nodes[x.s.start].silence, whisperOff: x.user ? await cleanPlays(db, x.user.id) >= CLEAN_FADE : false} : {};
       res.json({...extra, state, reply: state.transcript[0].text, suggestions: x.cfg.showSuggestions ? (x.s.nodes[x.s.start].intents || []).slice(0, 3).map(i => i.label || i.id) : []}); } catch (e) { fail(res, e); }
   });
   router.post('/platform/situations/:id/turn', async (req, res) => {
     try {
       const x = await loadSituation(req, res); if (!x) return;
-      const state = cleanState(req.body?.state, x.s, x.plus);
+      const state = cleanState(req.body?.state, x.s, x.plus, x.plays);
       if (!state) return res.status(400).json({error: 'This conversation could not be continued. Please start it again.'});
       const reply = String(req.body?.reply || '').slice(0, 500);
       const silent = x.plus && req.body?.silent === true && !reply.trim();
       if (x.plus && req.body?.helped === true) state.helped = true;
       if (!silent && !reply.trim()) return res.status(400).json({error: 'Type or say a reply first.'});
-      const memory = x.user ? await memoryFor(await getDb(), x.user.id, x.s.partner.name) : {};
+      const memory = x.plus && x.user ? await memoryFor(await getDb(), x.user.id, x.s.partner.name) : {};
       const out = roleplayTurn(x.s, state, reply, x.plus ? {...x.cfg, plus: true, silent, memory} : x.cfg);
       // Counted only when this turn moves an ongoing scene on: a finished state sent again (the browser holds the state) counts nothing.
       if (state.status === 'ongoing') { if (out.status !== 'ongoing') countAsync(x.s.id, '_end:' + out.status); else if (out.node && out.node !== state.node) countAsync(x.s.id, out.node); }
@@ -141,10 +151,12 @@ export function platformRouter(customer, stage3, {log = () => {}} = {}) {
         if (x.user) {
           const db = await getDb();
           if (out.remembered) await remember(db, x.user.id, x.s.partner.name, out.remembered);
-          if (summary && state.status === 'ongoing' && out.play) { await recordPlay(db, x.user.id, {play: out.play, situationId: x.s.id, summary, helped: out.helped}); summary.play = out.play; }
         }
         delete out.remembered;
       }
+      if (x.plays && x.user && summary && state.status === 'ongoing' && out.play) { await recordPlay(await getDb(), x.user.id, {play: out.play, situationId: x.s.id, summary, helped: x.plus ? out.helped : state.misses > 0 || out.misses > 0 || out.struggles > 0}); if (x.plus) summary.play = out.play; }
+      // Step 2.6: one mistake from the error bank at most, and only when the policy says "now".
+      if (errorBankOn() && !silent) out.note = await learnerNote({getDb, repo: customer.repo, items: await stage3.content.resolve(await getDb(), 'errors'), user: x.user, text: reply, level: x.user?.profile?.level || x.s.level, source: 'scene', log});
       res.json({...out, summary});
     } catch (e) { fail(res, e); }
   });

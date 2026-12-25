@@ -9,12 +9,13 @@ import './adminControl.css';
 import {fillPreview} from './fillPreview.js';
 import {cleanAudience, describeAudience, AUDIENCE_FIELDS, AUDIENCE_OP_LABEL, AUDIENCE_MAX_RULES} from '../../server/stage3/audience.js';
 import SceneEditor from './SceneEditor.jsx';
+import ContentAdmin from './AdminContent.jsx';
 import {blankScene} from './sceneEditorModel.js';
 import {t} from './i18n/index.js';
 
 export const ControlIcon = SlidersHorizontal;
 const ENGINE_ICON = {voice: AudioLines, situations: MessagesSquare, gamification: Award, challenges: Target, motion: Sparkles, announcements: Info, automation: Workflow};
-const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['lessons', 'Lessons', GraduationCap], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['golive', 'Go-live', Play], ['history', 'History', History]];
+const SECTIONS = [['engines', 'Engines', SlidersHorizontal], ['automation', 'Automation', Bot], ['situations', 'Situations', MessagesSquare], ['lessons', 'Lessons', GraduationCap], ['content', 'Practice content', Target], ['broadcast', 'Broadcast', Megaphone], ['insights', 'Insights', Activity], ['calendar', 'Calendar', CalendarDays], ['experiments', 'Experiments', FlaskConical], ['achievements', 'Achievements', Award], ['golive', 'Go-live', Play], ['history', 'History', History]];
 
 export function ControlScreen({perms, onAuthLost}) {
   const [section, setSection] = useState('engines');
@@ -28,6 +29,7 @@ export function ControlScreen({perms, onAuthLost}) {
         : section === 'automation' ? <Automation can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'situations' ? <SituationsAdmin can={canContent} canEngines={canEngines} onAuthLost={onAuthLost}/>
         : section === 'lessons' ? <LessonEditor can={canContent} onAuthLost={onAuthLost}/>
+        : section === 'content' ? <ContentAdmin can={canContent} onAuthLost={onAuthLost}/>
         : section === 'broadcast' ? <Broadcast can={canEngines} onAuthLost={onAuthLost}/>
         : section === 'insights' ? <><Insights onAuthLost={onAuthLost}/><Cohorts onAuthLost={onAuthLost}/><LessonStats onAuthLost={onAuthLost}/><Funnel onAuthLost={onAuthLost}/></>
         : section === 'calendar' ? <Calendar onAuthLost={onAuthLost}/>

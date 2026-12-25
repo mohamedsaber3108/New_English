@@ -16,6 +16,7 @@ import {listAll as listLessons, saveLesson, setStatus as setLessonStatus, remove
 import {lessonStats} from './dropoff.js';
 import {FIELDS, OPS, ACTIONS, PRESET_RULES} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
+import {missionStats} from './missions.js';
 import {chat as aiChat, aiConfigured} from '../ai.js';
 import {cleanBrief, draftMessages, parseDraft, freeId} from './aidraft.js';
 import {TESTABLE} from './experiments.js';
@@ -32,6 +33,11 @@ export const CONTROL_ROUTES = {
   'GET /admin/control/automation': 'dashboard.read',
   'PUT /admin/control/automation/rules': 'engines.write',
   'POST /admin/control/automation/run': 'engines.write',
+  'GET /admin/control/content': 'dashboard.read',
+  'GET /admin/control/content/:set': 'dashboard.read',
+  'PUT /admin/control/content/:set/:id': 'content.write',
+  'POST /admin/control/content/:set/:id/hidden': 'content.write',
+  'DELETE /admin/control/content/:set/:id': 'content.write',
   'GET /admin/control/situations': 'dashboard.read',
   'PUT /admin/control/situations/:id': 'content.write',
   'DELETE /admin/control/situations/:id': 'content.write',
@@ -143,6 +149,25 @@ export function registerControlRoutes(router, {stage3, requireAdmin, stepUp, rea
       res.json({ok: true});
     } catch (e) { fail(res, e); }
   });
+
+  // Practice content (contentset.js): missions, weekly goals, seasons, the error bank. An edit is checked, audited, live in seconds.
+  const itemChange = (event, fn) => async (req, res) => {
+    try {
+      const reason = reasonOf(req), d = await db(), set = String(req.params.set), id = String(req.params.id);
+      await fn(d, set, id, req.body || {}, q => audit(q, {event, actor: actorOf(req), target: {type: 'content', id: `${set}/${id}`.slice(0, 80)}, meta: {reason}}));
+      res.json(await stage3.content.forAdmin(d, set));
+    } catch (e) { fail(res, e); }
+  };
+  router.get('/admin/control/content', requireAdmin('dashboard.read'), (_req, res) => res.json({sets: stage3.content.list()}));
+  router.get('/admin/control/content/:set', requireAdmin('dashboard.read'), async (req, res) => {
+    try { const q = await db(), set = String(req.params.set); res.json({...await stage3.content.forAdmin(q, set), ...(set === 'missions' ? {stats: await missionStats(q)} : {})}); } catch (e) { fail(res, e); }
+  });
+  router.put('/admin/control/content/:set/:id', requireAdmin('content.write'), itemChange('content_saved', (d, set, id, b, log) => {
+    if (b.item?.id !== id) throw Object.assign(Error('The item id must match the address.'), {status: 400});
+    return stage3.content.save(d, set, b.item, {hidden: b.hidden === true}, log);
+  }));
+  router.post('/admin/control/content/:set/:id/hidden', requireAdmin('content.write'), itemChange('content_hidden', (d, set, id, b, log) => stage3.content.hide(d, set, id, b.hidden === true, log)));
+  router.delete('/admin/control/content/:set/:id', requireAdmin('content.write'), itemChange('content_reset', (d, set, id, _b, log) => stage3.content.reset(d, set, id, log)));
 
   // Before sending: how many learners the audience reaches now. First names only for admins who may see learners.
   router.get('/admin/control/broadcast/preview', requireAdmin('engines.write'), async (req, res) => {

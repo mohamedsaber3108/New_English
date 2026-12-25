@@ -11,6 +11,8 @@ Written 2026-12-24 (step 0.6). A draft for the owner's lawyer, not legal advice.
 | Lessons, scores, XP, streak, review words | `learning_activities`, `review_cards`, `review_events`, `assessments` | While the account exists | Nobody | With the account |
 | Messages to the live coach and live scenes | Not stored. Only counts are kept in `ai_usage` | Counts: see `PRIVACY_RETENTION.md` | OpenAI, outside Egypt, after consent, with email, phone, ID and card numbers masked | Provider's own terms; set in its account |
 | What scene partners remember (at most 20 short lines), scene results, how the learner felt (only with `SCENE_PLUS=on`) | `scene_memory`, `scene_plays` | While the account exists; the learner can remove any memory line in Settings | Nobody | With the account |
+| Season days done and the honour-board choice, missions, weekly goals, the one-line real-life answer, common mistakes made (only with `SEASONS`, `MISSIONS`, `ERROR_BANK` on) | `season_members`, `season_days`, `mission_days`, `mission_weeks`, `error_events` | While the account exists | Nobody; the first name shows on the honour board only when the learner chose it | With the account |
+| "About me" and season recordings | On the learner's device only | Until the learner clears the browser | Nobody | Not on our servers |
 | Voice | Never stored by us | None | The browser's own speech service (Chrome: Google), after consent | By that company |
 | Orders and payment replies | `orders`, `payment_events` | Kept for accounting; personal fields removed with the account | The payment gateway | Personal fields with the account |
 | Support messages and contact requests | `support_tickets`, `leads` | See `PRIVACY_RETENTION.md` | Nobody | With the account (tickets) or by the admin (leads) |

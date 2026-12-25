@@ -166,4 +166,15 @@ export function weeklyPlan(model, {due = 0, cards = 0, settings = {}, now = Date
   return {days, planned, minutesPerDay: s.minutes, goal: s.goal, fit: fitNote({planned, minutes: s.minutes, goalDays, hasGoal: goalKinds.length > 0, minutesSet: s.minutesSet})};
 }
 
+// Step 2.8: the reason in one plain line. A mistake the learner made at least twice in the last two weeks is the best reason.
+const KIND_NAME = {review: 'your words are due', simulation: 'speaking in a real scene', coach: 'a talk with the coach', story: 'reading', writing: 'writing', pronunciation: 'clear speech'};
+export function because(next, missed = null) {
+  if (missed?.times >= 2) return `Because you missed "${missed.right}" ${missed.times === 2 ? 'twice' : `${missed.times} times`}.`;
+  const r = next.reason;
+  if (r.why === 'due-reviews') return `Because ${r.due} word${r.due === 1 ? ' is' : 's are'} ready to come back today.`;
+  if (r.why === 'goal') return `Because ${KIND_NAME[next.kind]} fits the goal you chose.`;
+  if (r.why === 'error-pattern' && r.pattern) return `Because ${r.pattern.replace(/-/g, ' ')} came up in your last sessions.`;
+  return `Because ${KIND_NAME[next.kind]} is where you have practised least so far.`;
+}
+
 export const nextActivityPlanEnabled = (env = process.env) => env.NEXT_ACTIVITY_PLAN === 'true';

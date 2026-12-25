@@ -9,6 +9,8 @@ import {readCaps, saveCaps} from './captions.js';
 import './stage3.css';
 import {SayItHelp, Opening, Feeling, MapBar, MapTag, useSceneMap} from './ScenePlus.jsx';
 import {ArHelp, ArHelpToggle, AR_HELP} from '../arHelp.jsx';
+import {Again, NoteCard} from '../retry/Again.jsx';
+import {suggestion, taskKey} from '../retry/again.js';
 import {t} from '../i18n/index.js';
 
 const Icon = ({name, size = 20}) => { const C = Icons[name] || Icons.MessagesSquare; return <C size={size}/>; };
@@ -57,10 +59,12 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
   const setCapsSaved = next => setCaps(saveCaps(next));
   // Step 2.1: the partner's own accent, the help of this step, and whether any help was used since the last reply.
   const plus = !!config.plus, accent = s.partner?.accent || voice.accent || 'en-US', [help, setHelp] = useState(null), helped = useRef(false), quietTurns = useRef(0), [whisperOff, setWhisperOff] = useState(true);
+  // Step 2.4 and 2.6: the mistake note of the last reply, and the two tries of this scene side by side.
+  const [note, setNote] = useState(null), lastNote = useRef(null), hints = useRef(0), from = useRef(0), first = useRef(null), [second, setSecond] = useState(null);
   const talk = text => { if (!muted && config.voiceReplies !== false && voice.enabled !== false) speak(text, {rate: voice.ttsRate || .95, accent}); };
   const begin = async () => {
     refocus.current = true; setBusy(true); setSummary(null); setFeedback([]); setHint(null); setError('');
-    try { const d = await platform.start(s.id); setState(d.waits ? {...d.state, waits: true} : d.state); setMsgs([{who: 'partner', text: d.reply, mood: d.state.transcript[0].mood}]); setSuggest(d.suggestions || []); setHelp(d.help || null); setWhisperOff(d.whisperOff !== false); helped.current = false; quietTurns.current = 0; }
+    try { const d = await platform.start(s.id); setState(d.waits ? {...d.state, waits: true} : d.state); setMsgs([{who: 'partner', text: d.reply, mood: d.state.transcript[0].mood}]); setSuggest(d.suggestions || []); setHelp(d.help || null); setWhisperOff(d.whisperOff !== false); helped.current = false; quietTurns.current = 0; setNote(null); lastNote.current = null; hints.current = 0; from.current = Date.now(); setSecond(null); }
     catch (e) { setError(e.message); }
     setBusy(false);
   };
@@ -83,7 +87,7 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
     try {
       await new Promise(r => setTimeout(r, 450)); // a short "typing" beat so the reply feels like a person
       const d = await platform.turn(s.id, state, reply, plus ? {silent, helped: helped.current} : undefined);
-      helped.current = false; setHelp(d.help || null);
+      if (helped.current) hints.current++; helped.current = false; setHelp(d.help || null); setNote(d.note || null); if (d.note) lastNote.current = d.note;
       setState(d); setHint(d.hint); setSuggest(d.suggestions || []); setFeedback(d.feedback || []);
       const last = d.transcript[d.transcript.length - 1];
       setMood(last.mood || mood);
@@ -91,9 +95,11 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
       setMsgs(m => [...m, {who: 'partner', text: d.reply, mood: last.mood, matched: d.matched}]);
       talk(d.reply);
       if (d.summary) {
-        setSummary(d.summary);
+        setSummary({...d.summary, tip: suggestion({missing: d.summary.missing, note: lastNote.current, unused: d.summary.unusedVocabulary})});
+        const tried = {score: d.summary.score, goals: d.summary.goalsMet, hints: hints.current, seconds: Math.round((Date.now() - from.current) / 1000)}, attempt = first.current ? 2 : 1;
+        if (first.current) setSecond(tried); else first.current = tried;
         if (d.summary.stars >= 2) confetti({count: 90 + d.summary.stars * 40});
-        award?.({id: `situation-${s.id}`.slice(0, 40), title: s.title, date: new Date().toISOString(), words: d.summary.unusedVocabulary.slice(0, 6), summary: t('situations.sceneplayer.1', {v0: d.summary.stars, v1: d.summary.goalsMet, v2: d.summary.goalsTotal}), metrics: {score: d.summary.score, stars: d.summary.stars, engine: 'situations', turns: d.summary.turns}});
+        award?.({id: `situation-${s.id}`.slice(0, 40), title: s.title, date: new Date().toISOString(), words: d.summary.unusedVocabulary.slice(0, 6), summary: t('situations.sceneplayer.1', {v0: d.summary.stars, v1: d.summary.goalsMet, v2: d.summary.goalsTotal}), metrics: {score: d.summary.score, stars: d.summary.stars, engine: 'situations', turns: d.summary.turns, task: taskKey('situation', s.id), attempt, seconds: tried.seconds, ...(attempt === 2 ? {first: first.current.score} : {})}});
         if (challenge?.kind === 'situation' && (!challenge.situationId || challenge.situationId === s.id) && d.summary.stars >= (challenge.minStars || 2)) onChallengeDone?.(d.summary.score);
       }
     } catch (e) { setError(e.message); if (!silent) setMsgs(m => m.slice(0, -1)); setInput(reply); }
@@ -149,10 +155,11 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
         </div>
         {hint && !summary && <div className="scene-hint s3-pop"><Icons.Lightbulb size={16}/> {hint}</div>}
         {plus && !summary && !busy && <SayItHelp help={help} accent={accent} onOpen={() => { helped.current = true; }} onUse={x => { setInput(x); inputRef.current?.focus(); }}/>}
+        {!summary && <NoteCard note={note}/>}
         {feedback.length > 0 && !summary && <div className="scene-feedback s3-fade">{feedback.map(f => <span key={f} className="s3-chip">{f}</span>)}</div>}
         {!summary && config.showSuggestions !== false && suggest.length > 0 && <div className="s3-row suggestions" role="group" aria-label={t('situations.sceneplayer.15')}>{suggest.map(x => <button type="button" key={x} className="s3-chip ghost-chip" onClick={() => { helped.current = true; setInput(x); inputRef.current?.focus(); }}>💡 {x}</button>)}</div>}
         {error && <p className="s3-error" role="alert">{error}</p>}
-        {summary ? <Summary summary={summary} s={s} again={begin} back={back} headingRef={summaryRef}/> :
+        {summary ? <Summary summary={summary} first={first.current} second={second} retry={!!config.again} s={s} again={begin} back={back} headingRef={summaryRef}/> :
           <form className={'chat-input ' + (shake ? 's3-shake' : '')} onSubmit={e => { e.preventDefault(); send(); }}>
             {sup.stt && <button type="button" className={'s3-btn round ' + (listening ? 'rec' : 'ghost')} onClick={mic} aria-pressed={listening} aria-label={t('situations.sceneplayer.16')}>{listening ? <Icons.Square size={20}/> : <Icons.Mic size={22}/>}</button>}
             <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} placeholder={listening ? 'Listening…' : t('situations.sceneplayer.17')} aria-label={t('situations.sceneplayer.18')} maxLength={500} disabled={busy && !msgs.length}/>
@@ -172,7 +179,7 @@ function ScenePlayer({s, config, voice, award, challenge, onChallengeDone, back}
   </div>;
 }
 
-function Summary({summary, s, again, back, headingRef}) {
+function Summary({summary, first, second, retry, s, again, back, headingRef}) {
   return <div className="scene-summary s3-pop">
     <div className="stars" aria-label={t('situations.summary.1', {v0: summary.stars})}>{[1, 2, 3].map(i => <Icons.Star key={i} size={40} className={i <= summary.stars ? 'lit' : ''} style={{animationDelay: i * .18 + 's'}}/>)}</div>
     <h3 ref={headingRef} tabIndex={-1}>{summary.status === 'success' ? t('situations.summary.2') : t('situations.summary.3')}</h3>
@@ -181,6 +188,7 @@ function Summary({summary, s, again, back, headingRef}) {
     <Feeling play={summary.play}/>
     {summary.missing.length > 0 && <p className="s3-muted">{t('situations.summary.8')}{' '}{summary.missing.join(', ')}.</p>}
     {summary.unusedVocabulary.length > 0 && <p className="s3-muted">{t('situations.summary.9')}{' '}{summary.unusedVocabulary.join(', ')}{' '}{t('situations.summary.10')}</p>}
-    <div className="s3-row"><button className="s3-btn" onClick={again}><Icons.RotateCcw size={16}/>{' '}{t('situations.summary.11')}</button><button className="s3-btn ghost" onClick={back}>{t('situations.summary.12')}</button></div>
+    {retry && <Again tip={summary.tip} first={first} second={second} onAgain={again}/>}
+    <div className="s3-row"><button className={'s3-btn' + (retry ? ' ghost' : '')} onClick={again}><Icons.RotateCcw size={16}/>{' '}{t('situations.summary.11')}</button><button className="s3-btn ghost" onClick={back}>{t('situations.summary.12')}</button></div>
   </div>;
 }

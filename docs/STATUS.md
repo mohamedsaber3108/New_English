@@ -24,6 +24,12 @@ Live features and switches: Control Center, Go-live. Owner's commands: `docs/OWN
 | 1.6 | Coach messages per month, rollover, gifts, top-up | 🔌 `allowance`, `topup` |
 | 2.1 | Scene fields: Arabic help, partner memory, silence, map, three faces | 🔌 `scenes-plus` |
 | 2.2 | Five new scenes (17 in all) | ✅ |
+| 2.3 | Seasons and the Ramadan season. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `seasons` |
+| 2.4 | Say it again, better. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `say-again` |
+| 2.5 | Missions that fit the learner. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `missions` |
+| 2.6 | Mistakes from Arabic: bank, drill, lost sounds. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `error-bank` |
+| 2.7 | Level test v2, samples, first month. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `placement` `first-month` |
+| 2.8 | One next step and the short report. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `today` `report` |
 
 ## 1. Deploy
 

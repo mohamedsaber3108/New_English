@@ -147,6 +147,71 @@ Every command first copies `/etc/usam-language.env` to a dated backup, then rest
 - **Check:** the command ends with `OK: scenes-plus is on`
 - **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh scenes-plus`
 
+## Better level test (`placement`)
+
+- **For learners:** A four-minute test that follows the answers, with an optional speaking and writing sample. The six questions stay as the fallback.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh placement`
+- **Check:** the command ends with `OK: placement is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh placement`
+
+## My first month (`first-month`)
+
+- **For learners:** Four promises on My course, each kept by a real scene.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh first-month`
+- **Check:** the command ends with `OK: first-month is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh first-month`
+
+## One clear next step (`today`)
+
+- **For learners:** Today shows one main button, the missions and the words due, and says why.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh today`
+- **Check:** the command ends with `OK: today is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh today`
+
+## Session report (`report`)
+
+- **For learners:** Three lines after each session: what went well, one thing to fix, what comes back.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh report`
+- **Check:** the command ends with `OK: report is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh report`
+
+## Say it again, better (`say-again`)
+
+- **For learners:** After a task: one thing to change, a second try, both tries side by side, and the task again a week later.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh say-again`
+- **Check:** the command ends with `OK: say-again is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh say-again`
+
+## Missions that fit the learner (`missions`)
+
+- **For learners:** Three missions a day at the learner's level, a weekly goal and one real-life task. The server checks each one.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh missions`
+- **Check:** the command ends with `OK: missions is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh missions`
+
+## Mistakes from Arabic (`error-bank`)
+
+- **For learners:** A three-minute drill, and one short note when a learner's sentence has a known mistake.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh error-bank`
+- **Check:** the command ends with `OK: error-bank is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh error-bank`
+
+## Seasons (`seasons`)
+
+- **For learners:** The Ramadan season and the 7-day speaking challenge, with a season certificate.
+- **You give:** your yes
+- **Note:** Then open Control Center, Practice content, Seasons and show the one you want.
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh seasons`
+- **Check:** the command ends with `OK: seasons is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh seasons`
+
 ## Grammar check (`languagetool`)
 
 - **For learners:** Writing gets grammar notes from a checker on our own server.

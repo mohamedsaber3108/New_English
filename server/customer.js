@@ -18,14 +18,18 @@ import {createSocial, shortName} from './social.js';
 import {createTeacher} from './teacher.js';
 import {learnerModel} from './learnermodel.js';
 import {registerConsentRoutes, askAgeOn, record as recordConsent, history as consentHistory, KINDS as CONSENT_KINDS} from './consents.js';
-import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
-import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
+import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled, because} from './nextactivity.js';
+import {buildSessionReport, sessionReportEnabled, shortReport} from './sessionreport.js';
+import {topMissed, comesBack} from './practicefacts.js';
+import {errorBankOn, ALL_ITEMS} from './errorbank.js';
 import {exportRows as pointsExport} from './points.js';
 import {currentPrices, multiCurrencyOn, TERMS, PRODUCTS} from './prices.js';
 import {catalogOn, freshCatalog, can, planIds, publicPlans, currentVersion} from './catalog.js';
 import {loadQuoting, publicPrices, quote, cleanCountry, exponent} from './fx.js';
 import {fulfil, takeBack} from './fulfil.js';
 import {exportScenes} from './stage3/sceneplus.js';
+import {exportSeasons} from './stage3/seasons.js';
+import {exportMissions} from './stage3/missions.js';
 import {allowance, allowanceOn, topupOn, exportCredits} from './credits.js';
 import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
 import {rewardOnPayment as rewardReferrer} from './referrals.js';
@@ -375,7 +379,8 @@ export function customerRouter() {
     const {total, due} = await repo.learning.cardCounts(db, id, now); // counts only, the cards are not read
     const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
     res.setHeader('Cache-Control', 'no-store');
-    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
+    const next = nextBestActivity(model, {due, settings}), missed = errorBankOn() ? await topMissed(db, id, ALL_ITEMS) : null;
+    res.json({next, because: because(next, missed), ...(missed ? {missed} : {}), week: weeklyPlan(model, {due, cards: total, settings, now})});
   }));
   // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
   // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
@@ -393,7 +398,8 @@ export function customerRouter() {
     const {due} = await repo.learning.cardCounts(db, id, now); // a count, the cards are not read
     const next = nextBestActivity(model, {due, settings: {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level}});
     res.setHeader('Cache-Control', 'no-store');
-    res.json({report: buildSessionReport({activity, earlier, model, next})});
+    const report = buildSessionReport({activity, earlier, model, next}), missed = errorBankOn() ? await topMissed(db, id, ALL_ITEMS) : null;
+    res.json({report, short: shortReport({report, missed, back: await comesBack(db, id, now)})});
   }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
@@ -445,6 +451,8 @@ export function customerRouter() {
       consents: await consentHistory(db, u.id),
       coachMessages: await exportCredits(db, u.id),
       scenes: await exportScenes(db, u.id),
+      seasons: await exportSeasons(db, u.id),
+      missions: await exportMissions(db, u.id),
       // the same fields the learner sees on the Orders screen (no admin ids, no gateway session or order ids)
       orders: (await repo.orders.listForUser(db, u.id)).map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})})),
       supportTickets: await repo.tickets.listForUser(db, u.id),

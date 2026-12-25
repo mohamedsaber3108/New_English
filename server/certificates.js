@@ -118,22 +118,22 @@ export function reasonFrom(body = {}) {
 }
 
 // ---- pages (server-rendered, escaped) ----
-const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[ch]);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[ch]);
 // The verify URL in the QR code holds only the certificate number (no name, no level, no learner id).
 export const verifyUrl = (origin, number) => `${String(origin).replace(/\/+$/, '')}/verify/${encodeURIComponent(number)}`;
 export function qrSvg(url) {
   const {size, modules} = encodeQr(url), m = 4;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 2 * m} ${size + 2 * m}" width="160" height="160" role="img" aria-label="${esc('QR code: ' + url)}"><rect width="100%" height="100%" fill="#fff"/><path d="${qrSvgPath(modules, m)}" fill="#000"/></svg>`;
 }
-const both = (t, tag = 'p', cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''}><span lang="en" dir="ltr">${esc(t.en)}</span><br><span lang="ar" dir="rtl">${esc(t.ar)}</span></${tag}>`;
+export const both = (t, tag = 'p', cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''}><span lang="en" dir="ltr">${esc(t.en)}</span><br><span lang="ar" dir="rtl">${esc(t.ar)}</span></${tag}>`;
 // numbers, dates and level codes stay left to right inside the Arabic text
 const ltr = v => `<bdi dir="ltr">${esc(v)}</bdi>`;
-const bothFilled = (t, vars, tag = 'p', cls = '') => {
+export const bothFilled = (t, vars, tag = 'p', cls = '') => {
   const f = k => (s => s.replace(/\{(\w+)\}/g, (_, x) => `\u0000${x}\u0000`))(k);
   const render = s => esc(f(s)).replace(/\u0000(\w+)\u0000/g, (_, x) => ltr(vars[x] ?? ''));
   return `<${tag}${cls ? ` class="${cls}"` : ''}><span lang="en" dir="ltr">${render(t.en)}</span><br><span lang="ar" dir="rtl">${render(t.ar)}</span></${tag}>`;
 };
-const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>
+export const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>
 <style>body{font-family:system-ui,"IBM Plex Sans Arabic",sans-serif;margin:0;background:#f6f8f7;color:#10201b}main{max-width:720px;margin:24px auto;background:#fff;padding:32px;border:2px solid #0d6b57;border-radius:12px}h1{margin-top:0}.level{font-size:1.6rem;font-weight:700}.qr{margin-top:16px}.muted{color:#44544f;font-size:.92rem}.no-print{margin-top:16px}button{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid #0d6b57;background:#0d6b57;color:#fff;cursor:pointer}button:focus-visible{outline:3px solid #087c65;outline-offset:2px}@media print{body{background:#fff}main{border:2px solid #000;margin:0 auto}.no-print{display:none}}</style>
 </head><body><main>${body}</main></body></html>`;
 const skillsBlock = levels => Object.keys(levels || {}).length ? `${both(TEXT.skills, 'h2')}<ul>${Object.entries(levels).map(([k, v]) => `<li><span lang="en" dir="ltr">${esc(TEXT.skillNames[k].en)}: ${ltr(v)}</span> · <span lang="ar" dir="rtl">${esc(TEXT.skillNames[k].ar)}: ${ltr(v)}</span></li>`).join('')}</ul>` : '';

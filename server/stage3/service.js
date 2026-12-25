@@ -6,6 +6,16 @@ import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
 import {scenePlusOn} from './sceneplus.js';
+import {createContentSets} from './contentset.js';
+import {CONTENT_SETS} from './contentsets.js';
+import {seasonsOn, badges as seasonBadges} from './seasons.js';
+import {missionsOn} from './missions.js';
+import {errorBankOn} from '../errorbank.js';
+import {sayAgainOn} from './again.js';
+import {firstMonthOn} from './firstmonth.js';
+import {nextActivityPlanEnabled} from '../nextactivity.js';
+import {sessionReportEnabled} from '../sessionreport.js';
+import {placementV2Enabled} from '../placement.js';
 import {challengeFor} from './challenges.js';
 import {grammarConfigured} from '../grammar.js';
 import {createExperiments} from './experiments.js';
@@ -22,6 +32,7 @@ const FACTS_PAGE = 2000, BROADCAST_BATCH = 5000, PRUNE_CHUNK = 5000, PRUNE_MAX_C
 
 export function createStage3(repo) {
   let cache = null, cacheAt = 0;
+  const content = createContentSets(repo, CONTENT_SETS); // practice content the team edits (steps 2.3, 2.5, 2.6)
   const CACHE_MS = 5000;
   // C19: A/B tests on engine settings (server/stage3/experiments.js).
   const experiments = createExperiments(repo, {control, controlCached});
@@ -177,7 +188,7 @@ export function createStage3(repo) {
     const pub = publicControl(ctl);
     const situations = pub.engines.situations.enabled ? (await allSituations(db, ctl)).map(situationCard) : [];
     if (scenePlusOn()) pub.engines = {...pub.engines, situations: {...pub.engines.situations, plus: true}};
-    return {...pub, situations, grammar: grammarConfigured()};
+    return {...pub, situations, grammar: grammarConfigured(), practice: {seasons: seasonsOn(), missions: missionsOn(), errors: errorBankOn(), again: sayAgainOn(), firstMonth: firstMonthOn(), today: nextActivityPlanEnabled(), report: sessionReportEnabled(), placement: placementV2Enabled()}};
   }
 
   // ---------------- automation
@@ -495,7 +506,7 @@ export function createStage3(repo) {
     const si = streakInfo(streakFreezeEnabled() ? mergeDays(days, await readFrozen(q, userId)) : days);
     const stats = {xp: num(r.xp), streak: si.streak, freezesLeft: si.freezesLeft, frozenDays: si.frozen.length, sessions: num(r.sessions), situationsDone: num(r.situations), situationStars3: num(r.stars3), pronunciationAttempts: num(r.pron), pronunciationBest: num(r.pron_best), reviewsDone: reviews, challengesDone: num(r.challenges), todayXp: num(r.today_xp), weekXp: num(r.week_xp)};
     const g = ctl.engines.gamification;
-    return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g)};
+    return {stats, level: levelFromXp(stats.xp, g), ring: dailyRing(stats.todayXp, g), achievements: achievements(stats, g), ...(seasonsOn() ? {badges: await seasonBadges(q, userId)} : {})};
   }
   let boardCache = new Map(), settledWeek = '';
   // Monday of the current Cairo week, and how many days are left until the next Monday (1-7).
@@ -608,6 +619,6 @@ export function createStage3(repo) {
     return {byDay, topSituations: top, voice: {attempts: num(voice.n), avgScore: voice.avg == null ? null : Math.round(Number(voice.avg))}, totals: {users: num(totals.users), suspended: num(totals.suspended), active7: num(totals.active7), messages: num(totals.messages)}};
   }
 
-  return {pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig, experiments, controlFor: experiments.controlFor,
+  return {content, pruneMessages, learnerPages, control, controlCached, invalidate, saveControl, history, rollback, customSituations, allSituations, situationById, saveSituation, deleteSituation, platformConfig, experiments, controlFor: experiments.controlFor,
     rules, saveRules, learnerFacts, broadcastPreview, leagueWeek, settleLeagueWeek, leagueStanding, asLearner, cohorts, scheduled, scheduleChange, cancelScheduled, applyDue, setScheduleLog, weakSounds, recordSounds, countStep, funnel, funnelSummary, challengeCalendar, importSituations, runAutomation, runs, startScheduler, messages, markRead, broadcast, learnerStats, leaderboard, insights};
 }

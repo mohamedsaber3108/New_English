@@ -8,7 +8,8 @@ import {learnerEn} from '../client/src/i18n/areas/learner.en.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const FILES = ['main.jsx', 'Classes.jsx', 'Friends.jsx', 'Reader.jsx', 'arHelp.jsx', 'stage3/Situations.jsx', 'stage3/ScenePlus.jsx', 'stage3/Trophy.jsx', 'stage3/VoiceStudio.jsx', 'stage3/PitchOverlay.jsx', 'voice/consentGate.jsx'];
+const FILES = ['main.jsx', 'Classes.jsx', 'Friends.jsx', 'Reader.jsx', 'arHelp.jsx', 'stage3/Situations.jsx', 'stage3/ScenePlus.jsx', 'stage3/Trophy.jsx', 'stage3/VoiceStudio.jsx', 'stage3/PitchOverlay.jsx', 'voice/consentGate.jsx',
+  'practice/TaskBox.jsx', 'practice/Cards.jsx', 'practice/Drills.jsx', 'practice/FirstMonth.jsx', 'retry/Again.jsx', 'today/Today.jsx', 'placement/Placement.jsx'];
 const read = f => readFile(new URL('../client/src/' + f, import.meta.url), 'utf8');
 const sources = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await read(f)])));
 const all = Object.values(sources).join('\n');
@@ -24,7 +25,7 @@ ok(keys.every(k => !Object.hasOwn(messages, k)), 'the learner texts are English 
 
 console.log('-- the screens');
 const used = new Set([...all.matchAll(/\bt\('([a-z0-9_.]+)'/g)].map(m => m[1]));
-const learnerUsed = [...used].filter(k => /^(app|classes|friends|reader|situations|trophy|voice|pitch|arhelp)\./.test(k));
+const learnerUsed = [...used].filter(k => /^(app|classes|friends|reader|situations|trophy|voice|pitch|arhelp|practice)\./.test(k));
 const missing = learnerUsed.filter(k => !Object.hasOwn(messagesEn, k));
 ok(missing.length === 0, `every key a learner screen calls exists (${missing.slice(0, 3).join(', ')})`);
 const unused = keys.filter(k => !used.has(k));

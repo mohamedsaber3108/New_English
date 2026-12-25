@@ -40,7 +40,7 @@ export function UpgradePanel({onClose, freePlan, trial, onTrial}) {
 function LockBadge() { return <span className="cx-lock" title={t('course.lock.title')}><Lock size={13}/> {t('course.lock.label')}</span>; }
 function FreeBadge() { return <span className="cx-free">{t('course.lock.free')}</span>; }
 
-export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
+export function CoursePage({profile, freePlan, openLesson, onUpgrade, month}) {
   useLang();
   const done = doneLessons(profile), next = nextLesson(profile, freePlan), total = courseTotals();
   const custom = useCustomLessons(), [tests, reloadTests] = useUnitTests(), [testing, setTesting] = useState(null);
@@ -56,6 +56,7 @@ export function CoursePage({profile, freePlan, openLesson, onUpgrade}) {
     </header>
     {freePlan && <div className="cx-freebar"><Sparkles size={18}/><p>{t('course.page.free_note', {v0: FREE_PLAN.lessons.length})}</p><button type="button" onClick={onUpgrade}>{t('course.page.unlock')} <ArrowRight size={15}/></button></div>}
     <div className="cx-extras"><GoalCard/><InviteCard/></div>
+    {month}
     <div className="cx-units">{COURSE.map((u, ui) => {
       const extra = (custom || []).filter(l => l.unit === u.id), lessons = [...u.lessons, ...extra];
       const pr = unitProgress({...u, lessons}, done);

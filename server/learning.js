@@ -144,7 +144,10 @@ export function createLearning(repo) {
       await L.lockUser(t, user.id); // serializes this learner's writes: daily cap and card count stay exact
       if (a.clientId) { const dup = await L.byClientId(t, user.id, a.clientId); if (dup) return {activity: dup, duplicate: true}; }
       const today = await L.countXpActivitiesOnDay(t, user.id, day);
-      const xp = today < DAILY_XP_ACTIVITIES() ? XP_PER_ACTIVITY : 0;
+      // Step 2.4: the first repeat of a task on a day earns XP, further repeats of it do not.
+      const task = typeof a.metrics.task === 'string' ? a.metrics.task.slice(0, 80) : null;
+      const same = task ? Number((await t.query("SELECT count(*) AS n FROM learning_activities WHERE user_id = $1 AND day = $2 AND metrics->>'task' = $3", [user.id, day, task])).rows[0].n) : 0;
+      const xp = today < DAILY_XP_ACTIVITIES() && same < 2 ? XP_PER_ACTIVITY : 0;
       const activity = {id: randomUUID(), userId: user.id, ...a, xp, day, createdAt: new Date(now).toISOString()};
       await L.insertActivity(t, activity);
       // FEA-11: points in the same transaction (learner row locked above); nothing when POINTS_LEDGER is off

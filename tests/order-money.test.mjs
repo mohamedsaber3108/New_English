@@ -41,6 +41,8 @@ try {
   paid('USL-OLD1', 300, 'EGP', {status: 'REFUNDED', totalRefundedAmount: 300}); await back('USL-OLD1');
   ok((await call('/customer/access', {cookie: a})).data.english === false, 'and refunds, which ends its access');
 
+  const sum = o => Object.values(o).reduce((x, y) => x + y, 0), figures = async () => { const k = await repo.kpiDaily(db, {sinceDay: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10)}); return [sum(k.revenueEGP), sum(k.revenueUSD)]; };
+  const earlier = await figures(); // the CI database is shared with the other suites
   console.log('-- Egypt');
   let o = await order(a, {expectedAmount: 299, currency: 'EGP'});
   ok(o.status === 201 && sessions.at(-1).order.amount === '299.00' && sessions.at(-1).order.currency === 'EGP', 'no country: EGP 299 goes to the gateway');
@@ -65,8 +67,8 @@ try {
   const cat = (await call('/customer/catalog')).data; ok(cat.plans.length === 3 && cat.currency === 'EGP' && cat.prices.essential.monthly === 299 && cat.multiCurrency === true, 'the catalog keeps its old fields and adds the plans');
 
   console.log('-- figures are never added together');
-  const k = await repo.kpiDaily(db, {sinceDay: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10)});
-  ok(Object.values(k.revenueEGP).reduce((x, y) => x + y, 0) === 299 && Object.values(k.revenueUSD).reduce((x, y) => x + y, 0) === 5.99, 'EGP 299 and USD 5.99, apart');
+  const after = await figures();
+  ok(Math.round((after[0] - earlier[0]) * 100) === 29900 && Math.round((after[1] - earlier[1]) * 100) === 599, 'EGP 299 and USD 5.99, apart');
 
   console.log('-- top-up');
   o = await order(b, {plan: 'topup-3000', term: 'once', country: 'IN'}); ok(o.status === 201 && sessions.at(-1).order.amount === '1.99', 'a top-up is an order without a term');

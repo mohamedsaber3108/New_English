@@ -31,3 +31,25 @@ export function focusSentences(ids = [], max = 8) {
   for (const id of use) for (const s of SOUND_SENTENCES[id]) if (!seen.has(s.text) && out.length < max) { seen.add(s.text); out.push({...s, sound: id}); }
   return out;
 }
+
+// Step 2.6: pairs of words that differ in one sound Arabic does not separate (or that an Egyptian ear joins).
+export const SOUND_PAIRS = {
+  'p-b': [['pear', 'bear'], ['pack', 'back'], ['cap', 'cab'], ['pie', 'buy'], ['rope', 'robe'], ['pin', 'bin']],
+  'v-f': [['van', 'fan'], ['very', 'ferry'], ['leave', 'leaf'], ['save', 'safe'], ['view', 'few']],
+  'i-ee': [['ship', 'sheep'], ['live', 'leave'], ['fill', 'feel'], ['sit', 'seat'], ['chip', 'cheap'], ['hit', 'heat']],
+  'th-s': [['think', 'sink'], ['thing', 'sing'], ['mouth', 'mouse'], ['path', 'pass']],
+  'th-z': [['breathe', 'breeze'], ['clothe', 'close'], ['bathe', 'bays']],
+  'ch-sh': [['chair', 'share'], ['cheap', 'sheep'], ['watch', 'wash'], ['chip', 'ship'], ['catch', 'cash']],
+};
+// Ten questions: the learner's weakest sounds first, then the others in turn. One word of a pair is the answer.
+export function soundRound(weak = [], n = 10, random = Math.random) {
+  const alias = {'th-t': 'th-s', 'th-d': 'th-z'}, mine = [...new Set(weak.map(id => alias[id] || id))].filter(id => Object.hasOwn(SOUND_PAIRS, id));
+  const order = [...mine, ...mine, ...Object.keys(SOUND_PAIRS)], used = new Set(), out = [];
+  for (let i = 0; out.length < n && i < 200; i++) {
+    const sound = order[i % order.length], left = SOUND_PAIRS[sound].filter(p => !used.has(sound + p[0]));
+    if (!left.length) continue;
+    const pair = left[Math.floor(random() * left.length)]; used.add(sound + pair[0]);
+    out.push({sound, label: SOUND_LABELS[sound], pair, answer: pair[random() < .5 ? 0 : 1]});
+  }
+  return out;
+}
