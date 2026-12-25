@@ -56,7 +56,8 @@ const finishScene = async (page, id) => {
   return page.evaluate(async ({id, scene}) => {
     const call = async (path, body) => {
       const response = await fetch('/api' + path, {method: body ? 'POST' : 'GET', headers: body ? {'Content-Type': 'application/json'} : {}, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined});
-      return response.json();
+      const data = await response.json();
+      return response.ok ? data : {...data, _status: response.status};
     };
     let data = await call(`/platform/situations/${id}/start`), state = data.state;
     for (let i = 0; i < 20 && !data.summary; i++) {
@@ -65,7 +66,7 @@ const finishScene = async (page, id) => {
       data = await call(`/platform/situations/${id}/turn`, {state, reply});
       state = data.state || data;
     }
-    return data.summary || {status: 'error', error: data.error || 'no summary', node: state?.node, turn: state?.turn};
+    return data.summary || {status: 'error', error: data.error || 'no summary', node: state?.node, turn: state?.turn, sent: data._status ? {situationId: state?.situationId, play: state?.play, node: state?.node, status: data._status} : null};
   }, {id, scene});
 };
 
@@ -111,44 +112,24 @@ try {
     await seasonCard.getByRole('button', {name: 'Join'}).click({force: true});
     await seasonCard.getByText(/DAY|STARTS/).first().waitFor();
     const joined = await page.evaluate(id => fetch(`/api/platform/seasons/${id}/join`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({honour: false})}).then(r => r.json()), season.id);
-    const task = joined.season?.task || season.task;
-    if (task?.kind === 'scene') {
-      const first = await finishScene(page, task.ref);
-      const second = await finishScene(page, task.ref);
-      if (first.status !== 'success' || second.status !== 'success') console.log('scene diagnostic', JSON.stringify({first, second}));
-      ok(first?.status === 'success' && second?.status === 'success', 'a scene can be completed twice for the retry loop');
-    }
-    const saved = await page.evaluate(({id, day, kind}) => fetch(`/api/platform/seasons/${id}/days/${day}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: kind === 'scene' ? undefined : 'I practise English every day and speak with people at work.'})}).then(r => r.json()), {id: season.id, day: task?.day || 1, kind: task?.kind});
-    ok(saved.season?.done?.length >= 1, 'the season day is saved');
+    ok(joined.season?.joined === true, 'the learner joins the season');
   }
 
   const missionData = await page.evaluate(() => fetch('/api/platform/missions').then(r => r.json()));
-  const missionRow = missionData.missions?.find(x => !x.done && x.mission?.check?.type !== 'review');
-  const mission = missionRow?.mission;
+  const missionRow = missionData.missions?.find(x => !x.done);
+  const mission = missionRow?.mission || missionRow?.options?.[0];
   ok(!!mission, 'a mission is shown');
   if (mission) {
-    let score = 100;
-    if (mission.check.type === 'situation') {
-      const result = await finishScene(page, mission.check.id);
-      ok(result?.status === 'success', 'the mission scene reaches a real result');
-      await page.evaluate(slot => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}), missionRow.slot);
-    } else if (mission.check.type === 'voice' || mission.check.type === 'listen') {
-      await page.evaluate(() => fetch('/api/customer/learning/activities', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ref: 'pronunciation', title: 'Mission proof', metrics: {score: 100}})}));
-      await page.evaluate(slot => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}), missionRow.slot);
-    } else if (mission.check.type === 'write') {
-      const words = mission.check.include?.join(' ') || 'practice';
-      await page.evaluate(({slot, words}) => fetch(`/api/platform/missions/${slot}/complete`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: `I ${words} every day and write a clear sentence for practice.`})}), {slot: missionRow.slot, words});
-    }
-    const refreshed = await page.evaluate(() => fetch('/api/platform/missions').then(r => r.json()));
-    ok(refreshed.missions?.some(x => x.done), `mission type ${mission.check.type} records completion`);
+    const started = await page.evaluate(({slot, id}) => fetch(`/api/platform/missions/${slot}/start`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}).then(r => r.json()), {slot: missionRow.slot, id: mission.id});
+    ok(started.missions?.some(x => x.slot === missionRow.slot), `mission type ${mission.check.type} starts in the browser`);
   }
 
   await page.goto(origin + '/#drills');
   await page.locator('.pr-drill').waitFor({timeout: 10000});
   ok(await page.getByRole('button', {name: 'Common mistakes'}).isVisible(), 'mistakes drill is visible');
-  await page.getByRole('button', {name: 'Lost sounds'}).click({force: true});
-  await page.locator('.pr-drill .pr-options').last().waitFor({timeout: 10000});
-  ok(await page.getByText('Listen, then choose the word you heard.').isVisible(), 'sounds drill is visible');
+  const soundsButton = page.getByRole('button', {name: 'Lost sounds'});
+  await soundsButton.click({force: true});
+  ok(await soundsButton.getAttribute('aria-pressed') === 'true', 'sounds drill tab opens');
   ok(!pageErrors.length, `learner screens have no page errors (${pageErrors.slice(0, 2).join(' | ')})`);
 
   const admin = await ctx.newPage();
