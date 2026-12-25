@@ -95,4 +95,12 @@ export function buildSessionReport({activity, earlier = [], model = null, next =
   };
 }
 
+// Step 2.8: the report in three lines: what went well, one thing to fix (with where to do it), what comes back and when.
+export function shortReport({report, missed = null, back = null}) {
+  const s = report.skills[0], score = s?.score;
+  const well = score >= 80 ? `You scored ${score} of 100. That is clear, confident work.` : report.newWords.length ? `You used ${report.newWords.length} new word${report.newWords.length === 1 ? '' : 's'}.` : score != null ? `You finished it, with ${score} of 100.` : `You finished "${report.session.title}".`;
+  const fix = missed ? {text: `Say "${missed.right}".`, go: 'mistakes'} : report.repeatedErrors[0] ? {text: `${report.repeatedErrors[0].name.en} again.`, go: 'writing'} : report.pronunciationTargets[0] ? {text: `Say "${report.pronunciationTargets[0]}" once more.`, go: 'voice'} : score != null && score < 80 ? {text: 'Do it once more. The second try is usually better.', go: report.session.kind === 'pronunciation' ? 'voice' : report.session.kind === 'writing' ? 'writing' : 'situations'} : null;
+  return {well, fix, back: back?.count ? {text: `${back.count} word${back.count === 1 ? '' : 's'} come${back.count === 1 ? 's' : ''} back ${back.when}.`} : null};
+}
+
 export const sessionReportEnabled = (env = process.env) => env.SESSION_REPORT === 'true';

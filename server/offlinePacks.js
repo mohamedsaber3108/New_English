@@ -6,6 +6,7 @@
 //   - a pack is a static file, so the service worker policy (pages and /api are never cached) stays as it is.
 //   - each pack carries a content hash; the app shows "update" when the hash on the server changed.
 import {BUILTIN_SITUATIONS} from './stage3/situations.js';
+import {fillSay} from './stage3/roleplay.js';
 import {READER_TEXTS} from '../client/src/readerTexts.js';
 
 export const PACKS_CACHE = 'usam-language-packs';
@@ -29,7 +30,7 @@ export function contentHash(text) {
 const sceneForPack = s => ({id: s.id, title: s.title, level: s.level, category: s.category || 'Daily life', place: s.place, minutes: s.minutes || 4,
   partner: {name: s.partner.name, role: s.partner.role}, learnerRole: s.learnerRole || 'You', goal: s.goal,
   vocabulary: (s.vocabulary || []).slice(0, 30), goals: s.goals.map(g => ({id: g.id, label: g.label})), start: s.start,
-  nodes: Object.fromEntries(Object.entries(s.nodes).map(([id, n]) => [id, {say: n.say, ...(n.hint ? {hint: n.hint} : {}), ...(n.end ? {end: n.end} : {}),
+  nodes: Object.fromEntries(Object.entries(s.nodes).map(([id, n]) => [id, {say: fillSay(n.say), ...(n.hint ? {hint: n.hint} : {}), ...(n.end ? {end: n.end} : {}),
     intents: (n.intents || []).map(i => ({id: i.id, label: i.label || i.id, match: i.match.slice(0, 20), ...(i.next ? {next: i.next} : {}), ...(i.goal ? {goal: i.goal} : {}), ...(i.reply ? {reply: i.reply} : {})}))}]))});
 const textForPack = t => ({id: t.id, title: t.title, level: t.level, minutes: t.minutes || 2, sentences: t.sentences.slice(0, 40), glossary: t.glossary || {}, questions: (t.questions || []).slice(0, 6)});
 

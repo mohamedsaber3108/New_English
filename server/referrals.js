@@ -69,10 +69,10 @@ export async function rewardOnPayment(q, userId, order, {env = process.env, now 
     const done = Number((await q.query('SELECT count(*) AS n FROM referrals WHERE referrer_id = $1 AND rewarded_at IS NOT NULL', [ref.referrer_id])).rows[0].n);
     if (done >= MAX_REWARDS) { await q.query('RELEASE SAVEPOINT referral_reward'); return {rewarded: false, reason: 'cap'}; }
     const language = order?.language || 'English', t = now();
-    const prior = (await q.query('SELECT plan, expires_at, order_reference, source, granted_by, granted_at FROM entitlements WHERE user_id = $1 AND language = $2 FOR UPDATE', [ref.referrer_id, language])).rows[0];
+    const prior = (await q.query('SELECT plan, expires_at, order_reference, source, granted_by, granted_at, catalog_versions FROM entitlements WHERE user_id = $1 AND language = $2 FOR UPDATE', [ref.referrer_id, language])).rows[0];
     const base = prior ? Math.max(t, Number(prior.expires_at)) : t, expiresAt = base + REWARD_DAYS * DAY;
     await repo.entitlements.set(q, ref.referrer_id, language, prior
-      ? {plan: prior.plan, expiresAt, orderReference: prior.order_reference, source: prior.source, grantedBy: prior.granted_by, grantedAt: prior.granted_at}
+      ? {plan: prior.plan, expiresAt, orderReference: prior.order_reference, source: prior.source, grantedBy: prior.granted_by, grantedAt: prior.granted_at, catalogVersions: prior.catalog_versions}
       : {plan: 'essential', expiresAt, source: 'referral'});
     await q.query('UPDATE referrals SET rewarded_at = now(), order_reference = $2, reward_days = $3 WHERE id = $1', [ref.id, order?.reference || null, REWARD_DAYS]);
     await q.query('RELEASE SAVEPOINT referral_reward');

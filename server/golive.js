@@ -25,7 +25,24 @@ export const GOLIVE_ITEMS = [
   {id: 'weekly', name: 'Weekly progress email', what: 'One email a week with the learner\'s progress.', needs: 'ses', set: {WEEKLY_EMAIL: 'on'}, keys: [
     KEY('WEEKLY_EMAIL_SECRET', 'Unsubscribe-link secret', {secret: true, generate: true})]},
   {id: 'ai', name: 'Live AI coach', what: 'The coach answers live; without it, guided practice stays open.', test: 'ai', keys: [
-    KEY('OPENAI_API_KEY', 'AI provider key', {secret: true})]},
+    KEY('OPENAI_API_KEY', 'AI provider key', {secret: true}), KEY('OPENAI_MODEL', 'Model name from the provider\'s price page', {fallback: 'gpt-4o-mini', optional: true}),
+    KEY('AI_MONTHLY_LIMIT_USD', 'Most to spend on AI in one month, in US dollars', {fallback: '50', optional: true}),
+    KEY('AI_PRICE_IN_PER_1K_MICRO', 'Provider price for input: millionths of a dollar per 1,000 tokens (USD 0.10 per 1M = 100)', {fallback: '100', optional: true}),
+    KEY('AI_PRICE_OUT_PER_1K_MICRO', 'Provider price for output, the same way (USD 0.50 per 1M = 500)', {fallback: '500', optional: true})]},
+  {id: 'catalog', name: 'Plan catalog', what: 'What Free, Pro and Max include comes from the Plans screen, and Pro opens the coach with its own allowance.', set: {PLAN_CATALOG: 'on'}, note: 'Look at the preview in Prices & plans first.'},
+  {id: 'currencies', name: 'Dollar prices and other currencies', what: 'A learner outside Egypt sees the price in dollars and in the local currency.', set: {MULTI_CURRENCY: 'on'}, note: 'Then open Prices & plans and press "Use the 2026 prices".', keys: [
+    KEY('FX_SOURCE_URL', 'Where the daily exchange rates come from', {fallback: 'https://open.er-api.com/v6/latest/USD'})]},
+  {id: 'allowance', name: 'Coach messages per month', what: 'Learners see how many coach messages are left; a failed answer does not use one.', needs: 'catalog', set: {COACH_ALLOWANCE: 'on'}},
+  {id: 'topup', name: 'Extra coach messages', what: 'A learner who used this month\'s messages can buy 3,000 more.', needs: 'allowance', set: {COACH_TOPUP: 'on'}, note: 'The top-up needs a price in Prices & plans.'},
+  {id: 'scenes-plus', name: 'Scenes that teach', what: 'Arabic help inside a scene, partners who remember, a map of scenes done alone, and three faces for how the learner felt.', set: {SCENE_PLUS: 'on'}},
+  {id: 'placement', name: 'Better level test', what: 'A four-minute test that follows the answers, with an optional speaking and writing sample. The six questions stay as the fallback.', set: {PLACEMENT_V2: 'true'}},
+  {id: 'first-month', name: 'My first month', what: 'Four promises on My course, each kept by a real scene.', set: {FIRST_MONTH: 'on'}},
+  {id: 'today', name: 'One clear next step', what: 'Today shows one main button, the missions and the words due, and says why.', set: {NEXT_ACTIVITY_PLAN: 'true'}},
+  {id: 'report', name: 'Session report', what: 'Three lines after each session: what went well, one thing to fix, what comes back.', set: {SESSION_REPORT: 'true'}},
+  {id: 'say-again', name: 'Say it again, better', what: 'After a task: one thing to change, a second try, both tries side by side, and the task again a week later.', set: {SAY_AGAIN: 'on'}},
+  {id: 'missions', name: 'Missions that fit the learner', what: 'Three missions a day at the learner\'s level, a weekly goal and one real-life task. The server checks each one.', set: {MISSIONS: 'on'}},
+  {id: 'error-bank', name: 'Mistakes from Arabic', what: 'A three-minute drill, and one short note when a learner\'s sentence has a known mistake.', set: {ERROR_BANK: 'on'}},
+  {id: 'seasons', name: 'Seasons', what: 'The Ramadan season and the 7-day speaking challenge, with a season certificate.', set: {SEASONS: 'on'}, note: 'Then open Control Center, Practice content, Seasons and show the one you want.'},
   {id: 'languagetool', name: 'Grammar check', what: 'Writing gets grammar notes from a checker on our own server.', test: 'languagetool', keys: [
     KEY('LANGUAGETOOL_URL', 'Address of the checker', {fallback: 'http://127.0.0.1:8081'})]},
   {id: 'sentences', name: 'Example sentences', what: 'Real example sentences with Arabic under a word.', set: {SENTENCES: 'on'}, test: 'sentences', note: 'Import the sentences first: scripts/import-tatoeba.mjs.'},
@@ -63,10 +80,11 @@ const TESTS = {
     const r = await mailer.send({to, subject: 'USAM Language: test email', text: 'Email works. You can delete this message.'});
     return r.ok ? {ok: true, detail: `Sent to ${to}.`} : {ok: false, detail: `Not sent: ${r.error || 'unknown reason'}.`};
   },
-  async ai({ai = chat}) {
+  async ai({ai = chat, env}) {
+    const model = env.OPENAI_MODEL || 'gpt-4o-mini';
     if (ai === chat && !aiConfigured()) return {ok: false, detail: 'No key.'};
-    try { await ai({messages: [{role: 'user', content: 'Reply with the word ready.'}], temperature: 0, feature: 'selftest', maxTokens: 16}); return {ok: true, detail: 'The provider answered.'}; }
-    catch (e) { return {ok: false, detail: `The provider did not answer: ${e.kind || 'error'}.`}; }
+    try { await ai({messages: [{role: 'user', content: 'Reply with the word ready.'}], temperature: 0, feature: 'selftest', maxTokens: 16}); return {ok: true, detail: `The model ${model} answered.`}; }
+    catch (e) { return {ok: false, detail: `The model ${model} did not answer: ${e.kind || 'error'}. Check the model name and the key.`}; }
   },
   async languagetool({env, lt = ltPatterns}) {
     const r = await lt('She go to work yesterday and she are happy.', {env});

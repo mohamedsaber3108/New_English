@@ -5,10 +5,11 @@ import {bestVoice} from '../voice/naturalVoice.js';
 import {publicControl} from '../../../server/stage3/control.js';
 import {scorePronunciation} from '../../../server/stage3/pronounce.js';
 import {startSituation, roleplayTurn, summarise, situationCard} from '../../../server/stage3/roleplay.js';
-import {BUILTIN_SITUATIONS} from '../../../server/stage3/situations.js';
 import {challengeFor} from '../../../server/stage3/challenges.js';
 import {achievements, levelFromXp, dailyRing, leagueTable} from '../../../server/stage3/gamify.js';
 
+// The scene library is only needed by the static preview (the live site asks the server), so it is its own file.
+const scenes = () => import('../../../server/stage3/situations.js').then(m => m.BUILTIN_SITUATIONS);
 export const STATIC = import.meta.env.VITE_STATIC_PREVIEW === 'true';
 
 async function call(path, body, method) {
@@ -29,11 +30,11 @@ const localStats = profile => ({xp: profile?.xp || 0, streak: profile?.streak ||
 
 export const platform = {
   async config() {
-    if (STATIC) return {...publicControl(null), situations: BUILTIN_SITUATIONS.map(situationCard)};
+    if (STATIC) return {...publicControl(null), situations: (await scenes()).map(situationCard)};
     return call('config');
   },
   async challenge() {
-    if (STATIC) return {challenge: challengeFor(today(), undefined, BUILTIN_SITUATIONS), done: false};
+    if (STATIC) return {challenge: challengeFor(today(), undefined, await scenes()), done: false};
     return call('challenge');
   },
   async score(body) {
@@ -41,13 +42,18 @@ export const platform = {
     return call('pronunciation/score', body);
   },
   async start(id) {
-    if (STATIC) { const s = BUILTIN_SITUATIONS.find(x => x.id === id); const state = startSituation(s); return {state, reply: state.transcript[0].text, suggestions: (s.nodes[s.start].intents || []).slice(0, 3).map(i => i.label)}; }
+    if (STATIC) { const s = (await scenes()).find(x => x.id === id); const state = startSituation(s); return {state, reply: state.transcript[0].text, suggestions: (s.nodes[s.start].intents || []).slice(0, 3).map(i => i.label)}; }
     return call(`situations/${encodeURIComponent(id)}/start`, {});
   },
-  async turn(id, state, reply) {
-    if (STATIC) { const s = BUILTIN_SITUATIONS.find(x => x.id === id); const out = roleplayTurn(s, state, reply); return {...out, summary: out.status !== 'ongoing' ? summarise(s, out) : null}; }
-    return call(`situations/${encodeURIComponent(id)}/turn`, {state, reply});
+  async turn(id, state, reply, extra) {
+    if (STATIC) { const s = (await scenes()).find(x => x.id === id); const out = roleplayTurn(s, state, reply); return {...out, summary: out.status !== 'ongoing' ? summarise(s, out) : null}; }
+    return call(`situations/${encodeURIComponent(id)}/turn`, {state, reply, ...extra});
   },
+  // Step 2.1 (SCENE_PLUS): null for a visitor, or when the switch is off.
+  async sceneMap() { if (STATIC) return null; try { return await call('situations/map'); } catch { return null; } },
+  async feeling(play, feeling) { return call('situations/feeling', {play, feeling}); },
+  async sceneMemory() { if (STATIC) return null; try { return await call('me/scene-memory'); } catch { return null; } },
+  async forgetScene(what) { return call('me/scene-memory/forget', what); },
   async me(profile, gamification) {
     if (STATIC) { const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification)}; }
     try { return await call('me'); } catch (e) { if (e.status !== 401) throw e; const stats = localStats(profile); return {stats, level: levelFromXp(stats.xp, gamification), ring: dailyRing(stats.todayXp, gamification), achievements: achievements(stats, gamification), local: true}; }
@@ -72,11 +78,11 @@ export const speechSupport = () => ({tts: 'speechSynthesis' in globalThis, stt: 
 export function pickVoice(accent = 'en-US') {
   return bestVoice(accent);
 }
-export function speak(text, {rate = 1, accent = 'en-US', onBoundary, onEnd} = {}) {
+export function speak(text, {rate = 1, accent = 'en-US', volume = 1, onBoundary, onEnd} = {}) {
   if (!('speechSynthesis' in globalThis)) return false;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = accent; u.rate = rate; const v = pickVoice(accent); if (v) u.voice = v;
+  u.lang = accent; u.rate = rate; u.volume = volume; const v = pickVoice(accent); if (v) u.voice = v;
   if (onBoundary) u.onboundary = e => onBoundary(e.charIndex);
   u.onend = () => onEnd?.(); u.onerror = () => onEnd?.();
   speechSynthesis.speak(u);

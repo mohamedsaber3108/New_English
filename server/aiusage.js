@@ -11,10 +11,13 @@ export function estimateCostMicro(tokensIn, tokensOut, env = process.env) {
 // Live-AI requests allowed per learner per Cairo day. Per plan:
 //   AI_DAILY_CAP_ESSENTIAL, AI_DAILY_CAP_PLUS; each falls back to AI_DAILY_REQUESTS_PER_USER, then to 150 (the old single value).
 // No cap number is chosen for real use until 30 days of data with 30+ paying learners exist (PLAN.md E-8).
-export function dailyCap(plan, env = process.env) {
+// limit (step 1.6): the plan catalog's coach.daily; the environment caps then only lower it when they are set.
+export function dailyCap(plan, env = process.env, limit = null) {
   const pick = v => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : null; };
   const fallback = pick(env.AI_DAILY_REQUESTS_PER_USER) ?? 150;
-  return (plan === 'plus' ? pick(env.AI_DAILY_CAP_PLUS) : pick(env.AI_DAILY_CAP_ESSENTIAL)) ?? fallback;
+  const own = plan === 'plus' ? pick(env.AI_DAILY_CAP_PLUS) : pick(env.AI_DAILY_CAP_ESSENTIAL);
+  if (limit != null) return Math.min(limit, own ?? pick(env.AI_DAILY_REQUESTS_PER_USER) ?? limit);
+  return own ?? fallback;
 }
 
 // Number of the day's live calls at which a learner counts as "near the limit" (80% of the plan's cap, at least 1).
@@ -42,7 +45,7 @@ export function createAiSwitch({db, repo, cacheMs = 3000, now = () => Date.now()
 
 // Arabic count + noun: 1 ساعة, 2 ساعتين, 3-10 ساعات, 11+ ساعة (same pattern for minutes).
 // The text follows «بعد حوالي», so the dual is in the genitive form (ساعتين / دقيقتين), not ساعتان / دقيقتان.
-const AR_UNITS = {hour: ['ساعة', 'ساعتين', 'ساعات'], minute: ['دقيقة', 'دقيقتين', 'دقائق']};
+const AR_UNITS = {hour: ['ساعة', 'ساعتين', 'ساعات'], minute: ['دقيقة', 'دقيقتين', 'دقائق'], day: ['يوم', 'يومين', 'أيام']};
 export function arCount(n, unit) {
   const [one, two, few] = AR_UNITS[unit];
   if (n === 1) return one;

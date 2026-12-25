@@ -34,7 +34,11 @@ import {DATASETS, isDataset, buildExport} from './exports.js';
 import {winbackReport, parseDraft, draftHash, DRAFT_KEY as WINBACK_DRAFT_KEY} from './winback.js';
 import {LANDING_KEY, parseContent, saveDraft, publishDraft, restorePrevious, clearPublished, contentHash, adminView as landingAdminView} from './landing.js';
 import {ALERT_RULES, SNOOZE_HOURS, canSeeRule, canActOnRule, evaluateRules} from './alerts.js';
-import {currentPrices, parsePriceChange} from './prices.js';
+import {currentPrices, parsePriceChange, startDate, multiCurrencyOn, PRODUCTS, PRICES_2026} from './prices.js';
+import {featureList, DEFAULT_CATALOG, catalogOn, currentVersion, loadCatalog, saveCatalog, planIds, boughtUnder} from './catalog.js';
+import {fxState, parseCurrency, ROUNDINGS, ATTRIBUTION, FX_ALERT} from './fx.js';
+import {fulfil, takeBack} from './fulfil.js';
+import {allowanceOn, grantGift} from './credits.js';
 import {createStage3} from './stage3/service.js';
 import {registerControlRoutes} from './stage3/admin-routes.js';
 import {rewardOnPayment as rewardReferrer} from './referrals.js';
@@ -82,7 +86,7 @@ export const can = (role, perm) => isRole(role) && ROLES[role].permissions.inclu
 // ADM-9: the permission each overview figure and each KPI needs on top of dashboard.read.
 export const OVERVIEW_NEEDS = {users: 'users.read', suspended: 'users.read', verified: 'users.read', activeEntitlements: 'users.read',
   paidOrders: 'orders.read', pendingOrders: 'orders.read', refundedOrders: 'orders.read', revenuePaidEGP: 'orders.read', openTickets: 'support.read', newLeads: 'leads.read'};
-export const KPI_NEEDS = {signups: 'users.read', activeLearners: 'users.read', paidOrders: 'orders.read', revenueEGP: 'orders.read'};
+export const KPI_NEEDS = {signups: 'users.read', activeLearners: 'users.read', paidOrders: 'orders.read', revenueEGP: 'orders.read', revenueUSD: 'orders.read'};
 // Keeps only the fields the role may read. A field with no entry in needs is dropped too (closed by default).
 const allowedFields = (role, obj, needs) => Object.fromEntries(Object.entries(obj).filter(([k]) => needs[k] && can(role, needs[k])));
 
@@ -156,7 +160,7 @@ const stepUp = (req, res, next) => {
   res.status(403).json({error: STEP_UP_MESSAGE, stepUp: true});
 };
 
-export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry(), aiSwitch = null, aiConfigured = () => false, stage3 = null} = {}) {
+export function adminRouter(customer, {leadsFile, integrations = () => ({}), configFindings = () => [], engines = createEngineRegistry(), aiSwitch = null, spendStop = null, aiConfigured = () => false, stage3 = null} = {}) {
   const router = express.Router();
   const {repo} = customer;
   const control = stage3 || createStage3(repo);
@@ -448,15 +452,15 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   // effective date; it needs prices.write (owner only by default), a recent step-up, a reason, and is audited.
   router.get('/admin/prices', requireAdmin('orders.read'), async (_req, res) => {
     try {
-      const d = await db(), {rows} = await currentPrices(d, repo);
-      res.json({currency: 'EGP', unit: 'minor (piastres): 30000 = EGP 300', current: rows, history: await repo.priceBook.history(d)});
+      const d = await db(), {rows, all} = await currentPrices(d, repo);
+      res.json({currency: 'EGP', unit: 'minor (piastres): 30000 = EGP 300', current: rows, all, history: await repo.priceBook.history(d), ...await plansView(d)});
     } catch (e) { fail(res, e); }
   });
   router.post('/admin/prices', requireAdmin('prices.write'), stepUp, async (req, res) => {
     try {
       const reason = reasonOf(req), p = parsePriceChange(req.body);
       const out = await (await db()).tx(async q => {
-        const before = (await currentPrices(q, repo)).rows.find(r => r.plan === p.plan && r.term === p.term && r.currency === p.currency) || null;
+        const before = (await currentPrices(q, repo)).all.find(r => r.plan === p.plan && r.term === p.term && r.currency === p.currency) || null;
         const row = {id: randomUUID(), ...p, createdBy: req.admin.id, reason};
         await repo.priceBook.add(q, row);
         await audit(q, {event: 'price_changed', actor: actorOf(req), target: {type: 'price', id: `${p.plan}/${p.term}/${p.currency}`},
@@ -465,6 +469,73 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       });
       res.status(201).json({price: out});
     } catch (e) { if (isUniqueViolation(e)) return res.status(409).json({error: 'A price for this plan and term already starts at that time.'}); fail(res, e); }
+  });
+
+  // Steps 1.2 and 1.3: plans, currencies and taxes in the same screen. A catalog save is a new version; old ones stay.
+  const plansView = async d => {
+    const versions = await loadCatalog(d), now = Date.now();
+    const learners = Object.fromEntries((await d.query('SELECT plan, count(*)::int AS n FROM entitlements WHERE language = $1 AND expires_at > $2 GROUP BY plan', ['English', now])).rows.map(r => [r.plan, Number(r.n)]));
+    const {currencies} = await fxState(d), alert = await repo.meta.get(d, FX_ALERT);
+    return {catalog: {on: catalogOn(), current: currentVersion(now), versions, learners, features: featureList()},
+      products: Object.entries(PRODUCTS).map(([id, p]) => ({id, name: p.name})), multiCurrency: multiCurrencyOn(), prices2026: PRICES_2026, roundings: ROUNDINGS,
+      currencies: currencies.map(c => ({...c, moved: !!alert?.refused?.includes(c.code)})), attribution: ATTRIBUTION,
+      taxes: (await d.query('SELECT country, percent, included, enabled FROM tax_rates ORDER BY country')).rows.map(r => ({...r, percent: Number(r.percent)}))};
+  };
+  const sameDoc = v => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+  async function newVersion(req, doc, effectiveFrom, extra = {}) {
+    const reason = reasonOf(req);
+    const v = await (await db()).tx(async q => {
+      await loadCatalog(q);
+      const before = currentVersion(), row = await saveCatalog(q, {doc, effectiveFrom, by: req.admin.id, reason});
+      await audit(q, {event: 'plan_catalog_saved', actor: actorOf(req), target: {type: 'plan_catalog', id: String(row.version)}, meta: {reason, before: before.version, after: row.version, doc: sameDoc(doc), effectiveFrom, ...extra}});
+      return row;
+    });
+    await loadCatalog(await db()); // this instance follows at once; the others within RELOAD_MS
+    return v;
+  }
+  router.post('/admin/plans', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try { res.status(201).json({version: await newVersion(req, req.body?.doc, startDate(req.body?.effectiveFrom))}); } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/plans/:version/restore', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const n = Number(req.params.version), old = n === 0 ? {doc: DEFAULT_CATALOG} : (await loadCatalog(await db())).find(v => v.version === n);
+      if (!old) throw httpError(404, 'That version does not exist.');
+      res.status(201).json({version: await newVersion(req, old.doc, startDate(), {restored: n})});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/prices/2026', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), effectiveFrom = startDate(req.body?.effectiveFrom);
+      const added = await (await db()).tx(async q => {
+        const now = (await currentPrices(q, repo, effectiveFrom)).all, list = PRICES_2026.filter(p => !now.some(r => r.plan === p.plan && r.term === p.term && r.currency === p.currency && r.amountMinor === p.amountMinor));
+        for (const p of list) await repo.priceBook.add(q, {id: randomUUID(), ...p, effectiveFrom, createdBy: req.admin.id, reason});
+        if (list.length) await audit(q, {event: 'price_changed', actor: actorOf(req), target: {type: 'price', id: '2026'}, meta: {reason, effectiveFrom, prices: list}});
+        return list.length;
+      });
+      res.status(201).json({ok: true, added});
+    } catch (e) { if (isUniqueViolation(e)) return res.status(409).json({error: 'A price for one of these plans already starts at that time.'}); fail(res, e); }
+  });
+  router.post('/admin/currencies/:code', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), code = clean(req.params.code, 3);
+      await (await db()).tx(async q => {
+        const before = (await fxState(q)).currencies.find(c => c.code === code), after = parseCurrency(code, req.body || {}, before), pickOf = c => ({enabled: c.enabled, charge: c.charge, rounding: c.rounding, manualRate: c.manualRate});
+        await q.query('UPDATE currencies SET enabled = $2, charge = $3, rounding = $4, manual_rate = $5, updated_by = $6, updated_at = now() WHERE code = $1', [code, after.enabled, after.charge, after.rounding, after.manualRate, req.admin.id]);
+        await audit(q, {event: 'currency_changed', actor: actorOf(req), target: {type: 'currency', id: code}, meta: {reason, before: pickOf(before), after: pickOf(after)}});
+      });
+      res.json({ok: true});
+    } catch (e) { fail(res, e); }
+  });
+  router.post('/admin/taxes/:country', requireAdmin('prices.write'), stepUp, async (req, res) => {
+    try {
+      const reason = reasonOf(req), country = clean(req.params.country, 2).toUpperCase(), percent = Number(req.body?.percent), {included, enabled} = req.body || {};
+      if (!/^[A-Z]{2}$/.test(country) || !(percent >= 0 && percent <= 50) || typeof included !== 'boolean' || typeof enabled !== 'boolean') throw httpError(400, 'Send a country code, a percent from 0 to 50, and included and enabled as true or false.');
+      await (await db()).tx(async q => {
+        await q.query('INSERT INTO tax_rates (country, percent, included, enabled) VALUES ($1,$2,$3,$4) ON CONFLICT (country) DO UPDATE SET percent = EXCLUDED.percent, included = EXCLUDED.included, enabled = EXCLUDED.enabled', [country, percent, included, enabled]);
+        await audit(q, {event: 'tax_changed', actor: actorOf(req), target: {type: 'tax', id: country}, meta: {reason, percent, included, enabled}});
+      });
+      res.json({ok: true});
+    } catch (e) { fail(res, e); }
   });
 
   // ADM-12: learning-quality report, aggregates only, small counts hidden (server/quality.js).
@@ -635,14 +706,15 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
       // Near-limit counts successful live calls (ai_usage); the cap itself counts every attempt, so it can bite a little earlier.
       const d = await db(), today = learnerDay(Date.now());
       const perLearnerDay = await repo.aiUsage.perLearnerDay(d, {sinceDay: learnerDay(Date.now() - (days - 1) * 86400000), limit: 200});
-      const caps = {essential: dailyCap('essential'), plus: dailyCap('plus')};
+      const planCap = id => dailyCap(id, process.env, catalogOn() ? currentVersion().doc.plans.find(p => p.id === id)?.features['coach.daily'] ?? null : null);
+      const caps = {essential: planCap('essential'), plus: planCap('plus')};
       const nearLimit = perLearnerDay.filter(r => r.day === today).map(r => { const cap = caps[r.plan === 'plus' ? 'plus' : 'essential']; return {...r, cap}; }).filter(r => r.calls >= nearLimitAt(r.cap));
       const live = aiSwitch ? await aiSwitch.state() : {off: false, at: null, by: null, reason: null};
       if (live.by) live.byLabel = (await repo.admins.byId(d, live.by))?.name || live.by; // who changed it: name, else the id
       // ADM-9: rows per learner (opaque ids) need users.read or ai.write; other roles get caps, totals and live state.
       const perLearner = can(req.admin.role, 'users.read') || can(req.admin.role, 'ai.write') ? {topLearners: data.topLearners, perLearnerDay, nearLimit} : {};
       res.json({windowDays: days, priceConfigured: !!(Number(process.env.AI_PRICE_IN_PER_1K_MICRO) || Number(process.env.AI_PRICE_OUT_PER_1K_MICRO)), costUnit: 'micro-USD (1,000,000 = USD 1); 0 until AI_PRICE_IN_PER_1K_MICRO / AI_PRICE_OUT_PER_1K_MICRO are set', total, days: data.days,
-        today, caps, nearLimitPercent: 80, ...perLearner, live: {configured: aiConfigured(), ...live}});
+        today, caps, nearLimitPercent: 80, ...perLearner, live: {configured: aiConfigured(), ...live}, spend: spendStop ? await spendStop.state(d) : null, model: process.env.OPENAI_MODEL || 'gpt-4o-mini'});
     } catch (e) { fail(res, e); }
   });
 
@@ -847,11 +919,19 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
   }));
   router.post('/admin/users/:id/entitlements', ...userAction('orders.write', async (q, u, req) => {
     const reason = reasonOf(req), plan = clean(req.body?.plan, 20), days = parseInt(req.body?.days, 10);
-    if (!['essential', 'plus'].includes(plan) || !(days >= 1 && days <= 400)) throw httpError(400, 'Choose a plan (essential/plus) and 1-400 days.');
+    if (!planIds().includes(plan) || !(days >= 1 && days <= 400)) throw httpError(400, 'Choose a plan (essential/plus) and 1-400 days.');
     const now = Date.now(), prior = u.entitlements?.English, start = prior?.expiresAt > now ? prior.expiresAt : now;
     const expiresAt = start + days * 86400000;
-    await repo.entitlements.set(q, u.id, 'English', {plan, expiresAt, source: 'manual', grantedBy: req.admin.id, grantedAt: nowIso()});
+    await repo.entitlements.set(q, u.id, 'English', {plan, expiresAt, source: 'manual', grantedBy: req.admin.id, grantedAt: nowIso(), catalogVersions: boughtUnder(prior, null, 0, now)});
     await audit(q, {event: 'entitlement_granted', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {language: 'English', plan, days, expiresAt, reason}});
+  }, {sensitive: true}));
+  // Step 1.6: a gift of coach messages, with a reason.
+  router.post('/admin/users/:id/coach-messages', ...userAction('orders.write', async (q, u, req) => {
+    const reason = reasonOf(req), amount = Number(req.body?.amount), days = Number(req.body?.days ?? 90);
+    if (!allowanceOn()) throw httpError(409, 'Turn on "Coach messages per month" in Go-live first.');
+    if (!Number.isInteger(amount) || amount < 1 || amount > 10000 || !Number.isInteger(days) || days < 1 || days > 365) throw httpError(400, 'Give 1 to 10,000 messages, valid 1 to 365 days.');
+    await grantGift(q, u.id, amount, days);
+    await audit(q, {event: 'coach_messages_given', actor: actorOf(req), target: {type: 'user', id: u.id}, meta: {amount, days, reason}});
   }, {sensitive: true}));
   router.delete('/admin/users/:id/entitlements/English', ...userAction('orders.write', async (q, u, req) => {
     const reason = reasonOf(req), had = await repo.entitlements.remove(q, u.id, 'English');
@@ -940,14 +1020,14 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
         if (await repo.orders.manualRefUsed(q, paymentReference)) throw httpError(409, 'This payment reference was already used for another order.');
         const u = o.userId && await repo.users.lockById(q, o.userId);
         if (!u) throw httpError(409, 'The customer account no longer exists.');
-        const now = Date.now(), prior = u.entitlements?.[o.language];
-        const d = new Date(prior?.expiresAt > now ? prior.expiresAt : now); d.setUTCMonth(d.getUTCMonth() + (o.term === 'yearly' ? 12 : 1));
-        const patch = {status: 'paid', paidAt: new Date(now).toISOString(), expiresAt: d.getTime(), manualPaymentReference: paymentReference, activatedBy: req.admin.id};
+        const now = Date.now();
+        const patch = {status: 'paid', paidAt: new Date(now).toISOString(), manualPaymentReference: paymentReference, activatedBy: req.admin.id};
         try { await repo.orders.update(q, o.reference, patch); }
         catch (e) { if (isUniqueViolation(e)) throw httpError(409, 'This payment reference was already used for another order.'); throw e; }
-        await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'manual_payment'});
+        patch.expiresAt = await fulfil(q, repo, o, u, 'manual_payment', now);
+        await repo.orders.update(q, o.reference, {expiresAt: patch.expiresAt});
         await rewardReferrer(q, u.id, o); // STATUS 4.8 (REFERRALS=on): a free week for the friend who referred this buyer; never blocks the payment
-        await audit(q, {event: 'order_manually_activated', actor: actorOf(req), target: {type: 'order', id: o.reference}, meta: {userId: u.id, amount: o.amount, paymentReference, expiresAt: d.getTime(), reason}});
+        await audit(q, {event: 'order_manually_activated', actor: actorOf(req), target: {type: 'order', id: o.reference}, meta: {userId: u.id, amount: o.amount, currency: o.currency, paymentReference, expiresAt: patch.expiresAt, reason}});
         return {...o, ...patch};
       });
       res.json({order});
@@ -973,7 +1053,7 @@ export function adminRouter(customer, {leadsFile, integrations = () => ({}), con
     const o = await repo.orders.byRef(q, reference, {lock: true});
     if (!o) throw httpError(404, 'Order not found.');
     if (o.status !== 'paid') throw httpError(409, `Only paid orders can be marked refunded (this one is ${o.status}).`);
-    const revoked = o.userId ? await repo.entitlements.removeIfOrder(q, o.userId, o.language, o.reference) : false;
+    const revoked = o.userId ? await takeBack(q, repo, o) : false;
     const patch = {status: 'refunded', refundedAt: nowIso(), refundedBy: approver.id};
     await repo.orders.update(q, o.reference, patch);
     await audit(q, {event: 'order_refund_recorded', actor: {type: 'admin', id: approver.id, role: approver.role}, target: {type: 'order', id: o.reference}, meta: {userId: o.userId, amount: o.amount, entitlementRevoked: revoked, reason: ap.reason, requestedBy: ap.requestedBy, approvedBy: approver.id, approvalId: ap.id}});

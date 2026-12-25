@@ -14,7 +14,8 @@ export const KPI_DEFS = [
   {id: 'signups', unit: 'learners', suppress: true, definition: 'New learner accounts created on that day.' + SURVIVING + LEARNER_NOTE, source: 'users.created_at'},
   {id: 'activeLearners', unit: 'learners', suppress: true, definition: 'Learners who finished at least one learning activity on that day (legacy imports excluded).' + SURVIVING + LEARNER_NOTE, source: 'learning_activities.day, distinct user_id'},
   {id: 'paidOrders', unit: 'orders', definition: 'Orders marked paid on that day and still paid now (refunded orders are not counted).' + SURVIVING + ' Not a finance ledger.', source: "orders.paid_at, status = 'paid'"},
-  {id: 'revenueEGP', unit: 'EGP', definition: 'Amount of those paid orders, in Egyptian pounds, as recorded; money returned outside the system is not seen here.' + SURVIVING + ' Not a finance ledger.', source: "orders.amount, status = 'paid'"},
+  {id: 'revenueEGP', unit: 'EGP', definition: 'Amount of those paid orders, in Egyptian pounds, as recorded; money returned outside the system is not seen here.' + SURVIVING + ' Not a finance ledger.', source: "orders.amount, status = 'paid', currency = 'EGP'"},
+  {id: 'revenueUSD', unit: 'USD', definition: 'Amount of the paid orders charged in US dollars. It is never added to the EGP figure; an order charged in another currency is in neither (see the Orders list).' + SURVIVING + ' Not a finance ledger.', source: "orders.amount_minor / 100, status = 'paid', currency = 'USD'"},
 ];
 
 // The `days` Cairo days ending today, oldest first. Steps by calendar day from a noon anchor (as prevDay in

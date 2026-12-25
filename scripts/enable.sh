@@ -21,7 +21,7 @@ if [ "$MODE" = on ] && [ -n "$KEYS" ]; then
     hint=""
     [ "$has" = has ] && hint=" (Enter keeps the current one)"
     [ "$has" = none ] && [ -n "$fallback" ] && hint=" (Enter for $fallback)"
-    [ "$has" = none ] && [ "$need" = optional ] && hint=" (optional, Enter to skip)"
+    [ "$has" = none ] && [ "$need" = optional ] && [ -z "$fallback" ] && hint=" (optional, Enter to skip)"
     value=""
     if [ "$kind" = secret ]; then read -r -s -p "$label$hint: " value || true; echo; else read -r -p "$label$hint: " value || true; fi
     [ -z "$value" ] && [ "$has" = none ] && value=$fallback

@@ -18,10 +18,19 @@ import {createSocial, shortName} from './social.js';
 import {createTeacher} from './teacher.js';
 import {learnerModel} from './learnermodel.js';
 import {registerConsentRoutes, askAgeOn, record as recordConsent, history as consentHistory, KINDS as CONSENT_KINDS} from './consents.js';
-import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled} from './nextactivity.js';
-import {buildSessionReport, sessionReportEnabled} from './sessionreport.js';
+import {nextBestActivity, weeklyPlan, nextActivityPlanEnabled, because} from './nextactivity.js';
+import {buildSessionReport, sessionReportEnabled, shortReport} from './sessionreport.js';
+import {topMissed, comesBack} from './practicefacts.js';
+import {errorBankOn, ALL_ITEMS} from './errorbank.js';
 import {exportRows as pointsExport} from './points.js';
-import {currentPrices, PLANS, TERMS} from './prices.js';
+import {currentPrices, multiCurrencyOn, TERMS, PRODUCTS} from './prices.js';
+import {catalogOn, freshCatalog, can, planIds, publicPlans, currentVersion} from './catalog.js';
+import {loadQuoting, publicPrices, quote, cleanCountry, exponent} from './fx.js';
+import {fulfil, takeBack} from './fulfil.js';
+import {exportScenes} from './stage3/sceneplus.js';
+import {exportSeasons} from './stage3/seasons.js';
+import {exportMissions} from './stage3/missions.js';
+import {allowance, allowanceOn, topupOn, exportCredits} from './credits.js';
 import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
 import {rewardOnPayment as rewardReferrer} from './referrals.js';
 import {certificatesEnabled, issue as issueCertificate, listFor as listCertificates, learnerView, ownCertificate, cleanNumber as cleanCertificateNumber, printPage as certificatePrintPage, PRINT_SCRIPT, verifyUrl as certificateVerifyUrl} from './certificates.js';
@@ -64,6 +73,7 @@ async function sessionFromRequest(req, q) {
   const session = await repo.sessions.findValid(q, hash(raw));
   if (!session) return null;
   const user = await repo.users.byId(q, session.userId);
+  if (catalogOn()) await freshCatalog(async () => q);
   return user && user.status !== 'suspended' ? {user, session} : null;
 }
 async function requireUser(req, res, next) {
@@ -74,6 +84,7 @@ async function requireUser(req, res, next) {
     next();
   } catch { res.status(503).json({error: 'الخدمة غير متاحة حاليًا.'}); }
 }
+// Is a paid (or trial, or granted) period running? What it opens is decided by can() in server/catalog.js.
 function active(user, language = 'English', plan = 'essential') { const e = user?.entitlements?.[language]; return !!e && e.expiresAt > Date.now() && (plan !== 'plus' || e.plan === 'plus'); }
 
 // Brute-force protection for auth endpoints (shared across instances when REDIS_URL is set):
@@ -125,16 +136,14 @@ async function applyVerified(q, reference, state, transactionId) {
   if (!o || !u) return 'unmatched';
   if (state === 'refunded' || state === 'voided') {
     await repo.orders.update(q, o.reference, {status: 'refunded'});
-    await repo.entitlements.removeIfOrder(q, u.id, o.language, o.reference);
+    await takeBack(q, repo, o);
     return 'applied';
   }
   if (state === 'success') {
     if (o.status === 'paid' || o.status === 'refunded') return 'ignored';
-    const now = Date.now(), prior = u.entitlements[o.language];
-    const d = new Date(prior?.expiresAt > now ? prior.expiresAt : now);
-    d.setUTCMonth(d.getUTCMonth() + (o.term === 'yearly' ? 12 : 1));
-    await repo.orders.update(q, o.reference, {status: 'paid', paidAt: new Date(now).toISOString(), expiresAt: d.getTime(), transactionId});
-    await repo.entitlements.set(q, u.id, o.language, {plan: o.plan, expiresAt: d.getTime(), orderReference: o.reference, source: 'payment'});
+    const now = Date.now();
+    await repo.orders.update(q, o.reference, {status: 'paid', paidAt: new Date(now).toISOString(), transactionId}); // first: one order per transaction id
+    await repo.orders.update(q, o.reference, {expiresAt: await fulfil(q, repo, o, u, 'payment', now)});
     await rewardReferrer(q, u.id, o); // STATUS 4.8 (REFERRALS=on): a free week for the friend who referred this buyer; never blocks the payment
     return 'applied';
   }
@@ -182,10 +191,25 @@ export function customerRouter() {
   router.get('/customer/catalog', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     let book = null;
+    if (catalogOn()) await freshCatalog(getDb);
     try { book = await currentPrices(await getDb(), repo); } catch (e) { log('warn', 'price book unreadable', {error: e.message}); }
     res.json({language: 'English', currency: 'EGP', prices: book ? book.prices : null, pricesAvailable: !!book,
       priceBook: book ? book.rows.map(({plan, term, currency, amountMinor, effectiveFrom}) => ({plan, term, currency, amountMinor, effectiveFrom})) : [],
-      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), trial: trialOn() ? {days: trialDays()} : null, tour: process.env.TOUR === 'on', askAge: askAgeOn(), tapTranslate: process.env.TAP_TRANSLATE === 'on', billing: 'one-time paid periods; no automatic renewal'});
+      checkoutAvailable: paymentEnabled(), paymentProvider: paymentEnabled() ? (process.env.PAYMENT_PROVIDER === 'mpgs' ? 'mpgs' : 'paymob') : null, accessEnforced: enforcementEnabled(), freeTier: freeTierOn(), trial: trialOn() ? {days: trialDays()} : null, tour: process.env.TOUR === 'on', askAge: askAgeOn(), tapTranslate: process.env.TAP_TRANSLATE === 'on', billing: 'one-time paid periods; no automatic renewal',
+      ...(catalogOn() ? {plans: publicPlans(), catalogVersion: currentVersion().version} : {}), multiCurrency: multiCurrencyOn(), coachAllowance: allowanceOn(), topup: topupOn()});
+  });
+
+  // Step 1.3: the prices for one country, already worked out. The exchange rates themselves are never sent.
+  router.get('/customer/prices', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try { if (catalogOn()) await freshCatalog(getDb); const d = await getDb(), out = await publicPrices(d, repo, planIds(), cleanCountry(req.query.country)); res.json({...out, items: out.items.filter(i => i.term !== 'once' || topupOn())}); }
+    catch (e) { log('warn', 'prices unreadable', {error: e.message}); res.status(503).json({error: 'تعذر تحميل الأسعار الآن. لم يُنشأ أي طلب؛ جرّب لاحقًا.'}); }
+  });
+  // Step 1.6: how many coach messages are left, in messages.
+  router.get('/customer/coach/allowance', requireUser, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowanceOn()) return res.status(404).json({error: 'Not found.'});
+    res.json(await allowance(await getDb(), req.customer));
   });
 
   router.post('/customer/register', throttle, async (req, res) => {
@@ -251,7 +275,7 @@ export function customerRouter() {
 
   // ---------------- Learning records ----------------
   // Writing learning records is part of the paid learning experience: same entitlement rule as the practice APIs.
-  const requireLearningAccess = (req, res, next) => requireUser(req, res, () => (!enforcementEnabled() || active(req.customer)) ? next() : res.status(402).json({error: 'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}));
+  const requireLearningAccess = (req, res, next) => requireUser(req, res, () => (!enforcementEnabled() || can(req.customer, 'course.full')) ? next() : res.status(402).json({error: 'اشتراك الإنجليزية غير نشط. افتح صفحة حسابك لاختيار باقة.'}));
   // Saving progress, grading reviews and the review-timing fit are open to the free plan too, so free work is never lost.
   const requireLearningOrFree = (req, res, next) => requireUser(req, res, () => (freeTierOn() ? next() : requireLearningAccess(req, res, next)));
   const send = (res, fn) => fn().catch(e => res.status(e.status || 503).json({error: e.status ? e.message : 'تعذر حفظ نشاط التعلم الآن.'}));
@@ -355,7 +379,8 @@ export function customerRouter() {
     const {total, due} = await repo.learning.cardCounts(db, id, now); // counts only, the cards are not read
     const settings = {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level};
     res.setHeader('Cache-Control', 'no-store');
-    res.json({next: nextBestActivity(model, {due, settings}), week: weeklyPlan(model, {due, cards: total, settings, now})});
+    const next = nextBestActivity(model, {due, settings}), missed = errorBankOn() ? await topMissed(db, id, ALL_ITEMS) : null;
+    res.json({next, because: because(next, missed), ...(missed ? {missed} : {}), week: weeklyPlan(model, {due, cards: total, settings, now})});
   }));
   // FEA-10: the report of one of the learner's own sessions, only with SESSION_REPORT=true (checked before sign-in, so
   // with the flag off it is 404 for everyone). Read-only; another learner's session id is 404 like an unknown one.
@@ -373,7 +398,8 @@ export function customerRouter() {
     const {due} = await repo.learning.cardCounts(db, id, now); // a count, the cards are not read
     const next = nextBestActivity(model, {due, settings: {goal: p.goal, minutes: p.minutes, level: model.globalLevel || p.level}});
     res.setHeader('Cache-Control', 'no-store');
-    res.json({report: buildSessionReport({activity, earlier, model, next})});
+    const report = buildSessionReport({activity, earlier, model, next}), missed = errorBankOn() ? await topMissed(db, id, ALL_ITEMS) : null;
+    res.json({report, short: shortReport({report, missed, back: await comesBack(db, id, now)})});
   }));
   router.get('/customer/learning/assessments', requireUser, (req, res) => send(res, async () => res.json({assessments: await repo.learning.assessments(await getDb(), req.customer.id)})));
 
@@ -423,6 +449,10 @@ export function customerRouter() {
       certificates: await listCertificates(db, u.id).then(l => l.map(learnerView)).catch(e => { if (e?.code === '42P01' || /certificates.*does not exist/i.test(e?.message || '')) return []; throw e; }), // FEA-15
       assessments: await repo.learning.assessments(db, u.id),
       consents: await consentHistory(db, u.id),
+      coachMessages: await exportCredits(db, u.id),
+      scenes: await exportScenes(db, u.id),
+      seasons: await exportSeasons(db, u.id),
+      missions: await exportMissions(db, u.id),
       // the same fields the learner sees on the Orders screen (no admin ids, no gateway session or order ids)
       orders: (await repo.orders.listForUser(db, u.id)).map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})})),
       supportTickets: await repo.tickets.listForUser(db, u.id),
@@ -475,32 +505,39 @@ export function customerRouter() {
   router.get('/customer/orders', requireUser, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const list = await repo.orders.listForUser(await getDb(), req.customer.id);
-    res.json({orders: list.map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})}))});
+    res.json({orders: list.map(({reference, plan, term, language, amount, currency, amountMinor, productKind, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, currency, amountMinor, productKind, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})}))});
   });
 
   const mpgs = createMpgsClient();
   router.post('/customer/orders', requireUser, async (req, res) => {
     if (!req.customer.emailVerified && process.env.REQUIRE_VERIFIED_EMAIL === 'true') return res.status(403).json({error: 'أكد بريدك الإلكتروني قبل بدء الدفع.'});
     const plan = clean(req.body?.plan, 20), term = clean(req.body?.term, 20), language = clean(req.body?.language, 20);
+    if (catalogOn()) await freshCatalog(getDb);
+    const product = topupOn() && Object.hasOwn(PRODUCTS, plan) && term === 'once' ? PRODUCTS[plan] : null;
     // plan and term come from the request: they are checked against the lists before any lookup, and the price is read
     // as an own key, so 'constructor', 'length' or '__proto__' can never select a value from the object prototype.
-    if (language !== 'English' || !PLANS.includes(plan) || !TERMS.includes(term)) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
+    if (language !== 'English' || (!product && (!planIds().includes(plan) || !TERMS.includes(term)))) return res.status(400).json({error: 'الإنجليزية فقط متاحة الآن؛ اختر باقة ومدة صحيحتين.'});
     // At most 10 orders an hour per learner (each one may open a checkout session at the bank).
     if (!(await authLimiter.consume('order-create:' + req.customer.id, Number(process.env.ORDER_CREATE_LIMIT || 10), 3600000)).allowed) return res.status(429).json({error: 'طلبات كثيرة. جرّب بعد ساعة.', errorEn: 'Too many orders. Try again in an hour.'});
     const db = await getDb();
     // The amount is the price in force now, copied onto the order: a later price change never alters this order.
-    let prices; try { ({prices} = await currentPrices(db, repo)); } catch { return res.status(503).json({error: 'تعذر تحميل الأسعار الآن. لم يُنشأ أي طلب؛ جرّب لاحقًا.'}); }
-    const amount = Object.hasOwn(prices, plan) && Object.hasOwn(prices[plan], term) ? prices[plan][term] : null;
-    if (!amount) return res.status(503).json({error: 'سعر هذه الباقة غير متاح الآن. لم يُنشأ أي طلب؛ تواصل معنا أو جرّب لاحقًا.'});
+    // The country is the learner's own choice; without MULTI_CURRENCY every order is in EGP, as before.
+    const country = multiCurrencyOn() ? cleanCountry(req.body?.country) : 'EG';
+    let price; try { price = quote({...await loadQuoting(db, repo), country, id: plan, term}); } catch { return res.status(503).json({error: 'تعذر تحميل الأسعار الآن. لم يُنشأ أي طلب؛ جرّب لاحقًا.'}); }
+    if (!price) return res.status(503).json({error: 'سعر هذه الباقة غير متاح الآن. لم يُنشأ أي طلب؛ تواصل معنا أو جرّب لاحقًا.'});
     // The learner confirms the price shown; if it changed in between, nothing is created and the current price is sent.
-    if (req.body?.expectedAmount !== undefined && Number(req.body.expectedAmount) !== amount) return res.status(409).json({error: `تغيّر السعر إلى ${amount} جنيه. راجع السعر الجديد ثم أكّد الطلب.`, amount, plan, term, currency: 'EGP'});
-    const order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term, amount, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
+    const currency = price.chargedIn, amountMinor = price.chargedMinor, amount = Math.round(amountMinor / 10 ** exponent(currency)), exact = (amountMinor / 10 ** exponent(currency)).toFixed(currency === 'EGP' ? 0 : exponent(currency));
+    const changed = (req.body?.expectedAmount !== undefined && Number(req.body.expectedAmount) !== amount) || (req.body?.expectedAmountMinor !== undefined && Number(req.body.expectedAmountMinor) !== amountMinor) || (req.body?.currency !== undefined && req.body.currency !== currency);
+    if (changed) return res.status(409).json({error: `تغيّر السعر إلى ${exact} ${currency === 'EGP' ? 'جنيه' : currency}. راجع السعر الجديد ثم أكّد الطلب.`, amount, amountMinor, plan, term, currency});
+    if (paymentEnabled() && process.env.PAYMENT_PROVIDER !== 'mpgs' && currency !== 'EGP') return res.status(409).json({error: 'الدفع بالجنيه المصري فقط متاح الآن. تواصل معنا لإتمام الاشتراك.'});
+    const order = {reference: 'USL-' + randomUUID().slice(0, 12).toUpperCase(), userId: req.customer.id, language, plan, term: product ? null : term, amount, currency, amountMinor, usdMinor: price.usdMinor, fxRate: price.rate, fxAt: price.rateAt, taxMinor: price.taxMinor, taxPercent: price.taxPercent, billingCountry: multiCurrencyOn() ? country : null,
+      productKind: product ? product.kind : 'plan', productId: product ? plan : null, catalogVersion: catalogOn() ? currentVersion().version : null, status: paymentEnabled() ? 'pending_payment' : 'pending_contact', createdAt: new Date().toISOString()};
     await repo.orders.create(db, order);
     if (!paymentEnabled()) return res.status(201).json({reference: order.reference, status: order.status, message: 'طلب الاشتراك اتسجل. لا يوجد تحصيل إلكتروني مفعل؛ تواصل معنا لتأكيد الدفع والتفعيل.'});
     if (process.env.PAYMENT_PROVIDER === 'mpgs') {
       const cfg = mpgsConfig();
       try {
-        const s = await mpgs.initiateCheckout(cfg, {reference: order.reference, amount, description: `USAM Language English ${plan} ${term}`});
+        const s = await mpgs.initiateCheckout(cfg, {reference: order.reference, amountMinor, currency, description: `USAM Language English ${plan} ${term}`});
         await repo.orders.update(db, order.reference, {paymentProvider: 'mpgs', gatewaySessionId: s.sessionId});
         return res.status(201).json({reference: order.reference, status: 'pending_payment', provider: 'mpgs', mpgs: {sessionId: s.sessionId, scriptUrl: `${cfg.base}/static/checkout/checkout.min.js`}});
       } catch (e) {
@@ -511,7 +548,7 @@ export function customerRouter() {
     }
     try {
       const origin = process.env.SITE_ORIGIN.replace(/\/$/, '');
-      const names = req.customer.name.split(/\s+/), total = amount * 100;
+      const names = req.customer.name.split(/\s+/), total = amountMinor;
       const body = {amount: total, currency: 'EGP', payment_methods: process.env.PAYMOB_INTEGRATION_IDS.split(',').map(x => Number(x.trim())).filter(Number.isFinite), items: [{name: `USAM Language English ${plan} ${term}`, amount: total, description: 'One language, one paid period', quantity: 1}], billing_data: {first_name: names[0], last_name: names.slice(1).join(' ') || names[0], email: req.customer.email, phone_number: req.customer.phone}, special_reference: order.reference, notification_url: origin + '/api/paymob/webhook', redirection_url: origin + '/#payment-result'};
       if (!body.payment_methods.length) throw Error('Invalid integration');
       const response = await fetch('https://accept.paymob.com/v1/intention/', {method: 'POST', headers: {Authorization: 'Token ' + process.env.PAYMOB_SECRET_KEY, 'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: AbortSignal.timeout(15000)});
@@ -553,7 +590,7 @@ export function customerRouter() {
         }
         const done = async (code, result) => { await repo.paymentEvents.setOutcome(q, ev.id, result, matched?.reference || null); return {status: code}; };
         if (!matched) return done(200, 'unmatched');
-        const valid = Number(obj.amount_cents) === matched.amount * 100 && obj.currency === (matched.currency || 'EGP') && String(obj.integration_id) && process.env.PAYMOB_INTEGRATION_IDS.split(',').map(x => x.trim()).includes(String(obj.integration_id));
+        const valid = Number(obj.amount_cents) === (matched.amountMinor ?? matched.amount * 100) && (matched.currency || 'EGP') === 'EGP' && obj.currency === (matched.currency || 'EGP') && String(obj.integration_id) && process.env.PAYMOB_INTEGRATION_IDS.split(',').map(x => x.trim()).includes(String(obj.integration_id));
         if (!valid) return done(400, 'rejected');
         return done(200, await applyVerified(q, matched.reference, state, String(obj.id)));
       });
@@ -677,7 +714,7 @@ export function customerRouter() {
     try { const r = await syncMpgs(ref); res.json({reference: ref, result: r === 'open' || r === 'unreadable' ? 'pending' : r}); } catch { res.status(503).json({error: 'تعذر التحقق من الدفع الآن. حاول بعد قليل.'}); }
   });
 
-  router.get('/customer/access', requireUser, (req, res) => res.json({english: active(req.customer), plus: active(req.customer, 'English', 'plus')}));
+  router.get('/customer/access', requireUser, (req, res) => res.json({english: active(req.customer), plus: active(req.customer, 'English', 'plus'), coach: can(req.customer, 'coach.monthly')}));
 
   // Self-service deletion. Cascades remove sessions, orders, tickets, tokens and entitlements. Chained audit entries
   // hold only the pseudonymous id and are never rewritten (that would break tamper evidence); pre-chain entries

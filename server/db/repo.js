@@ -16,7 +16,7 @@ const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 
 // ---------------------------------------------------------------- users + entitlements
 const USER_COLS = `u.id, u.email, u.name, u.phone, u.password, u.status, u.email_verified, u.preferences, u.profile, u.created_at, u.learning_imported,
   COALESCE((SELECT json_agg(json_build_object('language', e.language, 'plan', e.plan, 'expiresAt', e.expires_at, 'orderReference', e.order_reference,
-    'source', e.source, 'grantedBy', e.granted_by, 'grantedAt', e.granted_at)) FROM entitlements e WHERE e.user_id = u.id), '[]'::json) AS ents`;
+    'source', e.source, 'grantedBy', e.granted_by, 'grantedAt', e.granted_at, 'catalogVersions', e.catalog_versions)) FROM entitlements e WHERE e.user_id = u.id), '[]'::json) AS ents`;
 function toUser(r) {
   if (!r) return null;
   const ents = typeof r.ents === 'string' ? JSON.parse(r.ents) : (r.ents || []);
@@ -61,10 +61,10 @@ export const users = {
 };
 export const entitlements = {
   async set(q, userId, language, e) {
-    await q.query(`INSERT INTO entitlements (user_id, language, plan, expires_at, order_reference, source, granted_by, granted_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    await q.query(`INSERT INTO entitlements (user_id, language, plan, expires_at, order_reference, source, granted_by, granted_at, catalog_versions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
       ON CONFLICT (user_id, language) DO UPDATE SET plan = EXCLUDED.plan, expires_at = EXCLUDED.expires_at, order_reference = EXCLUDED.order_reference,
-      source = EXCLUDED.source, granted_by = EXCLUDED.granted_by, granted_at = EXCLUDED.granted_at`,
-      [userId, language, e.plan, e.expiresAt, e.orderReference || null, e.source || null, e.grantedBy || null, e.grantedAt || null]);
+      source = EXCLUDED.source, granted_by = EXCLUDED.granted_by, granted_at = EXCLUDED.granted_at, catalog_versions = EXCLUDED.catalog_versions`,
+      [userId, language, e.plan, e.expiresAt, e.orderReference || null, e.source || null, e.grantedBy || null, e.grantedAt || null, e.catalogVersions?.length ? JSON.stringify(e.catalogVersions) : null]);
   },
   async remove(q, userId, language) { return (await q.query('DELETE FROM entitlements WHERE user_id = $1 AND language = $2', [userId, language])).rowCount > 0; },
   // Removes the entitlement only if it was granted by this order (refund/void must not remove a newer purchase).
@@ -87,17 +87,23 @@ export const sessions = {
 // ---------------------------------------------------------------- orders
 const ORDER_MAP = {userId: 'user_id', language: 'language', plan: 'plan', term: 'term', amount: 'amount', status: 'status', createdAt: 'created_at', paidAt: 'paid_at', expiresAt: 'expires_at',
   paymobOrderId: 'paymob_order_id', intentionId: 'intention_id', transactionId: 'transaction_id', manualPaymentReference: 'manual_payment_reference', activatedBy: 'activated_by', refundedAt: 'refunded_at', refundedBy: 'refunded_by', currency: 'currency',
-  paymentProvider: 'payment_provider', gatewaySessionId: 'gateway_session_id'};
+  paymentProvider: 'payment_provider', gatewaySessionId: 'gateway_session_id',
+  amountMinor: 'amount_minor', usdMinor: 'usd_minor', fxRate: 'fx_rate', fxAt: 'fx_at', taxMinor: 'tax_minor', taxPercent: 'tax_percent', billingCountry: 'billing_country', productKind: 'product_kind', productId: 'product_id', catalogVersion: 'catalog_version'};
 function toOrder(r) {
   if (!r) return null;
   const o = {reference: r.reference};
   for (const [k, col] of Object.entries(ORDER_MAP)) o[k] = r[col];
-  o.amount = num(o.amount); o.expiresAt = num(o.expiresAt); o.createdAt = iso(o.createdAt); o.paidAt = iso(o.paidAt); o.refundedAt = iso(o.refundedAt);
+  o.amount = num(o.amount); o.expiresAt = num(o.expiresAt); o.createdAt = iso(o.createdAt); o.paidAt = iso(o.paidAt); o.refundedAt = iso(o.refundedAt); o.fxAt = iso(o.fxAt);
+  for (const k of ['amountMinor', 'usdMinor', 'fxRate', 'taxMinor', 'taxPercent', 'catalogVersion']) if (o[k] != null) o[k] = Number(o[k]);
   if (r.c_email !== undefined) o.customer = r.c_id ? {id: r.c_id, name: r.c_name, email: r.c_email} : null;
   return clean(o);
 }
 export const orders = {
-  async create(q, o) { await q.query('INSERT INTO orders (reference, user_id, language, plan, term, amount, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [o.reference, o.userId, o.language, o.plan, o.term, o.amount, o.status, o.createdAt]); },
+  async create(q, o) { 
+    await q.query(`INSERT INTO orders (reference, user_id, language, plan, term, amount, status, created_at, currency, amount_minor, usd_minor, fx_rate, fx_at, tax_minor, tax_percent, billing_country, product_kind, product_id, catalog_version)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, [o.reference, o.userId, o.language, o.plan, o.term ?? null, o.amount, o.status, o.createdAt, o.currency || 'EGP', o.amountMinor ?? Number(o.amount) * 100,
+      o.usdMinor ?? null, o.fxRate ?? null, o.fxAt ?? null, o.taxMinor ?? null, o.taxPercent ?? null, o.billingCountry ?? null, o.productKind || 'plan', o.productId ?? null, o.catalogVersion ?? null]);
+  },
   async byRef(q, ref, {lock = false} = {}) { return toOrder((await q.query(`SELECT * FROM orders WHERE reference = $1${lock ? ' FOR UPDATE' : ''}`, [ref])).rows[0]); },
   async update(q, ref, patch) {
     const sets = [], vals = [];
@@ -585,10 +591,11 @@ export async function kpiDaily(q, {sinceDay}) {
   // user_id (002), so this scan by day alone has no index yet.
   const START = `($1::date::timestamp AT TIME ZONE 'Africa/Cairo')`;
   const signups = await rows(`SELECT ${CAIRO_DAY('created_at')} AS day, count(*)::bigint AS n FROM users WHERE created_at >= ${START} GROUP BY 1`);
-  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount), 0)::bigint AS revenue FROM orders WHERE status = 'paid' AND paid_at >= ${START} GROUP BY 1`);
+  const paid = await rows(`SELECT ${CAIRO_DAY('paid_at')} AS day, count(*)::bigint AS n, COALESCE(sum(amount) FILTER (WHERE currency = 'EGP'), 0)::bigint AS revenue,
+      COALESCE(sum(amount_minor) FILTER (WHERE currency = 'USD'), 0)::bigint AS usd_minor FROM orders WHERE status = 'paid' AND paid_at >= ${START} GROUP BY 1`);
   const active = await rows(`SELECT day, count(DISTINCT user_id)::bigint AS n FROM learning_activities WHERE kind <> 'legacy' AND day >= $1 GROUP BY day`);
   const map = (list, f = r => Number(r.n)) => Object.fromEntries(list.map(r => [r.day, f(r)]));
-  return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), activeLearners: map(active)};
+  return {signups: map(signups), paidOrders: map(paid), revenueEGP: map(paid, r => Number(r.revenue)), revenueUSD: map(paid, r => Number(r.usd_minor) / 100), activeLearners: map(active)};
 }
 
 // ADM-12: raw counts for the learning-quality report (server/quality.js hides small counts). Aggregates only: no
@@ -632,7 +639,7 @@ export async function overview(q, now = Date.now()) {
     (SELECT count(*) FROM orders WHERE status = 'paid') AS paid_orders,
     (SELECT count(*) FROM orders WHERE status IN ('pending_contact', 'pending_payment')) AS pending_orders,
     (SELECT count(*) FROM orders WHERE status = 'refunded') AS refunded_orders,
-    (SELECT COALESCE(sum(amount), 0) FROM orders WHERE status = 'paid') AS revenue,
+    (SELECT COALESCE(sum(amount), 0) FROM orders WHERE status = 'paid' AND currency = 'EGP') AS revenue,
     (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'in_progress')) AS open_tickets,
     (SELECT count(*) FROM leads WHERE status = 'new') AS new_leads`, [now])).rows[0];
   return {users: +r.users, suspended: +r.suspended, verified: +r.verified, activeEntitlements: +r.active_entitlements, paidOrders: +r.paid_orders, pendingOrders: +r.pending_orders,

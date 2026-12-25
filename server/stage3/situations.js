@@ -1,8 +1,9 @@
-// Stage 3 built-in situations library: twelve branching role-plays from A1 to C1. All partners, places and businesses
+// Stage 3 built-in situations library: seventeen branching role-plays from A1 to C1. All partners, places and businesses
 // are invented for practice. Admins can disable any of these and add their own (Control Center > Situations).
+import {STARTER_SCENES} from './packs/starter.js';
 const I = (id, label, match, next, extra = {}) => ({id, label, match, next, ...extra});
 
-export const BUILTIN_SITUATIONS = [
+const CORE = [
   {id: 'cafe-order', title: 'Order at a café', level: 'A1', category: 'Daily life', icon: 'Coffee', color: 'gold', minutes: 4,
     place: 'The Corner Bean café', partner: {name: 'Lina', role: 'Barista', mood: 'cheerful'}, learnerRole: 'Customer',
     goal: 'Order a drink and a snack, then pay.', vocabulary: ['coffee', 'tea', 'small', 'large', 'please', 'how much', 'card'],
@@ -227,3 +228,5 @@ export const BUILTIN_SITUATIONS = [
       bye: {say: 'Thank you for your patience. Have a good day.', end: 'success', mood: 'happy'},
     }},
 ];
+
+export const BUILTIN_SITUATIONS = [...CORE, ...STARTER_SCENES];

@@ -154,6 +154,8 @@ export const accountAr = {
   "acct.account.59": "هل تحتاج مساعدة؟",
   "acct.account.60": "اطلب اشتراكًا أو استفسر من فريقنا، وسنراجع طلبك.",
   "acct.account.61": "تواصل معنا",
+  "acct.account.62": "السعر قبل الضريبة",
+  "acct.account.63": "الضريبة ({v0}%)",
   "acct.information.1": "المساعدة",
   "acct.information.2": "خلّينا",
   "acct.information.3": "نساعدك.",

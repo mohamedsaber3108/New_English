@@ -34,10 +34,10 @@ export function createBudget({db, repo, now = () => Date.now(), env = process.en
   });
   return {
     // Returns the reservation id, or throws BudgetError (nothing is reserved then).
-    reserve: ({userId, day, plan = 'essential', costMicro = 0, ttlMs}) => locked(userId, async (q, open, save, t) => {
+    reserve: ({userId, day, plan = 'essential', cap: planCap = null, costMicro = 0, ttlMs}) => locked(userId, async (q, open, save, t) => {
       const today = open.filter(r => r.day === day);
       const used = await repo.aiUsage.dayTotal(q, {userId, day});
-      const cap = dailyCap(plan, env);
+      const cap = planCap ?? dailyCap(plan, env);
       if (used.calls + today.length + 1 > cap) { await save(open); throw new BudgetError('daily AI budget reached', {cap, calls: used.calls, open: today.length}); }
       const costCap = Math.floor(Number(env.AI_DAILY_COST_CAP_MICRO));
       const pending = today.reduce((s, r) => s + (r.cost || 0), 0);

@@ -140,7 +140,7 @@ try {
   }
   ok(fieldFails === 0, `overview, kpis, ai-usage and user detail fields match the permissions for every dashboard.read role`);
   const fv = (await call(o, 'GET', '/admin/kpis', sessions.finance_viewer)).data.kpis.map(k => k.id), sa = (await call(o, 'GET', '/admin/kpis', sessions.security_auditor)).data.kpis;
-  ok(JSON.stringify(fv) === '["paidOrders","revenueEGP"]' && sa.length === 0, 'finance viewer gets only the order KPIs; security auditor gets none (the card hides)');
+  ok(JSON.stringify(fv) === '["paidOrders","revenueEGP","revenueUSD"]' && sa.length === 0, 'finance viewer gets only the order KPIs; security auditor gets none (the card hides)');
   const agent = (await call(o, 'GET', `/admin/users/${learner.data.user.id}`, sessions.support_agent)).data, agentText = JSON.stringify(agent);
   ok(agent.user?.id === learner.data.user.id && agent.user.subscription?.plan === 'plus' && agent.user.subscription.active === true, 'support agent: the learner page shows the plan and that it is active');
   ok(!('orders' in agent) && !/"amount"|"paidAt"|"orderReference"|"source"/.test(agentText) && !agentText.includes(ref) && !agentText.includes(paidRef), 'support agent: no orders, amount, paidAt, order reference, orderReference or payment source on the learner page');

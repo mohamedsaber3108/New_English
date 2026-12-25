@@ -11,6 +11,8 @@
 // notification secret from the merchant portal; without it notifications are refused and the return page is used).
 // Card data never touches this server: the card form is the gateway's page (PCI scope stays with the gateway).
 
+import {exponent} from './fx.js';
+
 const HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.mastercard\.com$/i;
 const MERCHANT_RE = /^[A-Za-z0-9_-]{3,40}$/;
 const REF_RE = /^USL-[A-Z0-9-]{4,20}$/;
@@ -35,7 +37,9 @@ export const validRef = ref => REF_RE.test(String(ref || ''));
 // The host the browser must be allowed to load checkout.js from (CSP), or null when MPGS is off.
 export const mpgsCspHost = (env = process.env) => { const c = mpgsConfig(env); return c.enabled && !c.base.startsWith('http://') ? c.base : null; };
 
-const money = minorOrPounds => (Math.round(Number(minorOrPounds) * 100) / 100).toFixed(2);
+// The gateway writes amounts in whole units with the currency's own decimals; orders are kept in minor units.
+const minorOf = o => o.amountMinor ?? Number(o.amount) * 100;
+const toMinor = (v, currency) => Math.round(Number(v) * 10 ** exponent(currency));
 
 export function createMpgsClient({fetchImpl = fetch} = {}) {
   async function call(cfg, method, path, body) {
@@ -48,13 +52,13 @@ export function createMpgsClient({fetchImpl = fetch} = {}) {
     return data;
   }
   return {
-    // One session per order. The amount is our order's amount in pounds, EGP only.
-    async initiateCheckout(cfg, {reference, amount, description}) {
+    // One session per order: our order's exact amount and currency.
+    async initiateCheckout(cfg, {reference, amountMinor, currency = 'EGP', description}) {
       const data = await call(cfg, 'POST', '/session', {
         apiOperation: 'INITIATE_CHECKOUT',
         interaction: {operation: 'PURCHASE', returnUrl: `${cfg.origin}/api/mpgs/return?ref=${encodeURIComponent(reference)}`,
           cancelUrl: `${cfg.origin}/api/mpgs/return?ref=${encodeURIComponent(reference)}&cancel=1`, timeoutUrl: `${cfg.origin}/api/mpgs/return?ref=${encodeURIComponent(reference)}&cancel=1`, merchant: {name: cfg.merchantName}, displayControl: {billingAddress: 'HIDE', shipping: 'HIDE'}},
-        order: {id: reference, amount: money(amount), currency: 'EGP', description: String(description || '').slice(0, 120)},
+        order: {id: reference, amount: (amountMinor / 10 ** exponent(currency)).toFixed(exponent(currency)), currency, description: String(description || '').slice(0, 120)},
       });
       if (!data.session?.id || !data.successIndicator) throw Object.assign(Error('gateway: no session'), {gateway: true});
       return {sessionId: String(data.session.id), successIndicator: String(data.successIndicator)};
@@ -69,8 +73,8 @@ export function createMpgsClient({fetchImpl = fetch} = {}) {
 // capture; an admin decides) | pending (nothing final yet, e.g. authorized only).
 export function mpgsOrderState(o, order) {
   const status = String(o?.status || '').toUpperCase(), result = String(o?.result || '').toUpperCase();
-  const amount = money(order.amount), refundedTotal = Number(o?.totalRefundedAmount || 0), capturedTotal = Number(o?.totalCapturedAmount || 0);
-  const idOk = String(o?.id || '') === order.reference, currencyOk = String(o?.currency || '') === (order.currency || 'EGP');
+  const currency = order.currency || 'EGP', money = v => toMinor(v, currency), amount = minorOf(order), refundedTotal = Number(o?.totalRefundedAmount || 0), capturedTotal = Number(o?.totalCapturedAmount || 0);
+  const idOk = String(o?.id || '') === order.reference, currencyOk = String(o?.currency || '') === currency;
   const amountOk = money(o?.amount) === amount && currencyOk;
   let state;
   if (status === 'CHARGEBACK' || (refundedTotal > 0 && money(refundedTotal) === amount) || (status === 'REFUNDED' && refundedTotal === 0 && capturedTotal > 0)) state = 'refunded';

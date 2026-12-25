@@ -90,7 +90,7 @@ export function createAdapter({providers, budget, day = () => new Date().toISOSt
   return {
     providers: list.map(p => p.id),
     // Same arguments and result as ai.js chat(): {text, usage, provider}.
-    async chat({messages, temperature = 0.7, feature = 'chat', userId = null, plan = 'essential'}) {
+    async chat({messages, temperature = 0.7, feature = 'chat', userId = null, plan = 'essential', cap = null}) {
       const task = tasks[feature];
       if (!task) throw new AdapterError(`no task "${feature}"`, 'no_task');
       const usable = list.filter(p => p.capabilities.includes(task.capability) && p.configured());
@@ -101,7 +101,7 @@ export function createAdapter({providers, budget, day = () => new Date().toISOSt
         // every call reserves its own budget, the failover call too; a refusal throws before the provider is called
         let rid = null;
         if (userId) {
-          try { rid = await budget.reserve({userId, day: day(), plan, costMicro: provider.costMicroPerCall, ttlMs: provider.timeoutMs}); }
+          try { rid = await budget.reserve({userId, day: day(), plan, cap, costMicro: provider.costMicroPerCall, ttlMs: provider.timeoutMs}); }
           catch (e) { if (e?.kind === 'budget') throw new AdapterError(e.message, 'budget', {cap: e.cap, costCap: e.costCap}); throw e; }
         }
         let spent = false;
