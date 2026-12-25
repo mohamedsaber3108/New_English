@@ -40,7 +40,7 @@ export function renameNode(scene, from, to) {
   for (const [k, v] of Object.entries(s.nodes)) put(nodes, k === from ? to : k, v);
   s.nodes = nodes;
   if (s.start === from) s.start = to;
-  for (const n of Object.values(nodes)) for (const it of n.intents || []) if (it.next === from) it.next = to;
+  for (const n of Object.values(nodes)) { if (n.silence === from) n.silence = to; for (const it of n.intents || []) if (it.next === from) it.next = to; }
   return s;
 }
 // Deletes a node and clears the links that led to it. The start moves to the first remaining node.
@@ -48,7 +48,7 @@ export function deleteNode(scene, name) {
   if (!Object.hasOwn(scene.nodes || {}, name) || Object.keys(scene.nodes).length <= 1) return scene;
   const s = clone(scene);
   delete s.nodes[name];
-  for (const n of Object.values(s.nodes)) for (const it of n.intents || []) if (it.next === name) delete it.next;
+  for (const n of Object.values(s.nodes)) { if (n.silence === name) delete n.silence; for (const it of n.intents || []) if (it.next === name) delete it.next; }
   if (s.start === name) s.start = Object.keys(s.nodes)[0];
   return s;
 }
@@ -56,8 +56,8 @@ export function setNode(scene, name, patch) {
   if (!Object.hasOwn(scene.nodes || {}, name)) return scene;
   const s = clone(scene), n = s.nodes[name];
   for (const [k, v] of Object.entries(patch)) {
-    if (!['say', 'hint', 'mood', 'end'].includes(k)) continue;
-    if (v === '' || v == null) delete n[k]; else n[k] = v;
+    if (!['say', 'hint', 'mood', 'end', 'hintAr', 'sayAr', 'whisper', 'silence', 'traps'].includes(k)) continue;
+    if (v === '' || v == null || (Array.isArray(v) && !v.length)) delete n[k]; else n[k] = v;
   }
   return s;
 }
@@ -77,7 +77,7 @@ export function setIntent(scene, node, index, patch) {
   if (!it) return scene;
   const s = clone(scene), target = s.nodes[node].intents[index];
   for (const [k, v] of Object.entries(patch)) {
-    if (!['id', 'label', 'match', 'next', 'goal', 'reply'].includes(k)) continue;
+    if (!['id', 'label', 'match', 'next', 'goal', 'reply', 'remember'].includes(k)) continue;
     if (k === 'match') target.match = Array.isArray(v) ? v : splitList(v);
     else if (v === '' || v == null) delete target[k]; else target[k] = v;
   }
@@ -151,6 +151,7 @@ export function analyseGraph(scene) {
     if (reachable.has(n)) continue;
     reachable.add(n);
     if (nodes[n]?.end) continue; // the engine stops at an ending step: its answers are never used
+    if (typeof nodes[n]?.silence === 'string' && Object.hasOwn(nodes, nodes[n].silence)) queue.push(nodes[n].silence);
     for (const it of nodes[n]?.intents || []) if (it.next && Object.hasOwn(nodes, it.next) && !reachable.has(it.next)) queue.push(it.next);
   }
   const edges = [];

@@ -139,6 +139,14 @@ Every command first copies `/etc/usam-language.env` to a dated backup, then rest
 - **Check:** the command ends with `OK: topup is on`
 - **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh topup`
 
+## Scenes that teach (`scenes-plus`)
+
+- **For learners:** Arabic help inside a scene, partners who remember, a map of scenes done alone, and three faces for how the learner felt.
+- **You give:** your yes
+- **On:** `sudo bash /opt/usam-language/current/scripts/enable.sh scenes-plus`
+- **Check:** the command ends with `OK: scenes-plus is on`
+- **Off:** `sudo bash /opt/usam-language/current/scripts/disable.sh scenes-plus`
+
 ## Grammar check (`languagetool`)
 
 - **For learners:** Writing gets grammar notes from a checker on our own server.

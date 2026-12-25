@@ -22,6 +22,8 @@ Live features and switches: Control Center, Go-live. Owner's commands: `docs/OWN
 | 1.3, 1.4 | Dollar prices, 13 currencies, taxes, exact orders and receipts | 🔌 `currencies`, then "Use the 2026 prices" |
 | 1.5 | Monthly stop on the AI bill; the self-test names the model | 🔌 `ai` |
 | 1.6 | Coach messages per month, rollover, gifts, top-up | 🔌 `allowance`, `topup` |
+| 2.1 | Scene fields: Arabic help, partner memory, silence, map, three faces | 🔌 `scenes-plus` |
+| 2.2 | Five new scenes (17 in all) | ✅ |
 
 ## 1. Deploy
 

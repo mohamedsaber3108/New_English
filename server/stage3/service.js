@@ -5,6 +5,7 @@ import {CONTROL_KEY, CONTROL_HISTORY_KEY, HISTORY_LIMIT, mergeControl, validateC
 import {PRESET_RULES, validateRule, matchRule, fillTemplate, periodKey} from './automation.js';
 import {BUILTIN_SITUATIONS} from './situations.js';
 import {validateSituation, situationCard} from './roleplay.js';
+import {scenePlusOn} from './sceneplus.js';
 import {challengeFor} from './challenges.js';
 import {grammarConfigured} from '../grammar.js';
 import {createExperiments} from './experiments.js';
@@ -175,6 +176,7 @@ export function createStage3(repo) {
     if (userId) experiments.expose(getDb, userId).catch(() => {}); // recorded once; a failure never affects the learner
     const pub = publicControl(ctl);
     const situations = pub.engines.situations.enabled ? (await allSituations(db, ctl)).map(situationCard) : [];
+    if (scenePlusOn()) pub.engines = {...pub.engines, situations: {...pub.engines.situations, plus: true}};
     return {...pub, situations, grammar: grammarConfigured()};
   }
 
@@ -346,7 +348,7 @@ export function createStage3(repo) {
   }
   // ---------------- import scenes (upgrade 9): every scene is checked first; nothing is saved unless all are valid
   // Only the fields the built-in scenes use are kept from an imported file (nothing else is stored).
-  const KNOWN_SCENE_FIELDS = new Set([...BUILTIN_SITUATIONS.flatMap(b => Object.keys(b)), 'enabled']);
+  const KNOWN_SCENE_FIELDS = new Set([...BUILTIN_SITUATIONS.flatMap(b => Object.keys(b)), 'enabled', 'opening', 'takeaway', 'pack']);
   const pickKnown = s => Object.fromEntries(Object.entries(s).filter(([k]) => KNOWN_SCENE_FIELDS.has(k)));
   async function importSituations(db, list, onSaved) {
     if (!Array.isArray(list) || !list.length) throw bad(400, 'Send a list of situations.');

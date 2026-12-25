@@ -8,7 +8,7 @@ import {learnerEn} from '../client/src/i18n/areas/learner.en.js';
 
 let failures = 0;
 const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
-const FILES = ['main.jsx', 'Classes.jsx', 'Friends.jsx', 'Reader.jsx', 'arHelp.jsx', 'stage3/Situations.jsx', 'stage3/Trophy.jsx', 'stage3/VoiceStudio.jsx', 'stage3/PitchOverlay.jsx', 'voice/consentGate.jsx'];
+const FILES = ['main.jsx', 'Classes.jsx', 'Friends.jsx', 'Reader.jsx', 'arHelp.jsx', 'stage3/Situations.jsx', 'stage3/ScenePlus.jsx', 'stage3/Trophy.jsx', 'stage3/VoiceStudio.jsx', 'stage3/PitchOverlay.jsx', 'voice/consentGate.jsx'];
 const read = f => readFile(new URL('../client/src/' + f, import.meta.url), 'utf8');
 const sources = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await read(f)])));
 const all = Object.values(sources).join('\n');

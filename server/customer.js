@@ -25,6 +25,7 @@ import {currentPrices, multiCurrencyOn, TERMS, PRODUCTS} from './prices.js';
 import {catalogOn, freshCatalog, can, planIds, publicPlans, currentVersion} from './catalog.js';
 import {loadQuoting, publicPrices, quote, cleanCountry, exponent} from './fx.js';
 import {fulfil, takeBack} from './fulfil.js';
+import {exportScenes} from './stage3/sceneplus.js';
 import {allowance, allowanceOn, topupOn, exportCredits} from './credits.js';
 import {mpgsConfig, mpgsEnabled, createMpgsClient, mpgsOrderState, validRef} from './mpgs.js';
 import {rewardOnPayment as rewardReferrer} from './referrals.js';
@@ -443,6 +444,7 @@ export function customerRouter() {
       assessments: await repo.learning.assessments(db, u.id),
       consents: await consentHistory(db, u.id),
       coachMessages: await exportCredits(db, u.id),
+      scenes: await exportScenes(db, u.id),
       // the same fields the learner sees on the Orders screen (no admin ids, no gateway session or order ids)
       orders: (await repo.orders.listForUser(db, u.id)).map(({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, paymentProvider}) => ({reference, plan, term, language, amount, status, createdAt, paidAt, expiresAt, ...(paymentProvider ? {provider: paymentProvider} : {})})),
       supportTickets: await repo.tickets.listForUser(db, u.id),

@@ -34,6 +34,7 @@ export const GOLIVE_ITEMS = [
     KEY('FX_SOURCE_URL', 'Where the daily exchange rates come from', {fallback: 'https://open.er-api.com/v6/latest/USD'})]},
   {id: 'allowance', name: 'Coach messages per month', what: 'Learners see how many coach messages are left; a failed answer does not use one.', needs: 'catalog', set: {COACH_ALLOWANCE: 'on'}},
   {id: 'topup', name: 'Extra coach messages', what: 'A learner who used this month\'s messages can buy 3,000 more.', needs: 'allowance', set: {COACH_TOPUP: 'on'}, note: 'The top-up needs a price in Prices & plans.'},
+  {id: 'scenes-plus', name: 'Scenes that teach', what: 'Arabic help inside a scene, partners who remember, a map of scenes done alone, and three faces for how the learner felt.', set: {SCENE_PLUS: 'on'}},
   {id: 'languagetool', name: 'Grammar check', what: 'Writing gets grammar notes from a checker on our own server.', test: 'languagetool', keys: [
     KEY('LANGUAGETOOL_URL', 'Address of the checker', {fallback: 'http://127.0.0.1:8081'})]},
   {id: 'sentences', name: 'Example sentences', what: 'Real example sentences with Arabic under a word.', set: {SENTENCES: 'on'}, test: 'sentences', note: 'Import the sentences first: scripts/import-tatoeba.mjs.'},

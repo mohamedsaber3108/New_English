@@ -1,0 +1,17 @@
+/* Step 2.1: help inside a scene, the feeling faces and the scene map. */
+.sp-ask{align-self:flex-start;margin:8px 0}
+.sp-help{margin:8px 0;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface2)}
+.sp-help p{margin:0 0 8px}.sp-help [lang=ar]{display:block;font-size:1.05rem}.sp-en{display:flex;align-items:center;gap:8px}
+.sp-opening{max-width:640px;margin:24px auto;text-align:center}.sp-line{font-size:1.35rem;line-height:1.5;margin:14px 0 18px}.sp-opening .s3-row{justify-content:center}
+.sp-feeling{border:0;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.sp-feeling legend{float:left;width:100%;text-align:center;font-weight:700;margin-bottom:8px}
+.sp-feeling button{display:grid;justify-items:center;gap:4px;min-width:88px;min-height:44px;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--surface2);color:inherit;font:inherit;font-size:.88rem;cursor:pointer}
+.sp-feeling button span{font-size:1.8rem;line-height:1}.sp-feeling button[aria-pressed=true]{border-color:var(--mint);box-shadow:inset 0 0 0 1px var(--mint)}
+.sp-map{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}
+.sp-track{flex:1 1 180px;display:flex;height:8px;border-radius:8px;overflow:hidden;background:var(--surface2)}
+.sp-track .alone{background:var(--mint)}.sp-track .help{background:var(--gold)}
+.sp-tag{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;padding:2px 8px;border-radius:99px;border:1px solid var(--border)}
+.sp-tag.alone{border-color:var(--mint)}.sp-tag.with_help{border-color:var(--gold)}
+.sp-progress{margin-top:18px}.sp-progress ol{list-style:none;display:flex;gap:12px;align-items:flex-end;padding:0;margin:14px 0 0;overflow-x:auto}
+.sp-progress li{display:grid;justify-items:center;gap:4px;min-width:34px}.sp-bar{width:14px;border-radius:6px 6px 0 0;background:var(--mint)}
+.sp-memory ul{list-style:none;padding:0;margin:0 0 12px}.sp-memory li{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--border)}
