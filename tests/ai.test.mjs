@@ -31,7 +31,7 @@ const providerUrl = `http://127.0.0.1:${provider.address().port}/v1`;
 
 const dir = await mkdtemp(join(tmpdir(), 'usam-ai-'));
 const port = await freePort(), o = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, ['server/index.js'], {env: {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), RATE_LIMIT_PREFIX: 'ai' + Date.now(), ACCESS_ENFORCEMENT: 'open', OPENAI_API_KEY: KEY, OPENAI_BASE_URL: providerUrl, OPENAI_MODEL: 'test-model', AI_TIMEOUT_MS: '600', AI_MAX_TOKENS: '123', AI_DAILY_REQUESTS_PER_USER: '6', METRICS_TOKEN: 'metrics-token-0123456789'}, stdio: ['ignore', 'pipe', 'pipe', 'ipc']});
+const child = spawn(process.execPath, ['server/index.js'], {env: {...process.env, NODE_ENV: 'test', AI_CONSENT: 'off', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), RATE_LIMIT_PREFIX: 'ai' + Date.now(), ACCESS_ENFORCEMENT: 'open', OPENAI_API_KEY: KEY, OPENAI_BASE_URL: providerUrl, OPENAI_MODEL: 'test-model', AI_TIMEOUT_MS: '600', AI_MAX_TOKENS: '123', AI_DAILY_REQUESTS_PER_USER: '6', METRICS_TOKEN: 'metrics-token-0123456789'}, stdio: ['ignore', 'pipe', 'pipe', 'ipc']});
 let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
 const post = async (path, body) => { const r = await fetch(o + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); const text = await r.text(); let data = {}; try { data = JSON.parse(text); } catch {} return {status: r.status, data, text}; };
 try {

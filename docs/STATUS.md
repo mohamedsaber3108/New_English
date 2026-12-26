@@ -6,6 +6,31 @@ every reply from Kiro names the rows it changed.
 Keys: ✅ done and live · 🚀 done, goes live with release 3.3.0 · 🔌 built, off until the owner turns it on ·
 ⛔ waiting on the owner (money, a key or a yes) · 🔨 not built yet (who builds it)
 
+## 0. Upgrade package of 2026-12-24 (done by Claude in place of Kiro)
+
+Live features and switches: Control Center, Go-live. Owner's commands: `docs/OWNER_LAST_STEPS.md`.
+
+| Step | What | State |
+|---|---|---|
+| 0.1 | Go-live panel | ✅ merged |
+| 0.2 | `scripts/enable.sh` and `scripts/disable.sh` | ✅ merged |
+| 0.3 | Ten visible faults fixed; every learner page fits 360 px | ✅ merged |
+| 0.4 | Scene partner: off-topic replies accepted 1.4% (was 18%), random games won 0 of 2,400 | ✅ merged |
+| 0.5 | No invented skill numbers | ✅ merged |
+| 0.6 | Masking on every AI call, consent for AI and microphone, age question (off), data map, incident plan | ✅ merged. ⛔ lawyer: `docs/DATA_MAP.md` |
+| 1.1, 1.2 | Plan catalog, one access check, full control in Prices & plans, versions and restore | 🔌 `catalog` |
+| 1.3, 1.4 | Dollar prices, 13 currencies, taxes, exact orders and receipts | 🔌 `currencies`, then "Use the 2026 prices" |
+| 1.5 | Monthly stop on the AI bill; the self-test names the model | 🔌 `ai` |
+| 1.6 | Coach messages per month, rollover, gifts, top-up | 🔌 `allowance`, `topup` |
+| 2.1 | Scene fields: Arabic help, partner memory, silence, map, three faces | 🔌 `scenes-plus` |
+| 2.2 | Five new scenes (17 in all) | ✅ |
+| 2.3 | Seasons and the Ramadan season. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `seasons` |
+| 2.4 | Say it again, better. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `say-again` |
+| 2.5 | Missions that fit the learner. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `missions` |
+| 2.6 | Mistakes from Arabic: bank, drill, lost sounds. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `error-bank` |
+| 2.7 | Level test v2, samples, first month. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `placement` `first-month` |
+| 2.8 | One next step and the short report. Server tested; screens built, **not yet checked in a browser with the switch on** | 🚧 `today` `report` |
+
 ## 1. Deploy
 
 | # | Item | State |

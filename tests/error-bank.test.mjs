@@ -1,0 +1,32 @@
+// Step 2.6: the error bank. The rule that matters most: no false alarm, on the right sentences and on every sentence of the course.
+import {ERROR_BANK} from '../server/content/error-bank.js';
+import {ALL_ITEMS, findErrors, noteFor, patternHits, pickDrill, answerIsRight, validateErrorItem, keepErrors, missedIds} from '../server/errorbank.js';
+import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
+import {DAILY_MISSIONS} from '../server/content/missions.js';
+import {SEASONS} from '../server/content/seasons.js';
+import {READER_TEXTS} from '../client/src/readerTexts.js';
+import * as course from '../client/src/course/courseData.js';
+import {createDb} from '../server/db/index.js';
+import * as repo from '../server/db/repo.js';
+
+let failures = 0;
+const ok = (c, m) => { if (c) console.log('  PASS:', m); else { console.error('  FAIL:', m); failures++; } };
+ok(ERROR_BANK.length === 48 && new Set(ALL_ITEMS.map(x => x.id)).size === ALL_ITEMS.length, `48 items, ${ALL_ITEMS.length} with the word entries, every id once`);
+ok(ERROR_BANK.every(x => !validateErrorItem(x).length), 'every item has both languages, a level, a type and safe patterns');
+const right = ALL_ITEMS.filter(x => findErrors(x.right).length); ok(!right.length, `no alarm on a right sentence (${right.map(x => x.id)})`);
+const all = new Set(), walk = v => { if (typeof v === 'string') { if (/^[A-Z].* .*[.?!]$/.test(v)) all.add(v); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+[BUILTIN_SITUATIONS.map(s => s.nodes), READER_TEXTS, course, DAILY_MISSIONS, SEASONS].forEach(walk);
+const extra = ['I have 25 years of experience.', 'I have been sick since yesterday.', 'Where you are going matters.', 'The number of people is growing.', 'Listen, music helps me sleep.', 'Will you remember me?', 'If you will excuse me, I must go.', 'I want that one.', 'The knife is used to cut bread.', 'He said her name.', 'They got married from love.', 'I have worked since yesterday morning.', 'What do you want to eat?', 'Wait, you forgot your bag.', 'I used to work here.', 'She is good in a crisis.'];
+extra.forEach(s => all.add(s));
+const alarms = [...all].filter(s => findErrors(s).length); ok(all.size > 600 && !alarms.length, `no alarm on ${all.size} normal sentences ${alarms.slice(0, 5)}`);
+const missed = ERROR_BANK.filter(x => x.match.length && !findErrors(x.wrong).some(y => y.id === x.id)); ok(!missed.length, `each pattern finds its own mistake (${missed.map(x => x.id)})`);
+for (const [s, id] of [['Yesterday I didn\'t went to work', 'didnt-went'], ['We discussed about the price today.', 'discuss'], ['I live here since three years.', 'since'], ['it depends of my boss', 'depend'], ['My sister she is a doctor.', 'double-subject'], ['Can you explain me this word?', 'explain']]) ok(findErrors(s).some(x => x.id === id), `"${s}" is found`);
+ok(!patternHits('^ you like * ?', ['you', 'like', 'coffee'], false) && patternHits('have ## years $', ['i', 'have', '25', 'years'], false) && !patternHits('have ## years $', ['i', 'have', '2', 'years'], false), 'question, number and end marks work');
+const n = noteFor('I am agree. He go to work. It depends of the time.', 'A1'); ok(n.found.length === 3 && n.note && !Array.isArray(n.note), 'three mistakes, one note'); ok(noteFor('It depends of the time.', 'A1').note === null, 'a preposition waits for later at A1 (feedback policy)');
+ok(validateErrorItem({...ERROR_BANK[0], match: ['agree']}).length > 0, 'a pattern that finds the right sentence cannot be saved');
+const d = pickDrill(ALL_ITEMS, {level: 'A2', missed: ['calm-down'], day: '2026-12-25'}); ok(d.length === 8 && d[0].id === 'calm-down' && d.every(x => x.ar && x.options.length === 2), 'a drill has 8 items, an old mistake first');
+ok(answerIsRight(ERROR_BANK[0], 'i agree') && !answerIsRight(ERROR_BANK[0], 'I am agree'), 'the answer is checked on words');
+const db = await createDb({databaseUrl: '', dataDir: 'memory://'}); await db.tx(q => repo.users.create(q, {id: 'a', email: 'a@example.com', name: 'A', password: 'x'}));
+await keepErrors(db, repo, 'a', [ERROR_BANK[0]], 'scene'); ok((await missedIds(db, 'a'))[0] === 'agree' && (await repo.learning.cards(db, 'a')).some(c => c.word === 'i agree' && c.due > Date.now()), 'a mistake joins the review cards, due tomorrow');
+await keepErrors(db, repo, 'a', [ERROR_BANK[0]], 'drill', {right: true}); ok(!(await missedIds(db, 'a')).length, 'a right answer in the drill takes it off the list');
+await db.close?.(); console.log(failures ? `\n${failures} failed` : '\nError bank: all passed'); process.exit(failures ? 1 : 0);

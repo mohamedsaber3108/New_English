@@ -83,6 +83,11 @@ try {
 
   console.log('-- speech recognition after the notice and a press');
   await page.locator('.pron-lab-recognition button').click();
+  await page.waitForSelector('dialog.data-consent[open]', {timeout: 5000});
+  ok(await page.evaluate(() => window.__recogMade) === 0, 'the first press asks for consent (step 0.6); the speech service is not started');
+  await page.locator('dialog.data-consent input[type=checkbox]').check();
+  await page.locator('dialog.data-consent .btn.primary').click();
+  await page.locator('.pron-lab-recognition button').click();
   await page.waitForSelector('.pron-lab-result', {timeout: 5000});
   const heard = await page.locator('.pron-lab-result ul').first().innerText(), again = await page.locator('.pron-lab-result ul').last().innerText();
   const made = await page.evaluate(() => window.__recogMade), resultText = await page.locator('.pron-lab-result').innerText();

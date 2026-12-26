@@ -272,7 +272,7 @@ const providerUrl = `http://127.0.0.1:${providerSrv.address().port}/v1`;
 const dir = await mkdtemp(join(tmpdir(), 'usam-adapter-'));
 const startServer = async (extra, tag) => {
   const port = await freePort(), o = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.js'], {env: {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, tag + '.json'), RATE_LIMIT_PREFIX: 'ad' + tag + Date.now(), ACCESS_ENFORCEMENT: 'open', OPENAI_API_KEY: 'sk-test-fake-key-not-real-000000000000', OPENAI_BASE_URL: providerUrl, AI_TIMEOUT_MS: '600', AI_ADAPTER_ENABLED: '', ...extra}, stdio: ['ignore', 'ignore', 'ignore', 'ipc']});
+  const child = spawn(process.execPath, ['server/index.js'], {env: {...process.env, NODE_ENV: 'test', AI_CONSENT: 'off', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, tag + '.json'), RATE_LIMIT_PREFIX: 'ad' + tag + Date.now(), ACCESS_ENFORCEMENT: 'open', OPENAI_API_KEY: 'sk-test-fake-key-not-real-000000000000', OPENAI_BASE_URL: providerUrl, AI_TIMEOUT_MS: '600', AI_ADAPTER_ENABLED: '', ...extra}, stdio: ['ignore', 'ignore', 'ignore', 'ipc']});
   for (let i = 0; i < 300; i++) { try { if ((await fetch(o + '/api/health')).ok) break; } catch {} await sleep(100); }
   return {o, child};
 };

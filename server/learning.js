@@ -1,6 +1,7 @@
 // Learning engine (server side): rules for recording activities, XP, streaks, skill evidence and review cards, plus
 // the service functions that apply them in the database. Progress shown to the learner is computed from stored
 // records; the browser can no longer set XP, streaks or review state directly.
+import {buildModel, skillEvidence} from './learnermodel.js';
 import {randomUUID} from 'node:crypto';
 import {newCard, review as sm2, gradeFromBinary, normalizeCard} from './scheduler.js';
 import {review as fsrsReview, schedulerName, ratingFromQuality, validParams} from './fsrs.js';
@@ -123,7 +124,9 @@ export function createLearning(repo) {
     const recent = await L.recentActivities(q, user.id, 60);
     const cards = await L.cards(q, user.id);
     const latest = await L.latestAssessment(q, user.id);
+    const assessments = latest ? await L.assessments(q, user.id) : [];
     const out = {
+      skillEvidence: skillEvidence(buildModel({activities: recent, assessments}), assessments),
       xp, streak: streakFrom(streakFreezeEnabled() ? mergeDays(days, await readFrozen(q, user.id)) : days), lastActive: last ? new Date(last).toDateString() : '',
       evidence, completed, reviews: cards.map(c => learnerCard(c)),
       sessions: recent.map(a => ({id: a.ref, title: a.title, date: a.createdAt, words: a.words, summary: a.summary, score: null, xp: a.xp})),
@@ -141,7 +144,10 @@ export function createLearning(repo) {
       await L.lockUser(t, user.id); // serializes this learner's writes: daily cap and card count stay exact
       if (a.clientId) { const dup = await L.byClientId(t, user.id, a.clientId); if (dup) return {activity: dup, duplicate: true}; }
       const today = await L.countXpActivitiesOnDay(t, user.id, day);
-      const xp = today < DAILY_XP_ACTIVITIES() ? XP_PER_ACTIVITY : 0;
+      // Step 2.4: the first repeat of a task on a day earns XP, further repeats of it do not.
+      const task = typeof a.metrics.task === 'string' ? a.metrics.task.slice(0, 80) : null;
+      const same = task ? Number((await t.query("SELECT count(*) AS n FROM learning_activities WHERE user_id = $1 AND day = $2 AND metrics->>'task' = $3", [user.id, day, task])).rows[0].n) : 0;
+      const xp = today < DAILY_XP_ACTIVITIES() && same < 2 ? XP_PER_ACTIVITY : 0;
       const activity = {id: randomUUID(), userId: user.id, ...a, xp, day, createdAt: new Date(now).toISOString()};
       await L.insertActivity(t, activity);
       // FEA-11: points in the same transaction (learner row locked above); nothing when POINTS_LEDGER is off

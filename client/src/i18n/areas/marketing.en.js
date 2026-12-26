@@ -193,6 +193,7 @@ export const marketingEn = {
   "mkt.pricing.23": "A price quote after we understand your needs",
   "mkt.pricing.24": "Request a meeting",
   "mkt.pricing.25": "The “Request subscription” button only sends a contact request. It does not charge you or activate a subscription automatically. The USAM team goes over the details with you before any agreement.",
+  "mkt.pricing.26": "One payment for a month or a year. It never renews by itself.",
   "mkt.groups.1": "Learning together",
   "mkt.groups.2": "A shared language.",
   "mkt.groups.3": "Different goals.",

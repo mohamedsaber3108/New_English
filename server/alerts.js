@@ -3,6 +3,8 @@
 // condition holds raises (or refreshes) its notification; one that clears resolves it. Titles and details are fixed
 // text plus a count: never a name, email, phone, reference or message (no personal data). In-app only: nothing
 // here sends email, WhatsApp or any other outside message.
+import {fxAlertCount} from './fx.js';
+
 export const WAIT_HOURS = 48, BACKUP_MAX_AGE_HOURS = 26;
 
 // perm: who sees the notification (the permission of the section it links to); a list means any of them.
@@ -38,6 +40,16 @@ export const ALERT_RULES = [
     what: 'تذاكر الدعم المفتوحة أو قيد المتابعة.',
     when: `تذكرة واحدة أو أكثر مفتوحة منذ أكثر من ${WAIT_HOURS} ساعة.`,
     impact: 'متعلمون ينتظرون ردًا.'},
+  {id: 'fx_jump', severity: 'medium', perm: 'orders.read', actPerm: 'prices.write', link: 'prices',
+    title: 'سعر صرف اتحرك أكتر من ١٠٪',
+    what: 'أسعار الصرف اليومية للعملات غير الدولار والجنيه.',
+    when: 'سعر عملة أو أكثر اتحرك أكتر من ١٠٪ عن آخر سعر سليم.',
+    impact: 'آخر سعر سليم مستمر لحد ٧ أيام، وبعدها يظهر الدولار فقط. راجع العملة أو اكتب سعرًا يدويًا.'},
+  {id: 'egp_review', severity: 'low', perm: 'orders.read', actPerm: 'prices.write', link: 'prices',
+    title: 'راجع أسعار الجنيه',
+    what: 'سعر الدولار مقابل الجنيه منذ آخر تغيير لأسعار الجنيه.',
+    when: 'اتحرك أكتر من ١٥٪.',
+    impact: 'سعر مصر بقى بعيد عن سعر الدولار. لا شيء يتغير وحده.'},
 ];
 export const RULE_IDS = ALERT_RULES.map(r => r.id);
 export const canSeeRule = (rule, can) => [].concat(rule.perm).some(p => can(p));
@@ -52,7 +64,7 @@ export async function evaluateRules({q, repo, readBackupStatus, configFindings, 
   const live = aiSwitch ? await aiSwitch.state(q) : {off: false}; // through q: inside the inbox transaction, a second handle would wait on it
   const approvals = Object.values(counts.approvalsByKind).reduce((a, n) => a + n, 0);
   return {backup: backupBad ? 1 : 0, config: (configFindings() || []).length, ai_off: live.off ? 1 : 0,
-    approvals, orders_waiting: counts.ordersWaiting, tickets_waiting: counts.ticketsWaiting, approvalsByKind: counts.approvalsByKind};
+    approvals, orders_waiting: counts.ordersWaiting, tickets_waiting: counts.ticketsWaiting, approvalsByKind: counts.approvalsByKind, ...await fxAlertCount(q, repo)};
 }
 
 // Snooze lengths the console offers; the server refuses anything else.

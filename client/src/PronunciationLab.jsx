@@ -1,5 +1,6 @@
 // FEA-13: pronunciation lab v1 (see client/src/pronunciationLab.js). Listen (normal or slow), record, waveform, play
 // back, and optional browser speech recognition after a notice and a press. It shows NO score number.
+import {hasConsent, askConsent} from './voice/consentGate.jsx';
 import {englishUtterance} from './voice/naturalVoice.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {LESSON, TEXT, SLOW_RATE, NORMAL_RATE, MAX_RECORD_MS, compareWords} from './pronunciationLab.js';
@@ -73,6 +74,7 @@ export default function PronunciationLab() {
   const tryRecognition = () => {
     if (recog?.listening) return; // aria-disabled while listening: the button keeps focus but does nothing
     if (!Recognition) { setRecog({unavailable: true}); return; }
+    if (!hasConsent('speech')) { askConsent('speech'); return; }
     const r = new Recognition();
     recogniser.current = r;
     r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;

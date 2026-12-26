@@ -237,3 +237,21 @@ export const INSTRUCTIONS = deepFreeze({
 export const fill = (t, vars) => ({en: t.en.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? ''), ar: t.ar.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')});
 
 export const placementV2Enabled = (env = process.env) => env.PLACEMENT_V2 === 'true';
+
+// Step 2.7: the two optional samples at the start. By rules only: how many words, how many different ones, the pace and known
+// mistakes. The result is a word, never a CEFR level: one short sample cannot show a level. The text itself is not stored.
+export const SAMPLES = {
+  speak: ['Tell me about yourself.', 'What did you do yesterday?', 'Describe the place where you live.'],
+  write: ['Write to a friend and cancel tonight\'s dinner. Say why.', 'Write two or three sentences about your work or study.'],
+};
+export const BANDS = ['starting', 'building', 'comfortable'];
+export function sampleBand({kind, text, seconds = 0, mistakes = 0}) {
+  if (!Object.hasOwn(SAMPLES, kind)) return null;
+  const words = String(text || '').toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g) || [], different = new Set(words).size;
+  if (words.length < 4) return null; // too little to say anything about
+  const pace = kind === 'speak' && seconds >= 5 ? Math.round(words.length / seconds * 60) : null;
+  let points = (words.length >= 15) + (words.length >= 40) + (different >= 12) + (different >= 28);
+  if (pace !== null) points += (pace >= 50) + (pace >= 90) - 1;
+  points -= mistakes >= 3 ? 2 : mistakes >= 1 ? 1 : 0;
+  return {band: BANDS[points >= 4 ? 2 : points >= 2 ? 1 : 0], words: words.length, different, ...(pace === null ? {} : {pace})};
+}

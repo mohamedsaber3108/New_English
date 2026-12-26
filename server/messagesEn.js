@@ -9,6 +9,7 @@ export const EN = Object.freeze({
   'محاولات كثيرة. جرب بعد ١٥ دقيقة.': 'Too many attempts. Try again in 15 minutes.',
   'اكتب اسمًا وبريدًا وهاتفًا صحيحين وكلمة مرور ١٢ حرفًا على الأقل.': 'Enter a valid name, email and phone, and a password of at least 12 characters.',
   'البريد مسجل بالفعل. جرّب تسجيل الدخول.': 'This email is already registered. Try signing in.',
+  'اختر فئتك العمرية.': 'Choose your age range.',
   'البريد مسجل بالفعل.': 'This email is already registered.',
   'تعذر إنشاء الحساب الآن.': 'The account could not be created right now.',
   'البريد أو كلمة المرور غير صحيحة.': 'The email or password is not correct.',
@@ -60,14 +61,15 @@ export const EN = Object.freeze({
   'الذكاء الاصطناعي المباشر غير مهيأ على هذا الخادم. التدريب الموجّه ما زال متاحًا.': 'Live AI is not set up on this server. Guided practice is still available.',
   'اكتب شيئًا للمدرب أولًا.': 'Write something to the coach first.',
   'المدرب غير متاح مؤقتًا. حاول بعد قليل، والتدريب الموجّه ما زال متاحًا.': 'The coach is not available for now. Try again in a moment; guided practice is still available.',
+  'الدفع بالجنيه المصري فقط متاح الآن. تواصل معنا لإتمام الاشتراك.': 'Only payment in Egyptian pounds is available now. Contact us to complete the subscription.',
 });
-const PRICE_CHANGED = /^تغيّر السعر إلى (\S+) جنيه\. راجع السعر الجديد ثم أكّد الطلب\.$/;
+const PRICE_CHANGED = /^تغيّر السعر إلى (\S+) (جنيه|[A-Z]{3})\. راجع السعر الجديد ثم أكّد الطلب\.$/;
 // The English twin of one text, or '' when there is none.
 export function englishOf(text) {
   if (typeof text !== 'string') return '';
   if (Object.hasOwn(EN, text)) return EN[text];
   const m = PRICE_CHANGED.exec(text);
-  return m ? `The price changed to ${m[1]} EGP. Check the new price, then confirm the order.` : '';
+  return m ? `The price changed to ${m[1]} ${m[2] === 'جنيه' ? 'EGP' : m[2]}. Check the new price, then confirm the order.` : '';
 }
 // The answer with errorEn / messageEn added next to a known Arabic error / message. The same object is returned when nothing
 // is added. Only own properties of a plain answer are read.

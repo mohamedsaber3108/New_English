@@ -81,3 +81,6 @@
   .m-method-grid article,.m-method-top svg,.m-action,.m-cp-unit{transition:none}
 }
 :root[data-motion=off] .m-ticker-track,:root[data-motion=off] .m-floating-word,:root[data-motion=off] .m-section>*{animation:none!important}
+/* Phones: the whole header fits, down to 360 px (the menu button was pushed off the screen). */
+@media (max-width:480px){.m-header-inner{gap:8px;padding-inline:14px}.m-header .m-brand{gap:0;min-width:0}.m-header .m-brand-divider,.m-header .m-brand-language,.m-header-cta svg{display:none}.m-header-actions{gap:6px}.m-header-cta{padding-inline:12px;white-space:nowrap}}
+@media (max-width:400px){.m-header .usam-word{display:none}}

@@ -13,7 +13,7 @@ export function cleanBrief(b = {}) {
 }
 export function draftMessages({topic, level}) {
   return [
-    {role: 'system', content: 'You write short role-play scenes for adult Arabic-speaking learners of English. Reply with ONE JSON object only, no prose, no code fence. Shape: {"id": "kebab-case-id", "title": "...", "level": "A1-C2", "category": "...", "place": "...", "partner": {"name": "...", "role": "...", "mood": "friendly"}, "learnerRole": "...", "goal": "...", "vocabulary": ["word", ...], "goals": [{"id": "...", "label": "..."}], "start": "node-id", "nodes": {"node-id": {"say": "what the partner says", "hint": "Try: \\"...\\"", "intents": [{"id": "...", "label": "...", "match": ["short phrase", "keyword"], "next": "node-id", "goal": "goal-id"}]}, "end-node": {"say": "...", "end": "success"}}}. Rules: 3 to 6 nodes, at most 4 intents per node, at most 8 match phrases of 1-4 words, every next and goal must exist, plain English at the requested level, no names of real people or brands, nothing about politics, religion or health advice beyond everyday pharmacy talk.'},
+    {role: 'system', content: 'You write short role-play scenes for adult Arabic-speaking learners of English. Reply with ONE JSON object only, no prose, no code fence. Shape: {"id": "kebab-case-id", "title": "...", "level": "A1-C2", "category": "...", "place": "...", "partner": {"name": "...", "role": "...", "mood": "friendly"}, "learnerRole": "...", "goal": "...", "opening": "the first sentence to learn", "takeaway": "one sentence to use today", "vocabulary": ["word", ...], "goals": [{"id": "...", "label": "..."}], "start": "node-id", "nodes": {"node-id": {"say": "what the partner says", "hint": "Try: \\"...\\"", "hintAr": "the hint in simple Egyptian Arabic", "intents": [{"id": "...", "label": "...", "match": ["short phrase", "keyword"], "next": "node-id", "goal": "goal-id"}]}, "end-node": {"say": "...", "end": "success"}}}. Rules: 3 to 6 nodes, at most 4 intents per node, at most 8 match phrases of 1-4 words, every next and goal must exist, plain English at the requested level, no names of real people or brands, nothing about politics, religion or health advice beyond everyday pharmacy talk.'},
     {role: 'user', content: `Level: ${level}. Scene: ${topic}`},
   ];
 }
@@ -46,6 +46,7 @@ function rebuild(s, {id, level}) {
     const k = key(name); if (!k || !n || typeof n !== 'object') continue;
     const node = {say: txt(n.say)};
     if (n.hint !== undefined) node.hint = txt(n.hint);
+    for (const [f, max] of [['hintAr', 200], ['sayAr', 200], ['whisper', 60]]) { const v = txt(n[f], max); if (v) node[f] = v; }
     if (n.mood !== undefined) node.mood = txt(n.mood, 30);
     if (['success', 'fail', 'failed'].includes(n.end)) node.end = n.end === 'success' ? 'success' : 'fail';
     const intents = list(n.intents, DRAFT.intents).filter(it => it && typeof it === 'object').map(it => {
@@ -61,7 +62,7 @@ function rebuild(s, {id, level}) {
   const p = s.partner && typeof s.partner === 'object' ? s.partner : {};
   const minutes = Number.isInteger(s.minutes) && s.minutes >= 1 && s.minutes <= 30 ? s.minutes : undefined;
   const situation = {id, title: txt(s.title, 160), level, category: txt(s.category, 40), icon: key(s.icon), color: key(s.color), minutes, place: txt(s.place, 160),
-    partner: {name: txt(p.name, 60), role: txt(p.role, 60), mood: txt(p.mood, 30) || 'friendly'}, learnerRole: txt(s.learnerRole), goal: txt(s.goal, 160),
+    partner: {name: txt(p.name, 60), role: txt(p.role, 60), mood: txt(p.mood, 30) || 'friendly'}, learnerRole: txt(s.learnerRole), goal: txt(s.goal, 160), opening: txt(s.opening) || undefined, takeaway: txt(s.takeaway) || undefined,
     vocabulary: list(s.vocabulary, DRAFT.vocabulary).map(w => txt(w, 40)).filter(Boolean),
     goals: list(s.goals, DRAFT.goals).filter(g => g && typeof g === 'object').map(g => ({id: key(g.id), label: txt(g.label, 120)})),
     start: key(s.start), nodes, enabled: false, source: 'ai-draft'};

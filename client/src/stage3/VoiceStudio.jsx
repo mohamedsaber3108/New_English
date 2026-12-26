@@ -8,6 +8,8 @@ import {ArHelp, ArHelpToggle, AR_HELP} from '../arHelp.jsx';
 import {focusSentences, ipaFor, cleanSounds} from '../../../server/stage3/soundlib.js';
 import {capturePitch} from './pitch.js';
 import PitchOverlay from './PitchOverlay.jsx';
+import {Again} from '../retry/Again.jsx';
+import {taskKey} from '../retry/again.js';
 import {t} from '../i18n/index.js';
 
 export const SENTENCE_LIBRARY = {
@@ -20,7 +22,7 @@ export const SENTENCE_LIBRARY = {
 const MODES = [{id: 'repeat', label: t('voice.modes.1'), icon: Mic}, {id: 'shadow', label: 'Shadowing', icon: Headphones}, {id: 'dictation', label: t('voice.modes.2'), icon: Ear}];
 const tone = s => s === 'ok' ? 'ok' : s === 'close' ? 'close' : s === 'missed' ? 'missed' : 'extra';
 
-export default function VoiceStudio({config = {}, award, challenge, onChallengeDone}) {
+export default function VoiceStudio({config = {}, again, award, challenge, onChallengeDone}) {
   const support = useMemo(speechSupport, []);
   const accent = config.accent || 'en-US', rate = config.ttsRate || .95, slow = config.slowRate || .7;
   const [mode, setMode] = useState('repeat'), [cat, setCat] = useState('Everyday'), [target, setTarget] = useState(challenge?.kind === 'speak' || challenge?.kind === 'listen' ? challenge.target : SENTENCE_LIBRARY.Everyday[0][1]);
@@ -33,9 +35,9 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
   const [pitch, setPitch] = useState(null);
   useEffect(() => { let live = true; platform.mySounds?.().then(d => { if (live) setWeak(d); }).catch(() => {}); return () => { live = false; }; }, [soundsTick]);
   const forYou = focusSentences((weak?.sounds || []).map(s => s.id));
-  const words = target.split(/\s+/);
+  const words = target.split(/\s+/), tries = useRef(null), [second, setSecond] = useState(null); // step 2.4: the first and the last try of this sentence
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; sessionId.current++; stopRec.current?.(); stopMeter.current?.(); pitchStop.current?.stop(); globalThis.speechSynthesis?.cancel(); }; }, []);
-  useEffect(() => { sessionId.current++; setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; stopMeter.current?.(); stopMeter.current = null; setLevels(Array(24).fill(.2)); }, [target, mode]);
+  useEffect(() => { tries.current = null; setSecond(null); sessionId.current++; setResult(null); setInterim(''); setTyped(''); setPitch(null); pitchStop.current?.stop(); pitchStop.current = null; stopMeter.current?.(); stopMeter.current = null; setLevels(Array(24).fill(.2)); }, [target, mode]);
   if (config.enabled === false) return <div className="page"><div className="s3-card s3-off"><AudioLines size={34}/><h2>{t('voice.voicestudio.1')}</h2><p>{t('voice.voicestudio.2')}</p></div></div>;
 
   // map a character index from the speech engine to the word being spoken (for the karaoke highlight)
@@ -46,16 +48,17 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
     setBusy(true);
     try {
       const r = await platform.score({target, transcript, durationMs: Date.now() - startedAt.current, confidence});
-      setResult(r);
+      setResult(r); const tried = {score: r.score, seconds: (Date.now() - startedAt.current) / 1000}; setSecond(tries.current ? tried : null); 
       setHistory(h => [{score: r.score, at: Date.now()}, ...h].slice(0, 12));
       // Every scored attempt, passed or not, adds its sounds to the learner's history; then the history is read again.
       const named = cleanSounds((r.sounds || []).map(x => x.id));
       if (named.length) platform.recordSounds?.(named).then(() => setSoundsTick(t => t + 1));
       if (r.score >= 90) confetti({count: 160});
       if (r.passed) {
-        award?.({id: 'pronunciation', title: mode === 'dictation' ? t('voice.voicestudio.4') : mode === 'shadow' ? t('voice.voicestudio.5') : t('voice.voicestudio.6'), date: new Date().toISOString(), words: r.words.filter(w => w.status === 'missed').map(w => w.word).filter(w => w.length > 3).slice(0, 5), summary: t('voice.voicestudio.7', {v0: r.score, v1: target.slice(0, 80)}), metrics: {score: r.score, engine: 'voice', mode}});
+        award?.({id: 'pronunciation', title: mode === 'dictation' ? t('voice.voicestudio.4') : mode === 'shadow' ? t('voice.voicestudio.5') : t('voice.voicestudio.6'), date: new Date().toISOString(), words: r.words.filter(w => w.status === 'missed').map(w => w.word).filter(w => w.length > 3).slice(0, 5), summary: t('voice.voicestudio.7', {v0: r.score, v1: target.slice(0, 80)}), metrics: {score: r.score, engine: 'voice', mode, task: taskKey('voice', target), attempt: tries.current ? 2 : 1, ...(tries.current ? {first: tries.current.score} : {})}});
         if (challenge && (challenge.kind === 'speak' || challenge.kind === 'listen') && challenge.target === target && r.score >= (challenge.passScore || 70)) onChallengeDone?.(r.score);
       }
+      tries.current ||= tried;
     } catch (e) { setError(e.message); }
     setBusy(false);
   };
@@ -132,6 +135,7 @@ export default function VoiceStudio({config = {}, award, challenge, onChallengeD
             {[['Accuracy', result.accuracy, Gauge], ['Completeness', result.completeness, Wand2], ...(result.fluency != null ? [['Fluency', result.fluency, AudioLines]] : [])].map(([k, v, I]) => <div key={k} className="meter"><span><I size={14}/> {k}</span><div className="bar"><i style={{width: v + '%'}}/></div><b><CountUp value={v}/></b></div>)}
             <div className="word-chips">{result.words.filter(w => w.word).map((w, i) => <button key={i} className={'s3-chip w-' + tone(w.status)} onClick={() => speak(w.word, {rate: slow, accent})} title={w.heard ? t('voice.voicestudio.31', {v0: w.heard}) : t('voice.voicestudio.32')}>{w.word}</button>)}</div>
             <ul className="tips">{result.tips.map(t => <li key={t}>{t}</li>)}</ul>
+            {again && <Again first={tries.current} second={second} onAgain={record}/>}
             {result.sounds?.length > 0 && <div className="sound-chips" role="group" aria-label={t('voice.voicestudio.33')}>{result.sounds.map(x => <span key={x.id} className="sound-chip" title={x.tip}><b>{x.sound}</b> {x.word} → {x.heard}</span>)}</div>}
             <button className="s3-btn ghost" onClick={() => { setResult(null); setInterim(''); setTyped(''); setPitch(null); }}><RotateCcw size={16}/>{' '}{t('voice.voicestudio.34')}</button>
           </div>

@@ -1,0 +1,27 @@
+import {PRONUNCIATION_PROGRAMME} from '../server/content/pronunciation-programme.js';
+import {WORK_WRITING} from '../server/content/work-writing.js';
+import {PROFESSION_PACKS} from '../server/content/profession-packs.js';
+import {STORIES} from '../server/content/stories.js';
+import {FAST_SPEECH} from '../server/content/fast-speech.js';
+import {READER_TEXTS} from '../client/src/readerTexts.js';
+import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
+import {validateSituation} from '../server/stage3/roleplay.js';
+
+let failures = 0;
+const ok = (condition, message) => { if (condition) console.log('  PASS:', message); else { console.error('  FAIL:', message); failures++; } };
+const ar = /[\u0600-\u06ff]/;
+ok(PRONUNCIATION_PROGRAMME.length === 8, 'pronunciation programme has eight units');
+ok(PRONUNCIATION_PROGRAMME.every(x => x.id && x.title && ar.test(x.titleAr) && ar.test(x.whyAr) && x.how && x.pairs.length >= 2 && x.sentences.length === 2), 'every pronunciation unit has Arabic help, pairs and two sentences');
+ok(new Set(PRONUNCIATION_PROGRAMME.map(x => x.id)).size === 8, 'pronunciation unit ids are unique');
+ok(WORK_WRITING.length === 6 && WORK_WRITING.every(x => x.id && x.situation && x.start && x.check.length >= 3 && x.minWords >= 20), 'six work writing tasks have guided checks');
+ok(new Set(WORK_WRITING.map(x => x.id)).size === 6, 'work writing ids are unique');
+ok(PROFESSION_PACKS.length === 5 && PROFESSION_PACKS.every(x => x.status === 'draft'), 'five profession packs stay drafts until job review');
+const call = PROFESSION_PACKS.find(x => x.id === 'call-centre');
+ok(call?.scenes.length === 5 && call.words.length === 20 && call.writing.length === 2 && call.listening && call.endCheck, 'call-centre pack has its required learning parts');
+ok(PROFESSION_PACKS.find(x => x.id === 'nursing')?.medicalNotice === 'This teaches language, not medical practice.', 'nursing pack carries the safety notice');
+ok(READER_TEXTS.length === 24 && READER_TEXTS.every(x => x.sentences.length >= 3 && Object.keys(x.glossary).length > 0 && x.questions.length > 0), 'reader has 24 own texts with glossary and questions');
+ok(STORIES.length === 3 && STORIES.every(x => x.episodes.length === 5 && x.episodes.every(e => e.newWord)), 'three stories have five episodes and returning words');
+ok(FAST_SPEECH.length >= 6 && FAST_SPEECH.every(x => x.slow && x.normal && x.fast && x.question), 'fast speech lines have three speeds and a question');
+ok(BUILTIN_SITUATIONS.length === 25 && BUILTIN_SITUATIONS.every(x => validateSituation(x).length === 0), 'the scene library has 25 valid scenes');
+if (failures) process.exit(1);
+console.log('phase three content tests passed');

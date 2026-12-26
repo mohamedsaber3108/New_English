@@ -3,7 +3,7 @@
 // lets you try the conversation before publishing. Publishing still goes through the server.
 import React, {useEffect, useMemo, useState} from 'react';
 import {Plus, Trash2, Flag, Play, RotateCcw} from 'lucide-react';
-import {validateSituation, startSituation, roleplayTurn, SITUATION_LIMITS} from '../../server/stage3/roleplay.js';
+import {validateSituation, startSituation, roleplayTurn, SITUATION_LIMITS, ACCENTS} from '../../server/stage3/roleplay.js';
 import {analyseGraph, shapeProblems, addNode, renameNode, deleteNode, setNode, addIntent, setIntent, removeIntent, addGoal, setGoal, removeGoal, splitList, LEVELS, NODE_NAME, GOAL_ID} from './sceneEditorModel.js';
 import './sceneEditor.css';
 import {t} from './i18n/index.js';
@@ -71,6 +71,11 @@ export default function SceneEditor({text, onChange, disabled}) {
         <Field label={t('scenes.sceneeditor.14')}><input value={scene.partner?.role ?? ''} maxLength={60} disabled={disabled} onChange={e => partner('role', e.target.value)}/></Field>
         <Field label={t('scenes.sceneeditor.15')}><input value={scene.partner?.mood ?? ''} maxLength={30} disabled={disabled} onChange={e => partner('mood', e.target.value)}/></Field>
       </div>
+      <div className="se-grid">
+        <Field label={t('scenes.sceneeditor.65')}><input value={scene.opening ?? ''} maxLength={200} disabled={disabled} onChange={e => top('opening', e.target.value || undefined)}/></Field>
+        <Field label={t('scenes.sceneeditor.66')}><input value={scene.takeaway ?? ''} maxLength={200} disabled={disabled} onChange={e => top('takeaway', e.target.value || undefined)}/></Field>
+        <Field label={t('scenes.sceneeditor.67')}><select value={scene.partner?.accent ?? ''} disabled={disabled} onChange={e => partner('accent', e.target.value || undefined)}><option value="">{t('scenes.sceneeditor.68')}</option>{ACCENTS.map(a => <option key={a}>{a}</option>)}</select></Field>
+        <Field label={t('scenes.sceneeditor.69')}><input value={scene.pack ?? ''} dir="ltr" maxLength={40} disabled={disabled} onChange={e => top('pack', e.target.value || undefined)}/></Field></div>
       <Field label={t('scenes.sceneeditor.16')}><input value={scene.goal ?? ''} maxLength={160} disabled={disabled} onChange={e => top('goal', e.target.value)}/></Field>
       <ListInput label={t('scenes.sceneeditor.17', {v0: SITUATION_LIMITS.vocabulary})} value={scene.vocabulary || []} disabled={disabled} onChange={v => top('vocabulary', v.slice(0, SITUATION_LIMITS.vocabulary))}/>
       <label className="se-check"><input type="checkbox" checked={scene.enabled !== false} disabled={disabled} onChange={e => top('enabled', e.target.checked)}/>{' '}{t('scenes.sceneeditor.18')}</label>
@@ -91,6 +96,11 @@ export default function SceneEditor({text, onChange, disabled}) {
         <div className="se-grid"><Field label={t('scenes.sceneeditor.34')}><input value={n.hint ?? ''} maxLength={200} disabled={disabled} onChange={e => set(setNode(scene, name, {hint: e.target.value}))}/></Field>
           <Field label={t('scenes.sceneeditor.35')}><input value={n.mood ?? ''} maxLength={30} disabled={disabled} onChange={e => set(setNode(scene, name, {mood: e.target.value}))}/></Field>
           <Field label={t('scenes.sceneeditor.36')}><select value={n.end ?? ''} disabled={disabled} onChange={e => set(setNode(scene, name, {end: e.target.value}))}><option value="">{t('scenes.sceneeditor.37')}</option><option value="success">{t('scenes.sceneeditor.38')}</option><option value="fail">{t('scenes.sceneeditor.39')}</option></select></Field></div>
+        {!n.end && <div className="se-grid"><Field label={t('scenes.sceneeditor.70')}><input value={n.hintAr ?? ''} dir="auto" maxLength={200} disabled={disabled} onChange={e => set(setNode(scene, name, {hintAr: e.target.value}))}/></Field>
+          <Field label={t('scenes.sceneeditor.71')}><input value={n.sayAr ?? ''} dir="auto" maxLength={200} disabled={disabled} onChange={e => set(setNode(scene, name, {sayAr: e.target.value}))}/></Field>
+          <Field label={t('scenes.sceneeditor.72')}><input value={n.whisper ?? ''} maxLength={60} disabled={disabled} onChange={e => set(setNode(scene, name, {whisper: e.target.value}))}/></Field>
+          <Field label={t('scenes.sceneeditor.73')}><select value={n.silence ?? ''} disabled={disabled} onChange={e => set(setNode(scene, name, {silence: e.target.value}))}><option value="">{t('scenes.sceneeditor.74')}</option>{nodeNames.map(x => <option key={x}>{x}</option>)}</select></Field>
+          <ListInput label={t('scenes.sceneeditor.75')} value={n.traps || []} disabled={disabled} onChange={v => set(setNode(scene, name, {traps: v}))}/></div>}
         {(!n.end || (n.intents || []).length > 0) && <div className="se-intents">{n.end && <p className="cc-muted">{t('scenes.sceneeditor.40')}</p>}<div className="se-bar"><b>{t('scenes.sceneeditor.41')}</b><button type="button" className="ad-btn ghost" disabled={disabled || (n.intents || []).length >= SITUATION_LIMITS.intents} onClick={() => set(addIntent(scene, name))}><Plus size={13}/>{' '}{t('scenes.sceneeditor.42')}</button></div>
           {(n.intents || []).map((it, i) => <div className="se-intent" key={i} role="group" aria-label={t('scenes.sceneeditor.43', {v0: it.id, v1: name})}>
             <div className="se-grid"><Field label={t('scenes.sceneeditor.44')}><input value={it.id ?? ''} dir="ltr" maxLength={40} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {id: e.target.value}))}/></Field>
@@ -98,7 +108,9 @@ export default function SceneEditor({text, onChange, disabled}) {
             <ListInput label={t('scenes.sceneeditor.46', {v0: SITUATION_LIMITS.match})} value={it.match || []} disabled={disabled} onChange={v => set(setIntent(scene, name, i, {match: v}))}/>
             <div className="se-grid"><Field label={t('scenes.sceneeditor.47')}><select value={it.next ?? ''} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {next: e.target.value}))}><option value="">{t('scenes.sceneeditor.48')}</option>{nodeNames.map(x => <option key={x} value={x}>{x}</option>)}</select></Field>
               <Field label={t('scenes.sceneeditor.49')}><select value={it.goal ?? ''} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {goal: e.target.value}))}><option value="">{t('scenes.sceneeditor.50')}</option>{goalIds.map(x => <option key={x} value={x}>{x}</option>)}</select></Field>
-              <Field label={t('scenes.sceneeditor.51')}><input value={it.reply ?? ''} maxLength={SITUATION_LIMITS.say} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {reply: e.target.value}))}/></Field></div>
+              <Field label={t('scenes.sceneeditor.51')}><input value={it.reply ?? ''} maxLength={SITUATION_LIMITS.say} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {reply: e.target.value}))}/></Field>
+              <Field label={t('scenes.sceneeditor.76')}><input value={it.remember?.key ?? ''} dir="ltr" maxLength={40} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {remember: e.target.value ? {value: '', ...it.remember, key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_')} : ''}))}/></Field>
+              {it.remember && <Field label={t('scenes.sceneeditor.77')}><input value={it.remember.value ?? ''} maxLength={60} disabled={disabled} onChange={e => set(setIntent(scene, name, i, {remember: {...it.remember, value: e.target.value}}))}/></Field>}</div>
             <button type="button" className="ad-btn ghost" disabled={disabled} aria-label={t('scenes.sceneeditor.52', {v0: it.id, v1: name})} onClick={() => set(removeIntent(scene, name, i))}><Trash2 size={13}/>{' '}{t('scenes.sceneeditor.53')}</button></div>)}
           {(n.intents || []).length === 0 && <p className="cc-muted">{t('scenes.sceneeditor.54')}</p>}</div>}
       </article>; })}

@@ -108,7 +108,7 @@ await new Promise(r => provider.listen(0, '127.0.0.1', r));
 const dir = await mkdtemp(join(tmpdir(), 'usam-aiu-'));
 const port = await freePort(), o = `http://127.0.0.1:${port}`;
 const PW = rnd(), METRICS = rnd(), RUN = 'aiu' + Date.now();
-const env = {...process.env, NODE_ENV: 'test', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(),
+const env = {...process.env, NODE_ENV: 'test', AI_CONSENT: 'off', PORT: String(port), DATABASE_URL: '', REDIS_URL: '', CUSTOMER_DB_FILE: join(dir, 'db.json'), LEADS_FILE: join(dir, 'l.jsonl'), RATE_LIMIT_PREFIX: RUN, AUTH_IP_LIMIT: '1000', AUDIT_HMAC_KEY: rnd(),
   ACCESS_ENFORCEMENT: 'enforced', OPENAI_API_KEY: rnd(), OPENAI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`, AI_TIMEOUT_MS: '2000',
   AI_DAILY_CAP_ESSENTIAL: '2', AI_DAILY_CAP_PLUS: '4', AI_PRICE_IN_PER_1K_MICRO: '150000', AI_PRICE_OUT_PER_1K_MICRO: '600000', METRICS_TOKEN: METRICS};
 let child;
