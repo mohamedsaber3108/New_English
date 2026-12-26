@@ -4,6 +4,8 @@ import {PROFESSION_PACKS} from '../server/content/profession-packs.js';
 import {STORIES} from '../server/content/stories.js';
 import {FAST_SPEECH} from '../server/content/fast-speech.js';
 import {READER_TEXTS} from '../client/src/readerTexts.js';
+import {BUILTIN_SITUATIONS} from '../server/stage3/situations.js';
+import {validateSituation} from '../server/stage3/roleplay.js';
 
 let failures = 0;
 const ok = (condition, message) => { if (condition) console.log('  PASS:', message); else { console.error('  FAIL:', message); failures++; } };
@@ -20,5 +22,6 @@ ok(PROFESSION_PACKS.find(x => x.id === 'nursing')?.medicalNotice === 'This teach
 ok(READER_TEXTS.length === 24 && READER_TEXTS.every(x => x.sentences.length >= 3 && Object.keys(x.glossary).length > 0 && x.questions.length > 0), 'reader has 24 own texts with glossary and questions');
 ok(STORIES.length === 3 && STORIES.every(x => x.episodes.length === 5 && x.episodes.every(e => e.newWord)), 'three stories have five episodes and returning words');
 ok(FAST_SPEECH.length >= 6 && FAST_SPEECH.every(x => x.slow && x.normal && x.fast && x.question), 'fast speech lines have three speeds and a question');
+ok(BUILTIN_SITUATIONS.length === 25 && BUILTIN_SITUATIONS.every(x => validateSituation(x).length === 0), 'the scene library has 25 valid scenes');
 if (failures) process.exit(1);
 console.log('phase three content tests passed');

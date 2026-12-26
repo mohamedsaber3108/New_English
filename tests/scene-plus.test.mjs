@@ -14,7 +14,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const cafe = BUILTIN_SITUATIONS.find(s => s.id === 'cafe-order');
 
 console.log('-- the format');
-ok(BUILTIN_SITUATIONS.length === 17 && BUILTIN_SITUATIONS.every(s => !validateSituation(s).length), '17 built-in scenes are valid');
+ok(BUILTIN_SITUATIONS.length === 25 && BUILTIN_SITUATIONS.every(s => !validateSituation(s).length), '25 built-in scenes are valid');
 const s = clone(cafe);
 Object.assign(s, {id: 'plus-cafe', opening: 'Hi! Can I order, please?', takeaway: 'Can I have it to go?', pack: 'waiter'}); s.partner.accent = 'en-GB';
 Object.assign(s.nodes.hello, {say: 'Hello! {memory.drink|What can I get you?}', hintAr: 'اطلب مشروب', sayAr: 'ممكن قهوة لو سمحت؟', whisper: 'Can I', traps: ['agree'], silence: 'recommend'});
@@ -55,7 +55,7 @@ const play = async (id, score, helped, feeling, status = 'success') => { const p
 let n = 0;
 const p1 = await play('cafe-order', 50, true, 2); await recordPlay(db, 'a', {play: p1, situationId: 'cafe-order', summary: {status: 'success', score: 99, stars: 3}, helped: false});
 await play('directions', 55, true, 2, 'failed'); let map = await sceneMap(db, 'a', BUILTIN_SITUATIONS);
-ok(map.withHelp === 1 && map.alone === 0 && map.total === 17, 'help counts as "with help", a failed scene as "not yet", and a repeated finish changes nothing');
+ok(map.withHelp === 1 && map.alone === 0 && map.total === 25, 'help counts as "with help", a failed scene as "not yet", and a repeated finish changes nothing');
 await play('cafe-order', 80, false, 2); await play('cafe-order', 85, true, 2); map = await sceneMap(db, 'a', BUILTIN_SITUATIONS);
 ok(map.alone === 1 && map.scenes.find(x => x.id === 'cafe-order').state === 'alone' && map.trend === 'score_first', 'the best result stays, and the score went up before the feeling');
 ok(feelingTrend([{score: 90, feeling: 3}, {score: 90, feeling: 3}]) === null && feelingTrend([{score: 90, feeling: 3}, {score: 90, feeling: 3}, {score: 50, feeling: 1}, {score: 50, feeling: 1}]) === 'both_up', 'no sentence from too few scenes');

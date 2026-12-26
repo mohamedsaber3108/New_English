@@ -1,6 +1,7 @@
 // Stage 3 built-in situations library: seventeen branching role-plays from A1 to C1. All partners, places and businesses
 // are invented for practice. Admins can disable any of these and add their own (Control Center > Situations).
 import {STARTER_SCENES} from './packs/starter.js';
+import {WORK_SCENES} from './packs/work.js';
 const I = (id, label, match, next, extra = {}) => ({id, label, match, next, ...extra});
 
 const CORE = [
@@ -229,4 +230,4 @@ const CORE = [
     }},
 ];
 
-export const BUILTIN_SITUATIONS = [...CORE, ...STARTER_SCENES];
+export const BUILTIN_SITUATIONS = [...CORE, ...STARTER_SCENES, ...WORK_SCENES];
